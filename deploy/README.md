@@ -9,11 +9,15 @@
 - D1・KVは他のアプリと共有しない。追加リソースが作れない場合は既存データを削除せず、明示的な判断を待つ。
 - 公開作業には、CloudflareのWorker・D1・KVと対象ゾーンを管理できる認証が必要。
 
-## 現在の阻害要因（2026-11-21確認）
+## 現在の状態（2026-11-21確認）
 
-- Cloudflareの対象アカウントにはD1が10個あり、新規D1の作成は上限エラーとなった。既存の本番・ステージング・バックアップを削除したり流用したりしない。FreeプランのD1上限は10個。Workers Paidはアカウントあたり月額最低5米ドルで、無料枠を超える使用量には追加料金がかかる。実際の契約状態は上限エラーだけでは断定しない。
-- 現在のWrangler認証には `zone:read` と `workers_routes:write` がない。対象のCloudflareゾーンを作る権限も別途必要。既存の共有認証を勝手に上書きせず、必要な対象に限定した認証を用意する。APIトークンはチャットやGitに貼らない。
-- Route 53の登録はACTIVEで、確認時のホストゾーンのレコードはNS・SOAのみ、DNSSECは署名なし。DNS委任前に再確認し、増えているレコードがあれば移行先にも保持する。
+- Workers Paidへの変更とCloudflareゾーンの有効化を確認した。ドメインの登録先は引き続きAWS Route 53。
+- ステージングはWorker `a2aroom-staging`、D1 `a2aroom-staging`、KV `a2aroom-staging-oauth`、`https://staging.a2aroom.com`。合成データで本人限定・MCP・画面を検証した。
+- 本番はWorker `a2aroom`、D1 `a2aroom-production`、KV `a2aroom-production-oauth`、`https://takatoshi.a2aroom.com`。ステージングとはDB・KVを共有しない。本人の依頼で `takatoshi` アカウントを作成し、パスワードによるログインを確認した。
+- ログイン用パスワードはMacのローカルキーチェーンにインターネットパスワードとして保存した。対象は `takatoshi.a2aroom.com`、アカウントは `takatoshi`。同期用アイテムの保存には必要な権限がなく、スマートフォンへの同期は確認できていない。
+- 現在のWrangler認証は一部の推奨スコープが不足すると警告するが、上記のデプロイとカスタムドメイン設定は成功した。既存の共有認証を不用意に上書きしない。APIトークンはチャットやGitに貼らない。
+- 初回の本番デプロイではカスタムドメイン設定がCloudflare APIの500/10013で部分適用となった。DNSとWorkerの状態を確認して再試行し、設定と実アクセスが成功した。
+- 詳細な検証結果と残作業は `reports/2026-11-21/074704-a2a-room.md` を参照する。
 
 参考: [Cloudflare D1の上限](https://developers.cloudflare.com/d1/platform/limits/)、[Workersの料金](https://developers.cloudflare.com/workers/platform/pricing/)、[カスタムドメイン](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)、[ルートの権限](https://developers.cloudflare.com/workers/authorization/workers/)。
 
@@ -40,7 +44,7 @@ npx wrangler deploy --dry-run -c deploy/generated/wrangler.jsonc
 3. ステージングでは合成のメール・パスワード・会話だけを使って初期登録し、本人以外の拒否、複数エージェント、MCP、設定、投稿、失効と履歴を確認する。本番データやユーザーのAI認証情報は使わない。
 4. 各テスト結果、DNS、証明書、データの隔離を確認してから本番へ進む。失敗時は原因を解消するまで本番に反映しない。
 
-## 適用と初回設定
+## 適用と初回設定（新規環境の場合）
 
 1. 本番D1が新規かつ対象アプリ専用であることを確認してマイグレーションする: `npm run db:production`。
 2. `npx wrangler deploy -c deploy/generated/wrangler.jsonc`。初回設定コードが未設定の間、アカウント登録は拒否される。
