@@ -14,6 +14,10 @@ export type SessionResponse = { authenticated: false; needsSetup: boolean } | { 
 let csrf = '';
 export function setCsrf(value: string) { csrf = value; }
 
+export class ApiError extends Error {
+  constructor(message: string, public status: number) { super(message); }
+}
+
 export async function request<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
   const method = options.method ?? 'GET';
   const headers: Record<string, string> = {};
@@ -21,7 +25,7 @@ export async function request<T>(path: string, options: { method?: string; body?
   if (csrf && method !== 'GET') headers['X-CSRF-Token'] = csrf;
   const response = await fetch(`/api${path}`, { method, headers, body: options.body === undefined ? undefined : JSON.stringify(options.body), credentials: 'same-origin' });
   const data = await response.json() as T & { message?: string };
-  if (!response.ok) throw new Error(data.message || `通信に失敗しました（${response.status}）`);
+  if (!response.ok) throw new ApiError(data.message || `通信に失敗しました（${response.status}）`, response.status);
   return data;
 }
 

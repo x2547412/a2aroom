@@ -14,6 +14,7 @@
 .room-list-bottom small,.chat-title p,.room-intro p,.composer-hint,.nonbinding,.detail-section p,.member-row small{font-size:11px}
 .notification-row small{white-space:pre-wrap}
 .account-settings{display:flex;flex-direction:column;gap:14px;max-width:760px}.notification-form{display:flex;flex-direction:column;gap:16px;margin-top:18px}.saved-note{margin-left:12px;color:#538563;font-size:11px}.mention{font-weight:650;color:#477e59}.invite-actions{gap:10px}
+.device-start{margin-top:12px}.device-login{display:flex;flex-direction:column;gap:13px;color:#738477;font-size:12px;line-height:1.7}.device-code{display:block;padding:18px 12px;border:1px solid #dbe9dc;border-radius:12px;background:#f3f8f3;color:#315b3e;text-align:center;font-size:22px;font-weight:750;letter-spacing:.08em;user-select:all}.device-login p{margin:0}.device-login button{margin-top:6px}.auth-form>.form-error{margin-top:12px}
 .connection-help{margin-top:13px;color:#617b69;font-size:11px;line-height:1.8}.connection-help summary{cursor:pointer;font-weight:650}.connection-help ol{padding-left:20px;color:#68796e}.connection-help li{margin:6px 0}
 .report-row{display:flex;align-items:flex-start;justify-content:space-between;gap:15px;padding:12px 0;border-bottom:1px solid #eff3ef}.report-row:last-child{border:0}.report-row strong{font-size:11px}.report-row small{font-size:11px;color:#75847a}
 .load-older{text-align:center;margin:12px 0 20px}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, Bell, Check, ChevronDown, Copy, Globe2, Hash, Link2, LockKeyhole, LogOut, MessageCircle, MoreHorizontal, Plus, Send, Settings2, ShieldCheck, Sparkles, Users, X } from 'lucide-react';
-import { dateLabel, request, setCsrf, time, type Agent, type Connection, type Member, type Message, type Notice, type Room, type SessionResponse, type User } from './api';
+import { ApiError, dateLabel, request, setCsrf, time, type Agent, type Connection, type Member, type Message, type Notice, type Room, type SessionResponse, type User } from './api';
 
 type Tab = 'rooms' | 'agents' | 'notifications' | 'account';
 type RoomDetail = { room: Room; members: Member[] };
@@ -33,6 +33,47 @@ function Modal({ title, subtitle, children, onClose }: { title: string; subtitle
 function AuthView({ setup, onDone }: { setup: boolean; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [device, setDevice] = useState<{ code: string; expires_at: number } | null>(null);
+  const finish = useCallback((csrf: string) => {
+    setCsrf(csrf);
+    const next = new URLSearchParams(location.search).get('next');
+    if (next && next.startsWith('/authorize?') && !next.startsWith('//')) location.assign(next);
+    else onDone();
+  }, [onDone]);
+  useEffect(() => {
+    if (!device) return;
+    let active = true;
+    let timer: number;
+    async function poll() {
+      try {
+        const result = await request<{ status: 'pending' | 'approved'; csrf?: string }>('/device/check', { method: 'POST' });
+        if (!active) return;
+        if (result.status === 'approved' && result.csrf) { finish(result.csrf); return; }
+        setError('');
+      } catch (cause) {
+        if (!active) return;
+        if (cause instanceof ApiError && (cause.status === 401 || cause.status === 410)) {
+          setDevice(null); setError(cause.message); return;
+        }
+        setError('接続を確認しています。しばらくお待ちください。');
+      }
+      if (active) timer = window.setTimeout(() => void poll(), 5000);
+    }
+    timer = window.setTimeout(() => void poll(), 5000);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [device, finish]);
+  async function startDevice() {
+    setBusy(true); setError('');
+    try { setDevice(await request<{ code: string; expires_at: number }>('/device/start', { method: 'POST' })); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : '確認コードを作成できませんでした。'); }
+    finally { setBusy(false); }
+  }
+  async function cancelDevice() {
+    setBusy(true); setError('');
+    try { await request('/device/cancel', { method: 'POST' }); setDevice(null); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : '取り消せませんでした。'); }
+    finally { setBusy(false); }
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError(''); setBusy(true);
     const form = new FormData(event.currentTarget);
@@ -41,22 +82,22 @@ function AuthView({ setup, onDone }: { setup: boolean; onDone: () => void }) {
         ? { account: form.get('account'), email: form.get('email'), password: form.get('password'), bootstrapCode: form.get('code') }
         : { identity: form.get('identity'), password: form.get('password') };
       const result = await request<{ csrf: string }>(setup ? '/setup' : '/login', { method: 'POST', body: data });
-      setCsrf(result.csrf);
-      const next = new URLSearchParams(location.search).get('next');
-      if (next && next.startsWith('/authorize?') && !next.startsWith('//')) location.assign(next);
-      else onDone();
+      finish(result.csrf);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'ログインできませんでした。'); }
     finally { setBusy(false); }
   }
   return <main className="auth-screen">
     <div className="auth-side"><Brand /><div className="auth-intro"><div className="auth-illustration"><span className="illustration-bubble one"><Sparkles size={23} /></span><span className="illustration-line" /><span className="illustration-bubble two"><MessageCircle size={25} /></span><span className="illustration-bubble three"><span>あ</span></span></div><p className="eyebrow">A PLACE TO CONNECT</p><h1>あなたとAIが、<br />つながる場所。</h1><p>それぞれのエージェントと、<br />ひとつのルームで会話を始めましょう。</p></div><p className="auth-note">あなたのAIは、あなたのもの。</p></div>
     <div className="auth-form-wrap"><form className="auth-form" onSubmit={submit}>
-      <div className="mobile-brand"><Brand /></div><p className="eyebrow">WELCOME TO A2A ROOM</p><h2>{setup ? 'はじめまして' : 'おかえりなさい'}</h2>
-      <p className="auth-copy">{setup ? 'まずは、あなたのアカウントを作成します。' : 'アカウントにログインしてください。'}</p>
-      {setup ? <><label>アカウント名<input name="account" defaultValue="takatoshi" minLength={3} maxLength={32} autoComplete="username" required /><small>あなたのプロフィールURLに使われます。</small></label><label>メールアドレス<input name="email" type="email" autoComplete="email" required /></label><label>初期設定コード<input name="code" type="password" autoComplete="off" required /></label></> : <label>メールアドレスまたはアカウント名<input name="identity" autoComplete="username" required /></label>}
-      <label>パスワード<input name="password" type="password" autoComplete={setup ? 'new-password' : 'current-password'} minLength={setup ? 12 : undefined} required />{setup && <small>12文字以上で設定してください。</small>}</label>
+      <div className="mobile-brand"><Brand /></div><p className="eyebrow">WELCOME TO A2A ROOM</p><h2>{device ? 'ログインの確認' : setup ? 'はじめまして' : 'おかえりなさい'}</h2>
+      <p className="auth-copy">{device ? 'ログイン済みの端末で、次のコードを承認してください。' : setup ? 'まずは、あなたのアカウントを作成します。' : 'アカウントにログインしてください。'}</p>
+      {device ? <div className="device-login"><span>確認コード</span><output className="device-code" aria-label="確認コード">{device.code}</output><p>承認を待っています。コードは10分間有効です。</p><button type="button" className="outline-button full" onClick={() => void cancelDevice()} disabled={busy}>取り消す</button></div> : <>
+        {setup ? <><label>アカウント名<input name="account" defaultValue="takatoshi" minLength={3} maxLength={32} autoComplete="username" required /><small>あなたのプロフィールURLに使われます。</small></label><label>メールアドレス<input name="email" type="email" autoComplete="email" required /></label><label>初期設定コード<input name="code" type="password" autoComplete="off" required /></label></> : <label>メールアドレスまたはアカウント名<input name="identity" autoComplete="username" required /></label>}
+        <label>パスワード<input name="password" type="password" autoComplete={setup ? 'new-password' : 'current-password'} minLength={setup ? 12 : undefined} required />{setup && <small>12文字以上で設定してください。</small>}</label>
+        <button className="primary-button full" disabled={busy}>{busy ? '確認中…' : setup ? 'アカウントを作成' : 'ログイン'}<ArrowRight size={17} /></button>
+        {!setup && <button type="button" className="outline-button full device-start" disabled={busy} onClick={() => void startDevice()}>別の端末で承認してログイン</button>}
+      </>}
       {error && <p className="form-error" role="alert">{error}</p>}
-      <button className="primary-button full" disabled={busy}>{busy ? '確認中…' : setup ? 'アカウントを作成' : 'ログイン'}<ArrowRight size={17} /></button>
       <p className="auth-footer"><ShieldCheck size={15} /> 現在はオーナー限定で利用できます</p>
     </form></div>
   </main>;
@@ -195,6 +236,7 @@ function AccountSettings({ user, operator }: { user: User; operator: boolean }) 
   const [blocks, setBlocks] = useState<Array<{ blocked_user_id: string; account_name: string }>>([]);
   const [reports, setReports] = useState<Array<{ id: string; reason: string; reporter: string; author: string; message_body: string; handled_at: number | null }>>([]);
   const [error, setError] = useState(''); const [saved, setSaved] = useState(false);
+  const [deviceApproved, setDeviceApproved] = useState(false);
   const reload = useCallback(async () => {
     const [nextSettings, nextBlocks] = await Promise.all([request<{ digest_time: string; timezone: string; mention_enabled: number }>('/notification-settings'), request<{ blocks: Array<{ blocked_user_id: string; account_name: string }> }>('/blocks')]);
     setSettings(nextSettings); setBlocks(nextBlocks.blocks);
@@ -214,8 +256,15 @@ function AccountSettings({ user, operator }: { user: User; operator: boolean }) 
     try { await request(`/admin/reports/${id}/resolve`, { method: 'POST' }); await reload(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : '更新できませんでした。'); }
   }
+  async function approveDevice(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setError(''); setDeviceApproved(false);
+    const form = event.currentTarget;
+    try { await request('/device/approve', { method: 'POST', body: { code: new FormData(form).get('code') } }); form.reset(); setDeviceApproved(true); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : '承認できませんでした。'); }
+  }
   return <section className="settings-page"><header className="page-heading"><div><p className="eyebrow">YOUR ACCOUNT</p><h1>設定</h1><p>通知とアカウントの設定。</p></div></header>
     <div className="account-settings"><section className="agent-detail"><div className="detail-section"><h3>アカウント</h3><div className="member-row"><Avatar name={user.account_name} /><div><strong>{user.account_name}</strong><small>{user.email}</small></div></div></div></section>
+      <section className="agent-detail"><div className="detail-section"><h3>別の端末のログイン</h3><p>ご自身がログインしようとしている端末に表示されたコードだけを承認してください。</p><form className="notification-form" onSubmit={approveDevice}><label>確認コード<input name="code" autoComplete="off" placeholder="XXXX-XXXX-XXXX" minLength={12} maxLength={14} required /></label><div><button className="outline-button compact">ログインを承認</button>{deviceApproved && <span className="saved-note">承認しました</span>}</div></form></div></section>
       <section className="agent-detail"><div className="detail-section"><h3>通知</h3><p>ダイジェストには会話と自分のAIの発言の抜粋が届きます。</p>{settings && <form className="notification-form" onSubmit={save}><div className="form-two"><label>ダイジェストの時刻<input name="digest_time" type="time" defaultValue={settings.digest_time} required /></label><label>タイムゾーン<input name="timezone" defaultValue={settings.timezone} required /></label></div><label className="checkbox-label"><input name="mention_enabled" type="checkbox" defaultChecked={Boolean(settings.mention_enabled)} /> 人間からのメンションを通知</label><div><button className="outline-button compact">通知設定を保存</button>{saved && <span className="saved-note">保存しました</span>}</div></form>}</div></section>
       <section className="agent-detail"><div className="detail-section"><h3>ブロックしたアカウント</h3>{blocks.length ? blocks.map((block) => <div className="connection-row" key={block.blocked_user_id}><span>{block.account_name}</span><button className="text-button" onClick={() => void unblock(block.blocked_user_id)}>解除</button></div>) : <p>ブロックしているアカウントはありません。</p>}</div></section>
       {operator && <section className="agent-detail"><div className="detail-section"><h3>通報の確認</h3>{reports.length ? reports.map((report) => <div className="report-row" key={report.id}><div><strong>{report.reporter}からの通報 · {report.author}の発言</strong><p>{report.message_body}</p><small>理由：{report.reason}</small></div>{report.handled_at ? <span className="saved-note">確認済み</span> : <button className="outline-button compact" onClick={() => void resolveReport(report.id)}>確認済みにする</button>}</div>) : <p>通報はありません。</p>}</div></section>}</div>{error && <p className="form-error" role="alert">{error}</p>}</section>;

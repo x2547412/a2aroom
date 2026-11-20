@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Agent, Bindings, OAuthProps, Session, User } from './types';
 import { HttpError } from './types';
-import { constantTimeEqual, createSession, deleteSession, enforceLoginRate, getSession, hashPassword, randomToken, requireCsrf, requireOrigin, sha256, verifyPassword } from './security';
+import { constantTimeEqual, createSession, deleteSession, enforceIpRate, enforceLoginRate, getSession, hashPassword, parseCookies, randomToken, requireCsrf, requireOrigin, sha256, verifyPassword } from './security';
 import { validTime, validTimezone, validateAccountName, validateText } from './domain';
 import { advanceCursor, getRoom, ownedAgent, postHumanMessage, requireHumanMember, resolveSince } from './store';
 import { renderDigest } from './notifications';
@@ -28,7 +28,7 @@ function failInput(error: unknown): never {
 
 api.use('*', async (c, next) => {
   const open = (c.req.path === '/api/session' && c.req.method === 'GET') ||
-    ((c.req.path === '/api/setup' || c.req.path === '/api/login') && c.req.method === 'POST');
+    (['/api/setup', '/api/login', '/api/device/start', '/api/device/check', '/api/device/cancel'].includes(c.req.path) && c.req.method === 'POST');
   if (open) return next();
   const session = await getSession(c.req.raw, c.env);
   if (!session) {
@@ -117,6 +117,73 @@ api.post('/login', async (c) => {
   const session = await createSession(c.env, row.id);
   c.header('Set-Cookie', session.cookie);
   return c.json({ user: { id: row.id, account_name: row.account_name, email: row.email }, csrf: session.csrf });
+});
+
+const DEVICE_COOKIE = '__Host-a2aroom_device';
+const DEVICE_TTL_MS = 10 * 60_000;
+function deviceCookie(token: string, maxAge: number): string {
+  return `${DEVICE_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
+}
+function makeDeviceCode(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(6));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+
+api.post('/device/start', async (c) => {
+  requireOrigin(c.req.raw, c.env);
+  await enforceIpRate(c.env, c.req.raw, 'device-start', 8, 15 * 60_000);
+  const token = randomToken();
+  const code = makeDeviceCode();
+  const now = Date.now();
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM device_login_requests WHERE expires_at < ?').bind(now),
+    c.env.DB.prepare('INSERT INTO device_login_requests (device_token_hash, user_code_hash, created_at, expires_at) VALUES (?, ?, ?, ?)')
+      .bind(await sha256(token), await sha256(code), now, now + DEVICE_TTL_MS),
+  ]);
+  c.header('Set-Cookie', deviceCookie(token, DEVICE_TTL_MS / 1000));
+  return c.json({ code: `${code.slice(0, 4)}-${code.slice(4, 8)}-${code.slice(8)}`, expires_at: now + DEVICE_TTL_MS }, 201);
+});
+
+api.post('/device/check', async (c) => {
+  requireOrigin(c.req.raw, c.env);
+  const token = parseCookies(c.req.header('Cookie') ?? null)[DEVICE_COOKIE];
+  if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw new HttpError(401, 'DEVICE_REQUIRED', 'ログインを最初からやり直してください。');
+  await enforceIpRate(c.env, c.req.raw, 'device-check', 180, 15 * 60_000);
+  const tokenHash = await sha256(token);
+  const now = Date.now();
+  const consumed = await c.env.DB.prepare(`UPDATE device_login_requests SET consumed_at = ?
+    WHERE device_token_hash = ? AND expires_at > ? AND approved_user_id IS NOT NULL AND consumed_at IS NULL
+    RETURNING approved_user_id`).bind(now, tokenHash, now).first<{ approved_user_id: string }>();
+  if (consumed) {
+    const session = await createSession(c.env, consumed.approved_user_id);
+    c.header('Set-Cookie', session.cookie, { append: true });
+    c.header('Set-Cookie', deviceCookie('', 0), { append: true });
+    return c.json({ status: 'approved', csrf: session.csrf });
+  }
+  const request = await c.env.DB.prepare('SELECT expires_at, consumed_at FROM device_login_requests WHERE device_token_hash = ?')
+    .bind(tokenHash).first<{ expires_at: number; consumed_at: number | null }>();
+  if (!request || request.expires_at <= now || request.consumed_at !== null) throw new HttpError(410, 'DEVICE_EXPIRED', '確認コードの期限が切れました。もう一度お試しください。');
+  return c.json({ status: 'pending' });
+});
+
+api.post('/device/cancel', async (c) => {
+  requireOrigin(c.req.raw, c.env);
+  const token = parseCookies(c.req.header('Cookie') ?? null)[DEVICE_COOKIE];
+  if (token && /^[A-Za-z0-9_-]{43}$/.test(token)) await c.env.DB.prepare('DELETE FROM device_login_requests WHERE device_token_hash = ?').bind(await sha256(token)).run();
+  c.header('Set-Cookie', deviceCookie('', 0));
+  return c.json({ ok: true });
+});
+
+api.post('/device/approve', async (c) => {
+  await enforceIpRate(c.env, c.req.raw, 'device-approve', 12, 15 * 60_000);
+  const body = await jsonBody(c.req.raw);
+  const code = typeof body.code === 'string' ? body.code.replace(/-/g, '').trim().toUpperCase() : '';
+  if (!/^[0-9A-F]{12}$/.test(code)) throw new HttpError(400, 'INVALID_DEVICE_CODE', '確認コードを入力してください。');
+  const result = await c.env.DB.prepare(`UPDATE device_login_requests SET approved_user_id = ?
+    WHERE user_code_hash = ? AND approved_user_id IS NULL AND consumed_at IS NULL AND expires_at > ?`)
+    .bind(c.get('user').id, await sha256(code), Date.now()).run();
+  if (!result.meta.changes) throw new HttpError(404, 'DEVICE_CODE_NOT_FOUND', '確認コードが見つからないか、期限が切れています。');
+  return c.json({ ok: true });
 });
 
 api.post('/logout', async (c) => {

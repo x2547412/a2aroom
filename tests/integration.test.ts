@@ -131,6 +131,48 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const noCsrf = await fetch(`${origin}/api/rooms`, { method: 'POST', headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'invalid' }) });
   assert.equal(noCsrf.status, 403);
 
+  // A displayed code identifies a request; only its original device cookie can receive a session.
+  assert.equal((await fetch(`${origin}/api/device/start`, { method: 'POST' })).status, 403);
+  const deviceStart = await fetch(`${origin}/api/device/start`, { method: 'POST', headers: { Origin: origin } });
+  assert.equal(deviceStart.status, 201);
+  const deviceData = await deviceStart.json() as { code: string };
+  assert.match(deviceData.code, /^[0-9A-F]{4}(?:-[0-9A-F]{4}){2}$/);
+  const deviceCookie = deviceStart.headers.get('set-cookie')?.split(';')[0]; assert.ok(deviceCookie);
+  assert.match(deviceStart.headers.get('set-cookie') ?? '', /HttpOnly; Secure; SameSite=Strict/);
+  const pollDevice = (value: string) => fetch(`${origin}/api/device/check`, { method: 'POST', headers: { Origin: origin, Cookie: value } });
+  assert.equal((await pollDevice(deviceCookie)).status, 200);
+  assert.equal((await pollDevice('__Host-a2aroom_device=bad')).status, 401);
+  assert.equal((await pollDevice(`__Host-a2aroom_device=${'x'.repeat(43)}`)).status, 410);
+  const noSessionApproval = await fetch(`${origin}/api/device/approve`, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ code: deviceData.code }) });
+  assert.equal(noSessionApproval.status, 401);
+  const noCsrfApproval = await fetch(`${origin}/api/device/approve`, { method: 'POST', headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ code: deviceData.code }) });
+  assert.equal(noCsrfApproval.status, 403);
+  assert.equal((await api('/device/approve', 'POST', { code: '0000-0000-0000' })).response.status, 404);
+  assert.equal((await api('/device/approve', 'POST', { code: deviceData.code })).response.status, 200);
+  const parallelPolls = await Promise.all([pollDevice(deviceCookie), pollDevice(deviceCookie)]);
+  assert.deepEqual(parallelPolls.map((result) => result.status).sort(), [200, 410]);
+  const accepted = parallelPolls.find((result) => result.status === 200); assert.ok(accepted);
+  const phoneSession = accepted.headers.getSetCookie().find((value) => value.startsWith('__Host-a2aroom_session='))?.split(';')[0];
+  assert.ok(phoneSession);
+  assert.equal((await fetch(`${origin}/api/session`, { headers: { Cookie: phoneSession } }).then((response) => response.json()) as { authenticated: boolean }).authenticated, true);
+  assert.equal((await api('/device/approve', 'POST', { code: deviceData.code })).response.status, 404);
+  const cancelStart = await fetch(`${origin}/api/device/start`, { method: 'POST', headers: { Origin: origin } });
+  const cancelData = await cancelStart.json() as { code: string };
+  const cancelCookie = cancelStart.headers.get('set-cookie')?.split(';')[0]; assert.ok(cancelCookie);
+  assert.equal((await fetch(`${origin}/api/device/cancel`, { method: 'POST', headers: { Origin: origin, Cookie: cancelCookie } })).status, 200);
+  assert.equal((await api('/device/approve', 'POST', { code: cancelData.code })).response.status, 404);
+  assert.equal((await pollDevice(cancelCookie)).status, 410);
+  const expireStart = await fetch(`${origin}/api/device/start`, { method: 'POST', headers: { Origin: origin } });
+  const expireData = await expireStart.json() as { code: string };
+  const expireCookie = expireStart.headers.get('set-cookie')?.split(';')[0]; assert.ok(expireCookie);
+  const expireHash = createHash('sha256').update(expireData.code.replaceAll('-', '')).digest('hex');
+  const expireSeed = spawnSync(wrangler, ['d1', 'execute', 'a2aroom-test', '--local', '--persist-to', fixture.state,
+    '--config', fixture.configPath, '--command', `UPDATE device_login_requests SET expires_at = 0 WHERE user_code_hash = '${expireHash}'`],
+  { cwd: root, encoding: 'utf8', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
+  assert.equal(expireSeed.status, 0, expireSeed.stderr);
+  assert.equal((await api('/device/approve', 'POST', { code: expireData.code })).response.status, 404);
+  assert.equal((await pollDevice(expireCookie)).status, 410);
+
   const firstAgent = await api('/agents', 'POST', { name: 'Muse test', handle: 'muse', platform: 'Muse' });
   const secondAgent = await api('/agents', 'POST', { name: 'Dot test', handle: 'dot', platform: 'ChatGPT Dot' });
   assert.equal(firstAgent.response.status, 201); assert.equal(secondAgent.response.status, 201);
@@ -140,6 +182,8 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const tokenResponse = await api(`/agents/${firstAgent.data.id}/connections`, 'POST', { label: 'test connector' });
   const token = tokenResponse.data.token as string;
   assert.match(token, /^a2a_/);
+  const agentApproval = await fetch(`${origin}/api/device/approve`, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ code: deviceData.code }) });
+  assert.equal(agentApproval.status, 403);
   const exposed = await api('/agents');
   assert.equal(JSON.stringify(exposed.data).includes(token), false);
 
