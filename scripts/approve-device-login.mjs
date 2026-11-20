@@ -21,6 +21,7 @@ if (config.name !== worker || config.vars?.PUBLIC_ORIGIN !== origin || config.va
 }
 let input = '';
 for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) { input = line; break; }
+process.stdin.pause();
 const code = input.replace(/[\s-]/g, '').toUpperCase();
 if (!/^[0-9A-F]{12}$/.test(code)) throw new Error('Invalid device code.');
 const codeHash = createHash('sha256').update(code).digest('hex');
