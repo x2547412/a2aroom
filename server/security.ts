@@ -1,10 +1,12 @@
+import { scryptSync } from 'node:crypto';
 import type { Bindings, Session } from './types';
 import { HttpError } from './types';
 
 const encoder = new TextEncoder();
 const SESSION_COOKIE = '__Host-a2aroom_session';
 const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
-const PASSWORD_ITERATIONS = 600_000;
+const LEGACY_PASSWORD_ITERATIONS = 600_000;
+const SCRYPT_PREFIX = 'scrypt-v1:';
 
 export function randomToken(bytes = 32): string {
   const data = crypto.getRandomValues(new Uint8Array(bytes));
@@ -26,9 +28,21 @@ export function constantTimeEqual(a: string, b: string): boolean {
 }
 
 export async function hashPassword(password: string, salt: string): Promise<string> {
+  // OWASP's 32 MiB scrypt profile also fits within the Workers scrypt cost limit.
+  const hash = scryptSync(password, salt, 32, { N: 32_768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 });
+  return `${SCRYPT_PREFIX}${hash.toString('hex')}`;
+}
+
+export async function verifyPassword(password: string, salt: string, stored: string): Promise<{ valid: boolean; needsUpgrade: boolean }> {
+  if (!/^[a-f0-9]{64}$/.test(stored)) {
+    return { valid: constantTimeEqual(await hashPassword(password, salt), stored), needsUpgrade: false };
+  }
+  // Compatibility for development databases created before scrypt was introduced.
+  // A successful login upgrades the legacy hash; new deployments start with an empty DB.
   const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
-  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: encoder.encode(salt), iterations: PASSWORD_ITERATIONS }, key, 256);
-  return Array.from(new Uint8Array(bits), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: encoder.encode(salt), iterations: LEGACY_PASSWORD_ITERATIONS }, key, 256);
+  const candidate = Array.from(new Uint8Array(bits), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return { valid: constantTimeEqual(candidate, stored), needsUpgrade: true };
 }
 
 export function parseCookies(header: string | null): Record<string, string> {
@@ -93,6 +107,16 @@ export function validateHost(request: Request, env: Bindings): void {
   }
   const configured = new URL(env.PUBLIC_ORIGIN).hostname.toLowerCase();
   if (host !== configured) throw new HttpError(404, 'NOT_FOUND', 'ページが見つかりません。');
+}
+
+export function requireSecureTransport(request: Request, env: Bindings): Response | null {
+  const url = new URL(request.url);
+  if (env.ENVIRONMENT !== 'production' || url.protocol === 'https:') return null;
+  if (request.method === 'GET' || request.method === 'HEAD') {
+    url.protocol = 'https:';
+    return Response.redirect(url.toString(), 308);
+  }
+  return Response.json({ error: 'HTTPS_REQUIRED' }, { status: 403 });
 }
 
 export async function enforceIpRate(env: Bindings, request: Request, bucket: string, limit: number, windowMs: number): Promise<void> {

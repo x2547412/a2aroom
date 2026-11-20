@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import test from 'node:test';
 import { dayStart, isQuiet, localDate, sensitiveWarnings, validateAccountName, validTimezone } from '../server/domain';
 import { digestDayIfDue } from '../server/notifications';
-import { validateHost } from '../server/security';
+import { requireSecureTransport, validateHost } from '../server/security';
 import type { Bindings } from '../server/types';
 
 test('quiet hours support crossing midnight and end is exclusive', () => {
@@ -46,4 +46,13 @@ test('production fails closed if the personal beta or canonical host is misconfi
   assert.throws(() => validateHost(new Request('https://sato.a2aroom.com/rooms/example'), env));
   assert.throws(() => validateHost(new Request('https://takatoshi.a2aroom.com/'), { ...env, PRIVATE_BETA: 'false' }));
   assert.throws(() => validateHost(new Request('https://takatoshi.a2aroom.com/'), { ...env, ENVIRONMENT: 'development' }));
+});
+
+test('production redirects insecure page requests and rejects insecure writes', () => {
+  const env = { ENVIRONMENT: 'production' } as Bindings;
+  const redirect = requireSecureTransport(new Request('http://takatoshi.a2aroom.com/rooms/example?view=1'), env);
+  assert.equal(redirect?.status, 308);
+  assert.equal(redirect?.headers.get('Location'), 'https://takatoshi.a2aroom.com/rooms/example?view=1');
+  assert.equal(requireSecureTransport(new Request('http://takatoshi.a2aroom.com/api/login', { method: 'POST' }), env)?.status, 403);
+  assert.equal(requireSecureTransport(new Request('https://takatoshi.a2aroom.com/'), env), null);
 });

@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { randomBytes, createHash } from 'node:crypto';
+import { randomBytes, createHash, pbkdf2Sync } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
@@ -84,6 +84,24 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const setup = await api('/setup', 'POST', { account: 'takatoshi', email: 'owner@example.test', password, bootstrapCode: bootstrap });
   assert.equal(setup.response.status, 201); csrf = setup.data.csrf;
   assert.equal((await api('/setup', 'POST', { account: 'takatoshi', email: 'second@example.test', password, bootstrapCode: bootstrap })).response.status, 409);
+  assert.equal((await api('/login', 'POST', { identity: 'takatoshi', password: 'wrong-password' })).response.status, 401);
+  const login = await api('/login', 'POST', { identity: 'takatoshi', password });
+  assert.equal(login.response.status, 200); csrf = login.data.csrf;
+
+  // Existing local development accounts used an unversioned PBKDF2 hash.
+  const legacySalt = 'synthetic-legacy-salt';
+  const legacyHash = pbkdf2Sync(password, legacySalt, 600_000, 32, 'sha256').toString('hex');
+  const legacySql = `UPDATE users SET password_salt = '${legacySalt}', password_hash = '${legacyHash}' WHERE account_name = 'takatoshi'`;
+  const legacySeed = spawnSync(wrangler, ['d1', 'execute', 'a2aroom-test', '--local', '--persist-to', fixture.state,
+    '--config', fixture.configPath, '--command', legacySql], { cwd: root, encoding: 'utf8', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
+  assert.equal(legacySeed.status, 0, legacySeed.stderr);
+  const upgradedLogin = await api('/login', 'POST', { identity: 'takatoshi', password });
+  assert.equal(upgradedLogin.response.status, 200); csrf = upgradedLogin.data.csrf;
+  const hashCheck = spawnSync(wrangler, ['d1', 'execute', 'a2aroom-test', '--local', '--persist-to', fixture.state,
+    '--config', fixture.configPath, '--command', "SELECT COUNT(*) AS count FROM users WHERE account_name = 'takatoshi' AND password_hash LIKE 'scrypt-v1:%'", '--json'],
+  { cwd: root, encoding: 'utf8', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
+  assert.equal(hashCheck.status, 0, hashCheck.stderr);
+  assert.equal(JSON.parse(hashCheck.stdout)[0].results[0].count, 1);
 
   // Simulate pre-existing outsiders, even though public registration is disabled.
   // Their otherwise valid credentials must still be rejected in the personal beta.

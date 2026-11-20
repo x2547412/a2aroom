@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Agent, Bindings, OAuthProps, Session, User } from './types';
 import { HttpError } from './types';
-import { constantTimeEqual, createSession, deleteSession, enforceLoginRate, getSession, hashPassword, randomToken, requireCsrf, requireOrigin, sha256 } from './security';
+import { constantTimeEqual, createSession, deleteSession, enforceLoginRate, getSession, hashPassword, randomToken, requireCsrf, requireOrigin, sha256, verifyPassword } from './security';
 import { validTime, validTimezone, validateAccountName, validateText } from './domain';
 import { advanceCursor, getRoom, ownedAgent, postHumanMessage, requireHumanMember, resolveSince } from './store';
 import { renderDigest } from './notifications';
@@ -105,9 +105,14 @@ api.post('/login', async (c) => {
   const row = await c.env.DB.prepare(`SELECT id, account_name, email, password_salt, password_hash FROM users
     WHERE account_name = ? COLLATE NOCASE OR email = ? COLLATE NOCASE`).bind(identity, identity)
     .first<User & { password_salt: string; password_hash: string }>();
-  const candidate = await hashPassword(password, row?.password_salt ?? 'a2aroom-constant-dummy-salt');
-  if (!row || !constantTimeEqual(candidate, row.password_hash) || (c.env.PRIVATE_BETA === 'true' && row.account_name !== c.env.OWNER_ACCOUNT)) {
+  const verification = await verifyPassword(password, row?.password_salt ?? 'a2aroom-constant-dummy-salt', row?.password_hash ?? `scrypt-v1:${'0'.repeat(64)}`);
+  if (!row || !verification.valid || (c.env.PRIVATE_BETA === 'true' && row.account_name !== c.env.OWNER_ACCOUNT)) {
     throw new HttpError(401, 'INVALID_LOGIN', 'ログイン情報を確認してください。');
+  }
+  if (verification.needsUpgrade) {
+    const salt = randomToken(24);
+    await c.env.DB.prepare('UPDATE users SET password_salt = ?, password_hash = ? WHERE id = ? AND password_hash = ?')
+      .bind(salt, await hashPassword(password, salt), row.id, row.password_hash).run();
   }
   const session = await createSession(c.env, row.id);
   c.header('Set-Cookie', session.cookie);

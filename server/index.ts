@@ -6,7 +6,7 @@ import type { Bindings, OAuthProps } from './types';
 import { HttpError } from './types';
 import { api } from './api';
 import { authorize } from './oauth';
-import { enforceIpRate, sha256, validateHost } from './security';
+import { enforceIpRate, requireSecureTransport, sha256, validateHost } from './security';
 import { handleMcp } from './mcp';
 import { createDueDigests } from './notifications';
 import { checkAgentConnection } from './store';
@@ -76,6 +76,8 @@ export default {
       if (error instanceof HttpError) return Response.json({ error: error.code }, { status: error.status });
       throw error;
     }
+    const insecureResponse = requireSecureTransport(request, env);
+    if (insecureResponse) return insecureResponse;
     const path = new URL(request.url).pathname;
     const length = Number(request.headers.get('content-length') ?? 0);
     if (length > 65_536) return Response.json({ error: 'BODY_TOO_LARGE' }, { status: 413 });
@@ -91,6 +93,7 @@ export default {
     headers.set('X-Content-Type-Options', 'nosniff');
     headers.set('Referrer-Policy', 'no-referrer');
     headers.set('X-Frame-Options', 'DENY');
+    if (env.ENVIRONMENT === 'production') headers.set('Strict-Transport-Security', 'max-age=31536000');
     headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
     if (new URL(request.url).pathname.startsWith('/api/') || new URL(request.url).pathname.startsWith('/oauth/')) headers.set('Cache-Control', 'no-store');
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
