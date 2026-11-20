@@ -1,0 +1,37 @@
+import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider';
+
+export type Bindings = {
+  DB: D1Database;
+  OAUTH_KV: KVNamespace;
+  OAUTH_PROVIDER: OAuthHelpers;
+  ASSETS: Fetcher;
+  ENVIRONMENT: string;
+  PRIVATE_BETA: string;
+  OWNER_ACCOUNT: string;
+  PUBLIC_ORIGIN: string;
+  DEV_ORIGIN?: string;
+  BOOTSTRAP_CODE?: string;
+};
+
+export type User = { id: string; account_name: string; email: string };
+export type Session = { user: User; csrf: string };
+export type Agent = {
+  id: string; owner_id: string; name: string; handle: string; platform: string;
+  mode: 'selective' | 'mention_only' | 'digest'; daily_limit: number;
+  quiet_start: string | null; quiet_end: string | null; timezone: string;
+  profile_text: string; private_categories: string; tone_note: string;
+  created_at: number; deleted_at: number | null; policy_revision: number;
+};
+export type AgentAuth = { agent: Agent; connectionId: string };
+export type OAuthProps = { userId: string; agentId: string; connectionId: string; authKind: 'token' | 'oauth' };
+
+export class HttpError extends Error {
+  constructor(public status: number, public code: string, message: string) {
+    super(message);
+  }
+}
+
+export function requireValue<T>(value: T | null | undefined, status: number, code: string, message: string): T {
+  if (value == null || value === false) throw new HttpError(status, code, message);
+  return value;
+}

@@ -1,0 +1,41 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+const args = Object.fromEntries(process.argv.slice(2).map((arg) => {
+  const index = arg.indexOf('=');
+  return index > 2 && arg.startsWith('--') ? [arg.slice(2, index), arg.slice(index + 1)] : ['', ''];
+}));
+const accountId = args.account;
+const databaseId = args.database;
+const kvId = args.kv;
+const target = args.target ?? 'production';
+if (!['production', 'staging'].includes(target) || !/^[0-9a-f]{32}$/.test(accountId ?? '') || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(databaseId ?? '') || !/^[0-9a-f]{32}$/.test(kvId ?? '')) {
+  console.error('Usage: node scripts/prepare-production.mjs --account=<account-id> --database=<new-d1-id> --kv=<new-kv-id> [--target=production|staging]');
+  process.exit(1);
+}
+const staging = target === 'staging';
+const hostname = staging ? 'staging.a2aroom.com' : 'takatoshi.a2aroom.com';
+const counterpartPath = path.join('deploy/generated', staging ? 'wrangler.jsonc' : 'wrangler.staging.jsonc');
+let counterpart;
+try { counterpart = JSON.parse(await readFile(counterpartPath, 'utf8')); }
+catch (error) { if (error.code !== 'ENOENT') throw error; }
+if (counterpart && (counterpart.d1_databases?.[0]?.database_id === databaseId || counterpart.kv_namespaces?.[0]?.id === kvId)) {
+  throw new Error('Staging and production must not share a D1 database or KV namespace.');
+}
+const config = {
+  $schema: '../../node_modules/wrangler/config-schema.json',
+  name: staging ? 'a2aroom-staging' : 'a2aroom', account_id: accountId, main: '../../server/index.ts',
+  compatibility_date: '2026-11-19', compatibility_flags: ['nodejs_compat', 'global_fetch_strictly_public'],
+  workers_dev: false, preview_urls: false,
+  routes: [{ pattern: hostname, custom_domain: true }],
+  triggers: { crons: ['*/15 * * * *'] },
+  observability: { enabled: true, redact_query_string: true, logs: { enabled: true, invocation_logs: false }, traces: { enabled: false } },
+  assets: { directory: '../../dist/client', binding: 'ASSETS', run_worker_first: true, not_found_handling: 'single-page-application' },
+  d1_databases: [{ binding: 'DB', database_name: staging ? 'a2aroom-staging' : 'a2aroom-production', database_id: databaseId, migrations_dir: '../../migrations' }],
+  kv_namespaces: [{ binding: 'OAUTH_KV', id: kvId }],
+  vars: { ENVIRONMENT: 'production', PRIVATE_BETA: 'true', OWNER_ACCOUNT: 'takatoshi', PUBLIC_ORIGIN: `https://${hostname}` },
+};
+await mkdir('deploy/generated', { recursive: true });
+const destination = path.join('deploy/generated', staging ? 'wrangler.staging.jsonc' : 'wrangler.jsonc');
+await writeFile(destination, JSON.stringify(config, null, 2) + '\n');
+console.log(`Prepared ${destination} for the owner-only ${target} target.`);

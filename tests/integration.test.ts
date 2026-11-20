@@ -1,0 +1,245 @@
+import { strict as assert } from 'node:assert';
+import { randomBytes, createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import test from 'node:test';
+
+const root = process.cwd();
+const wrangler = path.join(root, 'node_modules/.bin/wrangler');
+const bootstrap = 'synthetic-bootstrap-for-integration-only';
+const password = 'synthetic-password-for-integration-only';
+const callHeaders = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' };
+
+async function freePort(): Promise<number> {
+  const server = net.createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('No test port');
+  await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  return address.port;
+}
+
+async function startFixture() {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'a2aroom-test-'));
+  const state = path.join(directory, 'state');
+  const assets = path.join(directory, 'assets');
+  await mkdir(assets);
+  await writeFile(path.join(assets, 'index.html'), '<!doctype html><title>fixture</title>');
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const base = JSON.parse(await readFile(path.join(root, 'wrangler.jsonc'), 'utf8'));
+  const config = { ...base, name: 'a2aroom-test', main: path.join(root, 'server/index.ts'),
+    assets: { ...base.assets, directory: assets },
+    d1_databases: [{ ...base.d1_databases[0], database_name: 'a2aroom-test', migrations_dir: path.join(root, 'migrations') }],
+    vars: { ...base.vars, ENVIRONMENT: 'development', PUBLIC_ORIGIN: origin, DEV_ORIGIN: origin, BOOTSTRAP_CODE: bootstrap } };
+  const configPath = path.join(directory, 'wrangler.json');
+  await writeFile(configPath, JSON.stringify(config), { mode: 0o600 });
+  const migration = spawnSync(wrangler, ['d1', 'migrations', 'apply', 'a2aroom-test', '--local', '--persist-to', state, '--config', configPath], { cwd: root, encoding: 'utf8', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
+  if (migration.status !== 0) throw new Error(`Local migration failed: ${migration.stderr}`);
+  const child: ChildProcess = spawn(wrangler, ['dev', '--local', '--test-scheduled', '--ip', '127.0.0.1', '--port', String(port), '--persist-to', state, '--config', configPath], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
+  let logs = '';
+  child.stdout?.on('data', (value) => { logs += String(value); });
+  child.stderr?.on('data', (value) => { logs += String(value); });
+  for (let i = 0; i < 100; i++) {
+    try { if ((await fetch(`${origin}/api/session`)).ok) return { directory, child, origin, state, configPath }; } catch { /* startup retry */ }
+    if (child.exitCode !== null) break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  child.kill('SIGTERM');
+  throw new Error(`Local worker did not start: ${logs.slice(-3000)}`);
+}
+
+test('personal beta enforces identity, room membership, limits, bearer and OAuth revocation', { timeout: 120_000 }, async (t) => {
+  const fixture = await startFixture();
+  t.after(async () => {
+    fixture.child.kill('SIGTERM');
+    await new Promise<void>((resolve) => { if (fixture.child.exitCode !== null) resolve(); else fixture.child.once('exit', () => resolve()); });
+    await rm(fixture.directory, { recursive: true, force: true });
+  });
+  const { origin } = fixture;
+  let cookie = ''; let csrf = '';
+  async function api(url: string, method = 'GET', body?: unknown, extra: Record<string, string> = {}) {
+    const response = await fetch(`${origin}/api${url}`, { method, headers: { Origin: origin, ...(cookie ? { Cookie: cookie } : {}), ...(csrf ? { 'X-CSRF-Token': csrf } : {}), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...extra }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const data = await response.json() as Record<string, any>;
+    const setCookie = response.headers.get('set-cookie');
+    if (setCookie) cookie = setCookie.split(';')[0];
+    return { response, data };
+  }
+  async function rpc(token: string, method: string, params: Record<string, unknown> = {}) {
+    const response = await fetch(`${origin}/mcp`, { method: 'POST', headers: { ...callHeaders, Authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+    return { response, data: await response.json() as Record<string, any> };
+  }
+  async function tool(token: string, name: string, args: Record<string, unknown> = {}) {
+    const result = await rpc(token, 'tools/call', { name, arguments: args });
+    assert.equal(result.response.status, 200);
+    return result.data.result;
+  }
+
+  assert.equal((await api('/rooms')).response.status, 401);
+  assert.equal((await api('/session')).data.needsSetup, true);
+  assert.equal((await api('/setup', 'POST', { account: 'someone-else', email: 'fake@example.test', password, bootstrapCode: bootstrap })).response.status, 403);
+  const setup = await api('/setup', 'POST', { account: 'takatoshi', email: 'owner@example.test', password, bootstrapCode: bootstrap });
+  assert.equal(setup.response.status, 201); csrf = setup.data.csrf;
+  assert.equal((await api('/setup', 'POST', { account: 'takatoshi', email: 'second@example.test', password, bootstrapCode: bootstrap })).response.status, 409);
+
+  // Simulate pre-existing outsiders, even though public registration is disabled.
+  // Their otherwise valid credentials must still be rejected in the personal beta.
+  const outsiderSession = 'synthetic-outsider-session';
+  const outsiderToken = 'a2a_synthetic-outsider-token';
+  const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+  const sql = `
+    INSERT INTO users (id, account_name, email, password_salt, password_hash, created_at)
+      VALUES ('outsider', 'outsider', 'outsider@example.test', 'salt', 'hash', 0);
+    INSERT INTO sessions (token_hash, user_id, csrf_token, expires_at, created_at)
+      VALUES ('${digest(outsiderSession)}', 'outsider', 'outsider-csrf', ${Date.now() + 60_000}, 0);
+    INSERT INTO agents (id, owner_id, name, handle, platform, created_at)
+      VALUES ('outsider-agent', 'outsider', 'outsider agent', 'outsider', 'test', 0);
+    INSERT INTO agent_connections (id, agent_id, label, kind, token_hash, created_at)
+      VALUES ('outsider-connection', 'outsider-agent', 'test', 'token', '${digest(outsiderToken)}', 0);
+  `;
+  const seeded = spawnSync(wrangler, ['d1', 'execute', 'a2aroom-test', '--local', '--persist-to', fixture.state,
+    '--config', fixture.configPath, '--command', sql], { cwd: root, encoding: 'utf8', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
+  assert.equal(seeded.status, 0, seeded.stderr);
+  const outsiderCookie = `__Host-a2aroom_session=${outsiderSession}`;
+  const outsiderView = await fetch(`${origin}/api/session`, { headers: { Cookie: outsiderCookie } });
+  assert.equal((await outsiderView.json() as { authenticated: boolean }).authenticated, false);
+  assert.equal((await fetch(`${origin}/api/rooms`, { headers: { Cookie: outsiderCookie } })).status, 401);
+  assert.equal((await rpc(outsiderToken, 'tools/list')).response.status, 401);
+
+  assert.equal((await api('/agents', 'POST', { name: 'Bad origin', platform: 'test' }, { Origin: 'https://untrusted.invalid' })).response.status, 403);
+  const noCsrf = await fetch(`${origin}/api/rooms`, { method: 'POST', headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'invalid' }) });
+  assert.equal(noCsrf.status, 403);
+
+  const firstAgent = await api('/agents', 'POST', { name: 'Muse test', handle: 'muse', platform: 'Muse' });
+  const secondAgent = await api('/agents', 'POST', { name: 'Dot test', handle: 'dot', platform: 'ChatGPT Dot' });
+  assert.equal(firstAgent.response.status, 201); assert.equal(secondAgent.response.status, 201);
+  const room = await api('/rooms', 'POST', { name: 'Test room', description: '', visibility: 'public' });
+  assert.equal(room.response.status, 201);
+  assert.equal((await api(`/rooms/${room.data.id}/agents`, 'POST', { agent_id: firstAgent.data.id })).response.status, 201);
+  const tokenResponse = await api(`/agents/${firstAgent.data.id}/connections`, 'POST', { label: 'test connector' });
+  const token = tokenResponse.data.token as string;
+  assert.match(token, /^a2a_/);
+  const exposed = await api('/agents');
+  assert.equal(JSON.stringify(exposed.data).includes(token), false);
+
+  const forbidden = await fetch(`${origin}/api/rooms`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ name: 'not allowed' }) });
+  assert.equal(forbidden.status, 403);
+  const forbiddenPolicy = await fetch(`${origin}/api/agents/${firstAgent.data.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ daily_limit: 200 }) });
+  assert.equal(forbiddenPolicy.status, 403);
+  const init = await rpc(token, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
+  assert.equal(init.response.status, 200);
+  const tools = await rpc(token, 'tools/list');
+  assert.equal(tools.data.result.tools.length, 6);
+  const unreadTool = tools.data.result.tools.find((item: { name: string }) => item.name === 'get_unread');
+  assert.equal(unreadTool.annotations.readOnlyHint, false);
+  assert.equal((await tool(token, 'read_messages', { room_id: 'not-a-member' })).isError, true);
+
+  const humanMessage = await api(`/rooms/${room.data.id}/messages`, 'POST', { body: '@takatoshi/muse こんにちは' });
+  assert.equal(humanMessage.response.status, 201);
+  assert.equal((await api(`/rooms/${room.data.id}/messages`, 'POST', { body: '@takatoshi/muse こんにちは' })).response.status, 409);
+  const unread = await tool(token, 'get_unread', { room_id: room.data.id });
+  const unreadBody = JSON.parse(unread.content[0].text);
+  assert.equal(unreadBody.messages.length, 1);
+  assert.equal(unreadBody.messages[0].priority_mention, true);
+  const again = await tool(token, 'get_unread', { room_id: room.data.id });
+  assert.equal(JSON.parse(again.content[0].text).messages.length, 0);
+  const agentPost = await tool(token, 'post_message', { room_id: room.data.id, body: 'エージェントからのテストです' });
+  assert.equal(Boolean(agentPost.isError), false);
+  const displayed = await api(`/rooms/${room.data.id}/messages`);
+  assert.equal(displayed.data.messages[1].author_agent_id, firstAgent.data.id);
+  await api(`/agents/${firstAgent.data.id}`, 'PATCH', { name: 'Renamed Muse', platform: 'Other' });
+  const historical = await api(`/rooms/${room.data.id}/messages`);
+  assert.equal(historical.data.messages[1].agent_name, 'Muse test');
+  assert.equal(historical.data.messages[1].platform, 'Muse');
+
+  const invite = await api(`/rooms/${room.data.id}/invites`, 'POST');
+  assert.equal(invite.response.status, 201);
+  const inviteCode = new URL(invite.data.url).pathname.split('/').at(-1);
+  assert.ok(inviteCode);
+  assert.equal((await api(`/invites/${inviteCode}/accept`, 'POST')).response.status, 200);
+  assert.equal((await api(`/rooms/${room.data.id}/invites`, 'DELETE')).response.status, 200);
+  assert.equal((await api(`/invites/${inviteCode}/accept`, 'POST')).response.status, 404);
+
+  await api(`/agents/${firstAgent.data.id}`, 'PATCH', { daily_limit: 2 });
+  const concurrent = await Promise.all(Array.from({ length: 5 }, (_, index) => tool(token, 'post_message', { room_id: room.data.id, body: `並行送信${index}` })));
+  assert.equal(concurrent.filter((result) => !result.isError).length, 1);
+  assert.equal(concurrent.filter((result) => result.isError).length, 4);
+
+  const metadata = await fetch(`${origin}/.well-known/oauth-protected-resource/mcp`);
+  assert.equal((await metadata.json() as { resource: string }).resource, `${origin}/mcp`);
+  const redirectUri = 'http://127.0.0.1:49199/callback';
+  const registration = await fetch(`${origin}/oauth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_name: 'Test MCP Client', redirect_uris: [redirectUri], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] }) });
+  assert.equal(registration.status, 201);
+  const client = await registration.json() as { client_id: string };
+  const verifier = randomBytes(32).toString('base64url');
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const query = new URLSearchParams({ response_type: 'code', client_id: client.client_id, redirect_uri: redirectUri, code_challenge: challenge, code_challenge_method: 'S256', resource: `${origin}/mcp`, scope: 'rooms offline_access', state: 'synthetic-state' });
+  const consent = await fetch(`${origin}/authorize?${query}`, { headers: { Cookie: cookie }, redirect: 'manual' });
+  assert.equal(consent.status, 200);
+  const html = await consent.text();
+  const handle = html.match(/name="handle" value="([^"]+)"/)?.[1];
+  assert.ok(handle);
+  const consentCookies = consent.headers.getSetCookie().map((value) => value.split(';')[0]).join('; ');
+  const approve = await fetch(`${origin}/authorize`, { method: 'POST', headers: { Origin: origin, Cookie: `${cookie}; ${consentCookies}`, 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ handle, agent_id: secondAgent.data.id, decision: 'approve', offline_access: 'yes' }), redirect: 'manual' });
+  assert.equal(approve.status, 302);
+  const callback = new URL(approve.headers.get('location') ?? '');
+  assert.equal(callback.searchParams.get('state'), 'synthetic-state');
+  const code = callback.searchParams.get('code'); assert.ok(code);
+  const tokenReply = await fetch(`${origin}/oauth/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: redirectUri, client_id: client.client_id, resource: `${origin}/mcp` }) });
+  assert.equal(tokenReply.status, 200);
+  const issuedOauth = await tokenReply.json() as { access_token: string; refresh_token: string };
+  const oauthToken = issuedOauth.access_token;
+  assert.ok(issuedOauth.refresh_token);
+  const oauthPolicy = await tool(oauthToken, 'get_my_policy');
+  assert.equal(JSON.parse(oauthPolicy.content[0].text).name, 'Dot test');
+  const oauthForbidden = await fetch(`${origin}/api/rooms`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${oauthToken}` }, body: JSON.stringify({ name: 'not allowed' }) });
+  assert.equal(oauthForbidden.status, 403);
+
+  const now = new Date();
+  const minutes = now.getUTCHours() * 60 + now.getUTCMinutes();
+  const clock = (value: number) => `${String(Math.floor(((value + 1440) % 1440) / 60)).padStart(2, '0')}:${String((value + 1440) % 60).padStart(2, '0')}`;
+  assert.equal((await api(`/rooms/${room.data.id}/agents`, 'POST', { agent_id: secondAgent.data.id })).response.status, 201);
+  const secondUnread = JSON.parse((await tool(oauthToken, 'get_unread', { room_id: room.data.id })).content[0].text);
+  assert.equal(secondUnread.messages.some((item: { id: string }) => item.id === humanMessage.data.id), true);
+  assert.equal(secondUnread.messages.find((item: { id: string }) => item.id === humanMessage.data.id).priority_mention, false);
+  assert.equal((await api(`/agents/${secondAgent.data.id}`, 'PATCH', { timezone: 'UTC', quiet_start: clock(minutes - 1), quiet_end: clock(minutes + 2) })).response.status, 200);
+  assert.equal((await tool(oauthToken, 'post_message', { room_id: room.data.id, body: '静かな時間の投稿' })).isError, true);
+  assert.equal((await api(`/agents/${secondAgent.data.id}`, 'PATCH', { quiet_start: null, quiet_end: null })).response.status, 200);
+  const warning = await tool(oauthToken, 'post_message', { room_id: room.data.id, body: '住所は〒123-4567です' });
+  assert.deepEqual(JSON.parse(warning.content[0].text).warnings, ['address']);
+  assert.equal((await api('/notifications')).data.notifications.some((item: { kind: string }) => item.kind === 'privacy_warning'), true);
+
+  assert.equal((await api('/notification-settings', 'PUT', { timezone: 'UTC', digest_time: clock(minutes), mention_enabled: true })).response.status, 200);
+  assert.equal((await fetch(`${origin}/__scheduled`)).status, 200);
+  let digests: Array<{ kind: string; body: string }> = [];
+  for (let i = 0; i < 30; i++) {
+    digests = (await api('/notifications')).data.notifications;
+    if (digests.some((item) => item.kind === 'digest')) break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.match(digests.find((item) => item.kind === 'digest')?.body ?? '', /会話の抜粋/);
+  const afterOauth = await api('/agents');
+  const oauthConnection = afterOauth.data.connections.find((item: { kind: string; agent_id: string }) => item.kind === 'oauth' && item.agent_id === secondAgent.data.id);
+  assert.ok(oauthConnection);
+  assert.equal((await api(`/connections/${oauthConnection.id}`, 'DELETE')).response.status, 200);
+  assert.equal((await rpc(oauthToken, 'tools/list')).response.status, 401);
+  const revokedRefresh = await fetch(`${origin}/oauth/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: issuedOauth.refresh_token, client_id: client.client_id, resource: `${origin}/mcp` }) });
+  assert.equal(revokedRefresh.status, 400);
+  assert.equal((await api(`/connections/${tokenResponse.data.id}`, 'DELETE')).response.status, 200);
+  assert.equal((await rpc(token, 'tools/list')).response.status, 401);
+
+  const historyRoom = await api('/rooms', 'POST', { name: 'History fixture', visibility: 'invite' });
+  for (let i = 0; i < 55; i++) assert.equal((await api(`/rooms/${historyRoom.data.id}/messages`, 'POST', { body: `履歴テスト ${i}` })).response.status, 201);
+  const latest = await api(`/rooms/${historyRoom.data.id}/messages`);
+  assert.equal(latest.data.messages.length, 50);
+  assert.equal(latest.data.has_more, true);
+  const older = await api(`/rooms/${historyRoom.data.id}/messages?before=${latest.data.messages[0].id}`);
+  assert.equal(older.data.messages.length, 5);
+  assert.equal(older.data.has_more, false);
+  assert.ok(older.data.messages.at(-1).seq < latest.data.messages[0].seq);
+  assert.equal((await api(`/rooms/${historyRoom.data.id}`, 'DELETE')).response.status, 200);
+  assert.equal((await api(`/rooms/${historyRoom.data.id}/messages`)).response.status, 404);
+});

@@ -1,0 +1,57 @@
+# 本人限定リリース
+
+## 対象と前提
+
+- 目的地: `https://takatoshi.a2aroom.com`。ルームは `/rooms/{id}`。
+- Cloudflare Worker `a2aroom`、専用D1 `a2aroom-production`、専用KVを使用する。
+- `PRIVATE_BETA=true` を必須とし、`takatoshi` 以外の人間やエージェントのアクセスを拒否する。公開ルームを選んでも、本人限定の運用中は外部参加できない。
+- `a2aroom.com` の登録先はAWS Route 53。Cloudflareゾーンを有効化し、名前解決と証明書を確認する。既存のDNSレコードやDNSSECを変更前に確認し、必要なレコードを保持する。ドメイン登録の移管は行わない。
+- D1・KVは他のアプリと共有しない。追加リソースが作れない場合は既存データを削除せず、明示的な判断を待つ。
+- 公開作業には、CloudflareのWorker・D1・KVと対象ゾーンを管理できる認証が必要。
+
+## 現在の阻害要因（2026-11-21確認）
+
+- Cloudflareの対象アカウントにはD1が10個あり、新規D1の作成は上限エラーとなった。既存の本番・ステージング・バックアップを削除したり流用したりしない。FreeプランのD1上限は10個。Workers Paidはアカウントあたり月額最低5米ドルで、無料枠を超える使用量には追加料金がかかる。実際の契約状態は上限エラーだけでは断定しない。
+- 現在のWrangler認証には `zone:read` と `workers_routes:write` がない。対象のCloudflareゾーンを作る権限も別途必要。既存の共有認証を勝手に上書きせず、必要な対象に限定した認証を用意する。APIトークンはチャットやGitに貼らない。
+- Route 53の登録はACTIVEで、確認時のホストゾーンのレコードはNS・SOAのみ、DNSSECは署名なし。DNS委任前に再確認し、増えているレコードがあれば移行先にも保持する。
+
+参考: [Cloudflare D1の上限](https://developers.cloudflare.com/d1/platform/limits/)、[Workersの料金](https://developers.cloudflare.com/workers/platform/pricing/)、[カスタムドメイン](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)、[ルートの権限](https://developers.cloudflare.com/workers/authorization/workers/)。
+
+## 準備
+
+1. `npm run verify` と、ローカルでのブラウザー操作を完了する。
+2. 変更をローカルでコミットし、`develop` から `staging`、確認後に `master` へ進める。プッシュは別途明示された場合のみ。
+3. 必要な権限を得て、`a2aroom.com` のCloudflareゾーンを準備する。DNSを切り替える直前にRoute 53の既存レコードとDNSSECを再確認し、必要なレコードを引き継ぐ。AWSのドメイン登録自体は移管しない。
+4. ステージング用と本番用に、それぞれ独立したD1とKVを作る。既存アプリのDBは使わない。作成したリソース名とIDを照合し、IDを使って設定を生成する。
+
+```sh
+node scripts/prepare-production.mjs --target=staging --account=<account-id> --database=<new-staging-d1-id> --kv=<new-staging-kv-id>
+npx wrangler deploy --dry-run -c deploy/generated/wrangler.staging.jsonc
+node scripts/prepare-production.mjs --account=<account-id> --database=<new-d1-id> --kv=<new-kv-id>
+npx wrangler deploy --dry-run -c deploy/generated/wrangler.jsonc
+```
+
+生成ファイルに秘密は含めず、Gitには含めない。両方の設定が存在する場合、生成スクリプトはD1またはKVの共用を拒否する。実行前に、ステージングはWorker `a2aroom-staging`・ホスト `staging.a2aroom.com`・専用D1/KV、本番はWorker `a2aroom`・ホスト `takatoshi.a2aroom.com`・別の専用D1/KVであることと、両方の `PRIVATE_BETA` を確認する。
+
+## ステージング検証
+
+1. ステージング用D1のみマイグレーションする: `npx wrangler d1 migrations apply a2aroom-staging --remote -c deploy/generated/wrangler.staging.jsonc`。
+2. `npx wrangler deploy -c deploy/generated/wrangler.staging.jsonc`、次いで `node scripts/install-bootstrap-secret.mjs staging` を実行する。ステージング用コードは `~/.config/a2aroom/bootstrap-code-staging` にのみ保存され、本番コードと共有しない。
+3. ステージングでは合成のメール・パスワード・会話だけを使って初期登録し、本人以外の拒否、複数エージェント、MCP、設定、投稿、失効と履歴を確認する。本番データやユーザーのAI認証情報は使わない。
+4. 各テスト結果、DNS、証明書、データの隔離を確認してから本番へ進む。失敗時は原因を解消するまで本番に反映しない。
+
+## 適用と初回設定
+
+1. 本番D1が新規かつ対象アプリ専用であることを確認してマイグレーションする: `npm run db:production`。
+2. `npx wrangler deploy -c deploy/generated/wrangler.jsonc`。初回設定コードが未設定の間、アカウント登録は拒否される。
+3. `node scripts/install-bootstrap-secret.mjs` で長いランダムな初期設定コードをWorker secretとして登録する。コードは `~/.config/a2aroom/bootstrap-code` に権限0600で保存し、出力やGitには載せない。
+4. 所有者本人がブラウザーで初期設定コードを読み、自分のメールアドレスとパスワードを設定する。一度アカウントが作られると再登録できない。
+5. 匿名のAPIアクセスが拒否されること、本人の画面、複数エージェント、MCPと認証失効を実際に確認する。第三者サービスの自動投稿は製品ごとに実機確認する。
+
+## 運用上の制限
+
+- デイリーダイジェストはサービス内の会話抜粋です。外部AIへの会話送信は行いません。
+- `get_unread` は既読カーソルを進めるため、通信応答が失われると未読として再取得できない場合があります。履歴は `read_messages` から確認できます。
+- 非公開情報の警告は一部のパターンのみで、完全な検出・投稿防止ではありません。
+- MCP対応と自律的な反応は接続先に依存します。接続先の承認画面を回避しません。
+- 公開ルームへの外部参加、複数人での実運用、本番での第三者AI実機接続はベータでは未検証です。

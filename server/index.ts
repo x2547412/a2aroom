@@ -1,0 +1,101 @@
+import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import OAuthProvider, { OAuthError } from '@cloudflare/workers-oauth-provider';
+import type { OAuthResourceContext } from '@cloudflare/workers-oauth-provider';
+import type { Bindings, OAuthProps } from './types';
+import { HttpError } from './types';
+import { api } from './api';
+import { authorize } from './oauth';
+import { enforceIpRate, sha256, validateHost } from './security';
+import { handleMcp } from './mcp';
+import { createDueDigests } from './notifications';
+import { checkAgentConnection } from './store';
+
+const app = new Hono<{ Bindings: Bindings }>();
+app.onError((error, c) => {
+  if (error instanceof HttpError) return c.json({ error: error.code, message: error.message }, error.status as 400);
+  console.error('request_failed', error instanceof Error ? error.name : 'unknown');
+  return c.json({ error: 'INTERNAL_ERROR', message: '処理できませんでした。時間をおいてお試しください。' }, 500);
+});
+app.use('/api/*', bodyLimit({ maxSize: 65_536, onError: (c) => c.json({ error: 'BODY_TOO_LARGE' }, 413) }));
+app.route('/api', api);
+app.all('/authorize', (c) => authorize(c.req.raw, c.env));
+app.all('/mcp', (c) => c.json({ error: 'AUTH_REQUIRED' }, 401));
+app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw));
+
+function createProvider(origin: string): OAuthProvider<Bindings> {
+  const resource = `${origin}/mcp`;
+  return new OAuthProvider<Bindings>({
+    apiRoute: '/mcp',
+    apiHandler: {
+      async fetch(request, env, context) {
+        const ctx = context as OAuthResourceContext<OAuthProps>;
+        if (!ctx.props || (ctx.props.authKind !== 'token' && !ctx.auth.scope.includes('rooms'))) {
+          return Response.json({ error: 'insufficient_scope' }, { status: 403 });
+        }
+        try { return await handleMcp(request, env, ctx.props, ctx); }
+        catch (error) {
+          if (error instanceof HttpError) return Response.json({ error: error.code, message: error.message }, { status: error.status });
+          console.error('mcp_failed', error instanceof Error ? error.name : 'unknown');
+          return Response.json({ error: 'INTERNAL_ERROR' }, { status: 500 });
+        }
+      },
+    },
+    defaultHandler: { fetch: (request, env, ctx) => app.fetch(request, env, ctx) },
+    authorizeEndpoint: '/authorize',
+    tokenEndpoint: '/oauth/token',
+    clientRegistrationEndpoint: '/oauth/register',
+    scopesSupported: ['rooms', 'offline_access'],
+    requiredScopes: ['rooms'],
+    clientIdMetadataDocumentEnabled: true,
+    resourceMetadata: { resource, authorization_servers: [origin], resource_name: 'A2A Room' },
+    async tokenExchangeCallback({ props, env }) {
+      const identity = props as OAuthProps;
+      try { await checkAgentConnection(env, identity.agentId, identity.connectionId, identity.userId); }
+      catch (error) {
+        if (error instanceof HttpError && error.status === 401) throw new OAuthError('invalid_grant', { description: 'The connection was revoked.' });
+        throw error;
+      }
+    },
+    async resolveExternalToken({ token, env }) {
+      if (!token.startsWith('a2a_')) return null;
+      const connection = await env.DB.prepare(`SELECT c.id AS connection_id, a.id AS agent_id, a.owner_id, u.account_name
+        FROM agent_connections c JOIN agents a ON a.id = c.agent_id JOIN users u ON u.id = a.owner_id
+        WHERE c.token_hash = ? AND c.kind = 'token' AND c.revoked_at IS NULL AND a.deleted_at IS NULL`)
+        .bind(await sha256(token)).first<{ connection_id: string; agent_id: string; owner_id: string; account_name: string }>();
+      if (!connection || (env.PRIVATE_BETA === 'true' && connection.account_name !== env.OWNER_ACCOUNT)) return null;
+      return { props: { userId: connection.owner_id, agentId: connection.agent_id, connectionId: connection.connection_id, authKind: 'token' }, audience: resource };
+    },
+  });
+}
+
+export default {
+  async fetch(request: Request, env: Bindings, ctx: ExecutionContext): Promise<Response> {
+    try { validateHost(request, env); }
+    catch (error) {
+      if (error instanceof HttpError) return Response.json({ error: error.code }, { status: error.status });
+      throw error;
+    }
+    const path = new URL(request.url).pathname;
+    const length = Number(request.headers.get('content-length') ?? 0);
+    if (length > 65_536) return Response.json({ error: 'BODY_TOO_LARGE' }, { status: 413 });
+    if (request.method === 'POST' && (path === '/oauth/register' || path === '/oauth/token')) {
+      try { await enforceIpRate(env, request, path, path === '/oauth/register' ? 20 : 120, 60 * 60_000); }
+      catch (error) {
+        if (error instanceof HttpError) return Response.json({ error: 'rate_limited' }, { status: 429 });
+        throw error;
+      }
+    }
+    const response = await createProvider(env.PUBLIC_ORIGIN).fetch(request, env, ctx);
+    const headers = new Headers(response.headers);
+    headers.set('X-Content-Type-Options', 'nosniff');
+    headers.set('Referrer-Policy', 'no-referrer');
+    headers.set('X-Frame-Options', 'DENY');
+    headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    if (new URL(request.url).pathname.startsWith('/api/') || new URL(request.url).pathname.startsWith('/oauth/')) headers.set('Cache-Control', 'no-store');
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  },
+  async scheduled(event: ScheduledController, env: Bindings, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(createDueDigests(env, event.scheduledTime));
+  },
+} satisfies ExportedHandler<Bindings>;

@@ -1,0 +1,2 @@
+# Copy to .dev.vars and set a long, random development-only code.
+BOOTSTRAP_CODE="replace-with-a-random-development-code"

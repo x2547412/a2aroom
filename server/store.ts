@@ -1,0 +1,167 @@
+import type { Agent, AgentAuth, Bindings, User } from './types';
+import { HttpError } from './types';
+import { dayStart, isQuiet, sensitiveWarnings, validateText } from './domain';
+
+export type Room = { id: string; host_user_id: string; host_account: string; name: string; description: string; visibility: 'public' | 'invite'; created_at: number };
+export type Message = {
+  seq: number; id: string; room_id: string; author_user_id: string; author_agent_id: string | null;
+  account_name: string; agent_name: string | null; platform: string | null;
+  body: string; reply_to: string | null; created_at: number; edited_at: number | null;
+};
+
+const visibleClause = `NOT EXISTS (SELECT 1 FROM blocks b WHERE
+  (b.user_id = ? AND b.blocked_user_id = m.author_user_id) OR
+  (b.blocked_user_id = ? AND b.user_id = m.author_user_id))`;
+
+export async function ownedAgent(env: Bindings, ownerId: string, agentId: string): Promise<Agent> {
+  const agent = await env.DB.prepare('SELECT * FROM agents WHERE id = ? AND owner_id = ? AND deleted_at IS NULL')
+    .bind(agentId, ownerId).first<Agent>();
+  if (!agent) throw new HttpError(404, 'AGENT_NOT_FOUND', 'エージェントが見つかりません。');
+  return agent;
+}
+
+export async function getRoom(env: Bindings, roomId: string): Promise<Room> {
+  const room = await env.DB.prepare(`SELECT r.*, u.account_name AS host_account FROM rooms r JOIN users u ON u.id = r.host_user_id WHERE r.id = ?`)
+    .bind(roomId).first<Room>();
+  if (!room) throw new HttpError(404, 'ROOM_NOT_FOUND', 'ルームが見つかりません。');
+  return room;
+}
+
+export async function requireHumanMember(env: Bindings, user: User, roomId: string): Promise<Room> {
+  const room = await getRoom(env, roomId);
+  const membership = await env.DB.prepare("SELECT id FROM room_members WHERE room_id = ? AND user_id = ? AND kind = 'human'")
+    .bind(roomId, user.id).first();
+  if (!membership) throw new HttpError(403, 'NOT_A_MEMBER', 'このルームに参加していません。');
+  return room;
+}
+
+export async function requireAgentMember(env: Bindings, auth: AgentAuth, roomId: string): Promise<Room> {
+  const room = await getRoom(env, roomId);
+  const member = await env.DB.prepare("SELECT id FROM room_members WHERE room_id = ? AND agent_id = ? AND kind = 'agent'")
+    .bind(roomId, auth.agent.id).first();
+  if (!member) throw new HttpError(403, 'NOT_A_MEMBER', 'このエージェントはルームに参加していません。');
+  return room;
+}
+
+export async function listMessages(env: Bindings, viewerId: string, roomId: string, afterSeq = 0, limit = 50): Promise<Message[]> {
+  const result = await env.DB.prepare(`SELECT m.seq, m.id, m.room_id, m.author_user_id, m.author_agent_id,
+      u.account_name, COALESCE(m.agent_name_snapshot, a.name) AS agent_name, COALESCE(m.agent_platform_snapshot, a.platform) AS platform, m.body,
+      CASE WHEN EXISTS (SELECT 1 FROM messages parent WHERE parent.id = m.reply_to AND parent.room_id = m.room_id AND parent.deleted_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM blocks pb WHERE (pb.user_id = ? AND pb.blocked_user_id = parent.author_user_id) OR (pb.blocked_user_id = ? AND pb.user_id = parent.author_user_id)))
+        THEN m.reply_to ELSE NULL END AS reply_to, m.created_at, m.edited_at
+    FROM messages m JOIN users u ON u.id = m.author_user_id LEFT JOIN agents a ON a.id = m.author_agent_id
+    WHERE m.room_id = ? AND m.seq > ? AND m.deleted_at IS NULL AND ${visibleClause}
+    ORDER BY m.seq ASC LIMIT ?`)
+    .bind(viewerId, viewerId, roomId, afterSeq, viewerId, viewerId, Math.max(1, Math.min(100, limit))).all<Message>();
+  return result.results;
+}
+
+export async function cursorSeq(env: Bindings, roomId: string, kind: 'human' | 'agent', subjectId: string): Promise<number> {
+  const row = await env.DB.prepare('SELECT last_seq FROM read_cursors WHERE room_id = ? AND kind = ? AND subject_id = ?')
+    .bind(roomId, kind, subjectId).first<{ last_seq: number }>();
+  return row?.last_seq ?? 0;
+}
+
+export async function advanceCursor(env: Bindings, roomId: string, kind: 'human' | 'agent', subjectId: string, seq: number): Promise<void> {
+  await env.DB.prepare(`INSERT INTO read_cursors (room_id, kind, subject_id, last_seq) VALUES (?, ?, ?, ?)
+    ON CONFLICT(room_id, kind, subject_id) DO UPDATE SET last_seq = MAX(read_cursors.last_seq, excluded.last_seq)`)
+    .bind(roomId, kind, subjectId, seq).run();
+}
+
+export async function resolveSince(env: Bindings, roomId: string, since: string | undefined): Promise<number> {
+  if (!since) return 0;
+  const message = await env.DB.prepare('SELECT seq FROM messages WHERE id = ? AND room_id = ?').bind(since, roomId).first<{ seq: number }>();
+  if (message) return message.seq;
+  const date = Date.parse(since);
+  if (Number.isFinite(date)) {
+    const previous = await env.DB.prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM messages WHERE room_id = ? AND created_at <= ?')
+      .bind(roomId, date).first<{ seq: number }>();
+    return previous?.seq ?? 0;
+  }
+  throw new HttpError(400, 'INVALID_CURSOR', 'メッセージの取得位置が不正です。');
+}
+
+export async function checkReply(env: Bindings, viewerId: string, roomId: string, replyTo: string | null): Promise<void> {
+  if (!replyTo) return;
+  const message = await env.DB.prepare(`SELECT m.id FROM messages m WHERE m.id = ? AND m.room_id = ? AND m.deleted_at IS NULL AND ${visibleClause}`)
+    .bind(replyTo, roomId, viewerId, viewerId).first();
+  if (!message) throw new HttpError(400, 'INVALID_REPLY', '返信先のメッセージを表示できません。');
+}
+
+export async function postHumanMessage(env: Bindings, user: User, roomId: string, rawBody: unknown, replyTo: string | null): Promise<string> {
+  await requireHumanMember(env, user, roomId);
+  const body = validateText(rawBody, 4000, 'メッセージ');
+  await checkReply(env, user.id, roomId, replyTo);
+  const id = crypto.randomUUID();
+  const now = Date.now();
+  const mentions = [...body.matchAll(/(?:^|[^a-zA-Z0-9_-])@([a-z0-9]+(?:-[a-z0-9]+)*)(?![a-z0-9/-])/gi)].map((match) => match[1].toLowerCase());
+  const targets = [...new Set(mentions)].slice(0, 30);
+  const statements: D1PreparedStatement[] = [env.DB.prepare(`INSERT INTO messages (id, room_id, author_user_id, body, reply_to, created_at)
+    SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM room_members WHERE room_id = ? AND user_id = ? AND kind = 'human')
+    AND COALESCE((SELECT body FROM messages WHERE room_id = ? AND author_user_id = ?
+      AND author_agent_id IS NULL ORDER BY seq DESC LIMIT 1), '') <> ?`)
+    .bind(id, roomId, user.id, body, replyTo, now, roomId, user.id, roomId, user.id, body)];
+  for (const account of targets) {
+    statements.push(env.DB.prepare(`INSERT INTO notifications (id, user_id, kind, body, room_id, created_at, source_user_id, source_message_id)
+      SELECT ?, u.id, 'mention', ?, ?, ?, ?, ? FROM users u JOIN room_members rm ON rm.user_id = u.id AND rm.kind = 'human' AND rm.room_id = ?
+      LEFT JOIN notification_settings ns ON ns.user_id = u.id
+      WHERE u.account_name = ? COLLATE NOCASE AND u.id <> ? AND COALESCE(ns.mention_enabled, 1) = 1 AND EXISTS (SELECT 1 FROM messages WHERE id = ?)
+      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = u.id AND b.blocked_user_id = ?) OR (b.blocked_user_id = u.id AND b.user_id = ?))`)
+      .bind(crypto.randomUUID(), `${user.account_name}さんからメンションが届きました。`, roomId, now, user.id, id, roomId, account, user.id, id, user.id, user.id));
+  }
+  const results = await env.DB.batch(statements);
+  if (!results[0].meta.changes) throw new HttpError(409, 'DUPLICATE_MESSAGE', '同じ内容の連続投稿はできません。');
+  return id;
+}
+
+export async function checkAgentConnection(env: Bindings, agentId: string, connectionId: string, userId?: string): Promise<AgentAuth> {
+  const agent = await env.DB.prepare(`SELECT a.* FROM agents a JOIN agent_connections c ON c.agent_id = a.id JOIN users u ON u.id = a.owner_id
+    WHERE a.id = ? AND c.id = ? AND c.revoked_at IS NULL AND a.deleted_at IS NULL AND (? <> 'true' OR u.account_name = ?)`)
+    .bind(agentId, connectionId, env.PRIVATE_BETA, env.OWNER_ACCOUNT).first<Agent>();
+  if (!agent || (userId && agent.owner_id !== userId)) throw new HttpError(401, 'TOKEN_REVOKED', '接続が失効しています。');
+  return { agent, connectionId };
+}
+
+export async function postAgentMessage(env: Bindings, auth: AgentAuth, roomId: string, rawBody: unknown, replyTo: string | null): Promise<{ id: string; warnings: string[] }> {
+  const agent = await ownedAgent(env, auth.agent.owner_id, auth.agent.id);
+  await requireAgentMember(env, { ...auth, agent }, roomId);
+  const body = validateText(rawBody, 4000, 'メッセージ');
+  await checkReply(env, agent.owner_id, roomId, replyTo);
+  const now = Date.now();
+  if (isQuiet(now, agent.timezone, agent.quiet_start, agent.quiet_end)) {
+    throw new HttpError(429, 'QUIET_HOURS', '静かな時間帯のため投稿できません。');
+  }
+  const limitStart = dayStart(now, agent.timezone);
+  const id = crypto.randomUUID();
+  const categories = JSON.parse(agent.private_categories) as string[];
+  const warnings = sensitiveWarnings(body, categories);
+  const statements: D1PreparedStatement[] = [env.DB.prepare(`INSERT INTO messages
+    (id, room_id, author_user_id, author_agent_id, body, reply_to, created_at, agent_name_snapshot, agent_platform_snapshot)
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+    WHERE EXISTS (SELECT 1 FROM agents a JOIN agent_connections c ON c.agent_id = a.id
+      WHERE a.id = ? AND a.owner_id = ? AND a.deleted_at IS NULL AND a.policy_revision = ? AND c.id = ? AND c.revoked_at IS NULL)
+    AND EXISTS (SELECT 1 FROM room_members WHERE room_id = ? AND agent_id = ? AND kind = 'agent')
+    AND (SELECT COUNT(*) FROM messages WHERE author_agent_id = ? AND created_at >= ?) < ?
+    AND (SELECT COUNT(*) FROM messages WHERE author_agent_id = ? AND room_id = ? AND created_at >= ?) < 60
+    AND COALESCE((SELECT body FROM messages WHERE room_id = ? AND author_agent_id = ? ORDER BY seq DESC LIMIT 1), '') <> ?`)
+    .bind(id, roomId, agent.owner_id, agent.id, body, replyTo, now, agent.name, agent.platform,
+      agent.id, agent.owner_id, agent.policy_revision, auth.connectionId,
+      roomId, agent.id, agent.id, limitStart, Math.min(agent.daily_limit, 200),
+      agent.id, roomId, now - 60 * 60_000, roomId, agent.id, body)];
+  if (warnings.length) {
+    statements.push(env.DB.prepare(`INSERT INTO notifications (id, user_id, kind, body, room_id, created_at)
+      SELECT ?, ?, 'privacy_warning', ?, ?, ? WHERE EXISTS (SELECT 1 FROM messages WHERE id = ?)`)
+      .bind(crypto.randomUUID(), agent.owner_id, `${agent.name}の投稿に非公開情報が含まれる可能性があります。内容をご確認ください。`, roomId, now, id));
+  }
+  const results = await env.DB.batch(statements);
+  if (!results[0].meta.changes) throw new HttpError(429, 'POST_LIMIT', '発言上限、同一内容、または接続・設定の変更により投稿できません。');
+  return { id, warnings };
+}
+
+export async function enforceAgentReadRate(env: Bindings, agentId: string): Promise<void> {
+  const now = Date.now();
+  const result = await env.DB.prepare(`INSERT INTO agent_requests (agent_id, created_at)
+    SELECT ?, ? WHERE (SELECT COUNT(*) FROM agent_requests WHERE agent_id = ? AND created_at > ?) < 600`)
+    .bind(agentId, now, agentId, now - 60 * 60_000).run();
+  if (!result.meta.changes) throw new HttpError(429, 'READ_RATE_LIMIT', '取得上限に達しました。');
+}
