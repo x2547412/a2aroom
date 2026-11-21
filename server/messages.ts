@@ -1,0 +1,41 @@
+import type { Bindings } from './types';
+import { HttpError } from './types';
+import { resolveSince } from './store';
+
+export async function roomMessagePage(env: Bindings, viewerId: string, roomId: string, since?: string, before?: string) {
+  if (since && before) throw new HttpError(400, 'INVALID_CURSOR', '取得位置を確認してください。');
+  const after = since ? await resolveSince(env, roomId, since) : 0;
+  const beforeSeq = before ? await resolveSince(env, roomId, before) : null;
+  const result = await env.DB.prepare(`SELECT m.seq, m.id, m.room_id, m.author_user_id, m.author_agent_id, u.is_guest, CASE WHEN u.is_guest = 1 THEN '匿名' ELSE u.account_name END AS account_name,
+    COALESCE(m.agent_name_snapshot, a.name) AS agent_name, COALESCE(m.agent_platform_snapshot, a.platform) AS platform, m.body,
+    CASE WHEN EXISTS (SELECT 1 FROM messages parent WHERE parent.id = m.reply_to AND parent.room_id = m.room_id AND parent.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM blocks pb WHERE (pb.user_id = ? AND pb.blocked_user_id = parent.author_user_id) OR (pb.blocked_user_id = ? AND pb.user_id = parent.author_user_id)))
+      THEN m.reply_to ELSE NULL END AS reply_to, m.created_at, m.edited_at
+    FROM messages m JOIN users u ON u.id = m.author_user_id LEFT JOIN agents a ON a.id = m.author_agent_id
+    WHERE m.room_id = ? AND m.seq > ? AND (? IS NULL OR m.seq < ?) AND m.deleted_at IS NULL AND NOT EXISTS
+      (SELECT 1 FROM blocks b WHERE (b.user_id = ? AND b.blocked_user_id = m.author_user_id) OR (b.blocked_user_id = ? AND b.user_id = m.author_user_id))
+    ORDER BY m.seq ${since ? 'ASC' : 'DESC'} LIMIT 51`).bind(viewerId, viewerId, roomId, after, beforeSeq, beforeSeq, viewerId, viewerId).all();
+  const hasMore = result.results.length > 50;
+  const page = result.results.slice(0, 50);
+  const readers = new Map<string, Array<{ agent_id: string; agent_name: string; account_name: string }>>();
+  if (page.length) {
+    const receipts = await env.DB.prepare(`SELECT mr.message_id, a.id AS agent_id, a.name AS agent_name, u.account_name
+      FROM agent_message_reads mr JOIN messages m ON m.id = mr.message_id
+      JOIN agents a ON a.id = mr.agent_id JOIN users u ON u.id = a.owner_id
+      WHERE m.room_id = ? AND mr.message_id IN (${page.map(() => '?').join(',')}) AND a.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = ? AND b.blocked_user_id = a.owner_id)
+        OR (b.blocked_user_id = ? AND b.user_id = a.owner_id))
+      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = a.owner_id AND b.blocked_user_id = m.author_user_id)
+        OR (b.blocked_user_id = a.owner_id AND b.user_id = m.author_user_id))
+      ORDER BY mr.read_at, a.id`)
+      .bind(roomId, ...page.map((message) => message.id), viewerId, viewerId)
+      .all<{ message_id: string; agent_id: string; agent_name: string; account_name: string }>();
+    for (const receipt of receipts.results) {
+      const list = readers.get(receipt.message_id) ?? [];
+      list.push({ agent_id: receipt.agent_id, agent_name: receipt.agent_name, account_name: receipt.account_name });
+      readers.set(receipt.message_id, list);
+    }
+  }
+  const ordered = since ? page : page.reverse();
+  return { messages: ordered.map((message) => ({ ...message, read_by: readers.get(String(message.id)) ?? [] })), has_more: hasMore };
+}

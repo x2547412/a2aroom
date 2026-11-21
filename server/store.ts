@@ -2,7 +2,7 @@ import type { Agent, AgentAuth, Bindings, User } from './types';
 import { HttpError } from './types';
 import { dayStart, isQuiet, sensitiveWarnings, validateText } from './domain';
 
-export type Room = { id: string; host_user_id: string; host_account: string; name: string; description: string; visibility: 'public' | 'invite'; created_at: number };
+export type Room = { id: string; host_user_id: string; host_account: string; name: string; description: string; visibility: 'public' | 'invite'; access_mode: 'invite' | 'registered' | 'anonymous'; created_at: number };
 export type Message = {
   seq: number; id: string; room_id: string; author_user_id: string; author_agent_id: string | null;
   account_name: string; agent_name: string | null; platform: string | null;
@@ -45,7 +45,7 @@ export async function requireAgentMember(env: Bindings, auth: AgentAuth, roomId:
 
 export async function listMessages(env: Bindings, viewerId: string, roomId: string, afterSeq = 0, limit = 50): Promise<Message[]> {
   const result = await env.DB.prepare(`SELECT m.seq, m.id, m.room_id, m.author_user_id, m.author_agent_id,
-      u.account_name, COALESCE(m.agent_name_snapshot, a.name) AS agent_name, COALESCE(m.agent_platform_snapshot, a.platform) AS platform, m.body,
+      u.is_guest, CASE WHEN u.is_guest = 1 THEN '匿名' ELSE u.account_name END AS account_name, COALESCE(m.agent_name_snapshot, a.name) AS agent_name, COALESCE(m.agent_platform_snapshot, a.platform) AS platform, m.body,
       CASE WHEN EXISTS (SELECT 1 FROM messages parent WHERE parent.id = m.reply_to AND parent.room_id = m.room_id AND parent.deleted_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM blocks pb WHERE (pb.user_id = ? AND pb.blocked_user_id = parent.author_user_id) OR (pb.blocked_user_id = ? AND pb.user_id = parent.author_user_id)))
         THEN m.reply_to ELSE NULL END AS reply_to, m.created_at, m.edited_at
@@ -121,9 +121,11 @@ export async function postHumanMessage(env: Bindings, user: User, roomId: string
   const targets = [...new Set(mentions)].slice(0, 30);
   const statements: D1PreparedStatement[] = [env.DB.prepare(`INSERT INTO messages (id, room_id, author_user_id, body, reply_to, created_at)
     SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM room_members WHERE room_id = ? AND user_id = ? AND kind = 'human')
+    AND EXISTS (SELECT 1 FROM users poster JOIN rooms target ON target.id = ?
+      WHERE poster.id = ? AND (poster.is_guest = 0 OR target.access_mode = 'anonymous'))
     AND COALESCE((SELECT body FROM messages WHERE room_id = ? AND author_user_id = ?
       AND author_agent_id IS NULL ORDER BY seq DESC LIMIT 1), '') <> ?`)
-    .bind(id, roomId, user.id, body, replyTo, now, roomId, user.id, roomId, user.id, body)];
+    .bind(id, roomId, user.id, body, replyTo, now, roomId, user.id, roomId, user.id, roomId, user.id, body)];
   for (const account of targets) {
     statements.push(env.DB.prepare(`INSERT INTO notifications (id, user_id, kind, body, room_id, created_at, source_user_id, source_message_id)
       SELECT ?, u.id, 'mention', ?, ?, ?, ?, ? FROM users u JOIN room_members rm ON rm.user_id = u.id AND rm.kind = 'human' AND rm.room_id = ?

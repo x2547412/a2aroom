@@ -10,6 +10,8 @@ import { enforceIpRate, requireSecureTransport, sha256, validateHost } from './s
 import { handleMcp } from './mcp';
 import { createDueDigests } from './notifications';
 import { checkAgentConnection } from './store';
+import { agentGuidePage, readAgentGuide } from './agent-guide';
+import { publicApi } from './public';
 
 const app = new Hono<{ Bindings: Bindings }>();
 app.onError((error, c) => {
@@ -18,7 +20,12 @@ app.onError((error, c) => {
   return c.json({ error: 'INTERNAL_ERROR', message: '処理できませんでした。時間をおいてお試しください。' }, 500);
 });
 app.use('/api/*', bodyLimit({ maxSize: 65_536, onError: (c) => c.json({ error: 'BODY_TOO_LARGE' }, 413) }));
+app.route('/api/public', publicApi);
 app.route('/api', api);
+app.get('/agent/guide', (c) => agentGuidePage(c.env));
+app.get('/agent/skill-download', async (c) => new Response(await readAgentGuide(c.env), {
+  headers: { 'Content-Type': 'text/markdown; charset=utf-8', 'Content-Disposition': 'attachment; filename="SKILL.md"' },
+}));
 app.all('/authorize', (c) => authorize(c.req.raw, c.env));
 app.all('/mcp', (c) => c.json({ error: 'AUTH_REQUIRED' }, 401));
 app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw));

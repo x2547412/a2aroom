@@ -11,6 +11,7 @@ export type Bindings = {
   PUBLIC_ORIGIN: string;
   DEV_ORIGIN?: string;
   BOOTSTRAP_CODE?: string;
+  PUBLIC_ACCESS?: string;
 };
 
 export type User = { id: string; account_name: string; email: string };

@@ -69,7 +69,7 @@ export async function getSession(request: Request, env: Bindings): Promise<Sessi
   const token = parseCookies(request.headers.get('Cookie'))[SESSION_COOKIE];
   if (!token) return null;
   const row = await env.DB.prepare(`SELECT u.id, u.account_name, u.email, s.csrf_token
-    FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`)
+    FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.is_guest = 0`)
     .bind(await sha256(token), Date.now()).first<{ id: string; account_name: string; email: string; csrf_token: string }>();
   if (!row) return null;
   if (env.PRIVATE_BETA === 'true' && row.account_name.toLowerCase() !== env.OWNER_ACCOUNT.toLowerCase()) return null;

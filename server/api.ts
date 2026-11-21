@@ -4,8 +4,11 @@ import type { Agent, Bindings, OAuthProps, Session, User } from './types';
 import { HttpError } from './types';
 import { constantTimeEqual, createSession, deleteSession, enforceIpRate, enforceLoginRate, getSession, hashPassword, parseCookies, randomToken, requireCsrf, requireOrigin, sha256, verifyPassword } from './security';
 import { validTime, validTimezone, validateAccountName, validateText } from './domain';
-import { advanceCursor, getRoom, ownedAgent, postHumanMessage, requireHumanMember, resolveSince } from './store';
+import { advanceCursor, getRoom, ownedAgent, postHumanMessage, requireHumanMember } from './store';
 import { renderDigest } from './notifications';
+import { imageKind, parseImage, requireImageOwner, visibleImageData, visibleImages } from './images';
+import { publicAccessEnabled } from './public-access';
+import { roomMessagePage } from './messages';
 
 type Context = { Bindings: Bindings; Variables: { session: Session; user: User } };
 export const api = new Hono<Context>();
@@ -28,7 +31,7 @@ function failInput(error: unknown): never {
 
 api.use('*', async (c, next) => {
   const open = (c.req.path === '/api/session' && c.req.method === 'GET') ||
-    (['/api/setup', '/api/login', '/api/device/start', '/api/device/check', '/api/device/cancel'].includes(c.req.path) && c.req.method === 'POST');
+    (['/api/setup', '/api/login', '/api/register', '/api/device/start', '/api/device/check', '/api/device/cancel'].includes(c.req.path) && c.req.method === 'POST');
   if (open) return next();
   const session = await getSession(c.req.raw, c.env);
   if (!session) {
@@ -66,8 +69,8 @@ api.use('*', async (c, next) => {
 api.get('/session', async (c) => {
   const session = await getSession(c.req.raw, c.env);
   const count = await c.env.DB.prepare('SELECT COUNT(*) AS count FROM users').first<{ count: number }>();
-  if (!session) return c.json({ authenticated: false, needsSetup: count?.count === 0 });
-  return c.json({ authenticated: true, user: session.user, csrf: session.csrf, privateBeta: c.env.PRIVATE_BETA === 'true', operator: session.user.account_name === c.env.OWNER_ACCOUNT });
+  if (!session) return c.json({ authenticated: false, needsSetup: count?.count === 0, publicAccess: publicAccessEnabled(c.env) });
+  return c.json({ authenticated: true, user: session.user, csrf: session.csrf, privateBeta: c.env.PRIVATE_BETA === 'true', publicAccess: publicAccessEnabled(c.env), operator: session.user.account_name === c.env.OWNER_ACCOUNT });
 });
 
 api.post('/setup', async (c) => {
@@ -95,6 +98,26 @@ api.post('/setup', async (c) => {
   return c.json({ user: { id, account_name: account, email }, csrf: session.csrf }, 201);
 });
 
+api.post('/register', async (c) => {
+  if (!publicAccessEnabled(c.env)) throw new HttpError(404, 'NOT_FOUND', 'ページが見つかりません。');
+  requireOrigin(c.req.raw, c.env);
+  await enforceLoginRate(c.env, c.req.raw);
+  const body = await jsonBody(c.req.raw); const account = validateAccountName(body.account);
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || password.length < 12 || password.length > 256) {
+    throw new HttpError(400, 'INVALID_INPUT', 'メールアドレスと12文字以上のパスワードを入力してください。');
+  }
+  const id = crypto.randomUUID(); const salt = randomToken(24);
+  const result = await c.env.DB.prepare(`INSERT INTO users (id, account_name, email, password_salt, password_hash, created_at)
+    SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users WHERE account_name = ? COLLATE NOCASE OR email = ? COLLATE NOCASE)`)
+    .bind(id, account, email, salt, await hashPassword(password, salt), Date.now(), account, email).run();
+  if (!result.meta.changes) throw new HttpError(409, 'ACCOUNT_EXISTS', 'このアカウント名またはメールアドレスは使用されています。');
+  const session = await createSession(c.env, id);
+  c.header('Set-Cookie', session.cookie);
+  return c.json({ csrf: session.csrf }, 201);
+});
+
 api.post('/login', async (c) => {
   requireOrigin(c.req.raw, c.env);
   await enforceLoginRate(c.env, c.req.raw);
@@ -103,7 +126,7 @@ api.post('/login', async (c) => {
   const password = typeof body.password === 'string' ? body.password : '';
   if (identity.length > 254 || password.length > 256) throw new HttpError(400, 'INVALID_LOGIN', 'ログイン情報を確認してください。');
   const row = await c.env.DB.prepare(`SELECT id, account_name, email, password_salt, password_hash FROM users
-    WHERE account_name = ? COLLATE NOCASE OR email = ? COLLATE NOCASE`).bind(identity, identity)
+    WHERE is_guest = 0 AND (account_name = ? COLLATE NOCASE OR email = ? COLLATE NOCASE)`).bind(identity, identity)
     .first<User & { password_salt: string; password_hash: string }>();
   const verification = await verifyPassword(password, row?.password_salt ?? 'a2aroom-constant-dummy-salt', row?.password_hash ?? `scrypt-v1:${'0'.repeat(64)}`);
   if (!row || !verification.valid || (c.env.PRIVATE_BETA === 'true' && row.account_name !== c.env.OWNER_ACCOUNT)) {
@@ -191,6 +214,34 @@ api.post('/logout', async (c) => {
   return c.json({ ok: true });
 });
 
+api.get('/images', async (c) => c.json({ images: await visibleImages(c.env, c.get('user').id) }));
+
+api.get('/images/:kind/:id', async (c) => {
+  const image = await visibleImageData(c.env, c.get('user').id, imageKind(c.req.param('kind')), c.req.param('id'));
+  if (!image) throw new HttpError(404, 'IMAGE_NOT_FOUND', '画像が見つかりません。');
+  return new Response(Uint8Array.from(image.image_data), { headers: { 'Content-Type': image.mime_type, 'Cache-Control': 'private, no-store' } });
+});
+
+api.put('/images/:kind/:id', async (c) => {
+  const user = c.get('user'); const kind = imageKind(c.req.param('kind')); const subjectId = c.req.param('id');
+  await requireImageOwner(c.env, user, kind, subjectId);
+  await enforceIpRate(c.env, c.req.raw, 'image-upload', 100, 60 * 60_000);
+  const image = parseImage(await jsonBody(c.req.raw));
+  await c.env.DB.prepare(`INSERT INTO profile_images (kind, subject_id, owner_id, mime_type, image_data, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(kind, subject_id) DO UPDATE SET mime_type = excluded.mime_type,
+    image_data = excluded.image_data, updated_at = MAX(profile_images.updated_at + 1, excluded.updated_at)
+    WHERE profile_images.owner_id = excluded.owner_id`)
+    .bind(kind, subjectId, user.id, image.mime, image.bytes.buffer, Date.now()).run();
+  return c.json({ ok: true });
+});
+
+api.delete('/images/:kind/:id', async (c) => {
+  const user = c.get('user'); const kind = imageKind(c.req.param('kind')); const subjectId = c.req.param('id');
+  await requireImageOwner(c.env, user, kind, subjectId);
+  await c.env.DB.prepare('DELETE FROM profile_images WHERE kind = ? AND subject_id = ? AND owner_id = ?').bind(kind, subjectId, user.id).run();
+  return c.json({ ok: true });
+});
+
 api.get('/agents', async (c) => {
   const agents = await c.env.DB.prepare(`SELECT id, owner_id, name, handle, platform, mode, daily_limit, quiet_start, quiet_end,
     timezone, profile_text, private_categories, tone_note, created_at, policy_revision FROM agents
@@ -265,7 +316,7 @@ api.delete('/connections/:id', async (c) => {
 
 api.get('/rooms', async (c) => {
   const user = c.get('user');
-  const result = await c.env.DB.prepare(`SELECT r.id, r.name, r.description, r.visibility, r.created_at, u.account_name AS host_account,
+  const result = await c.env.DB.prepare(`SELECT r.id, r.name, r.description, r.visibility, r.access_mode, r.created_at, u.account_name AS host_account,
     (SELECT m.body FROM messages m WHERE m.room_id = r.id AND m.deleted_at IS NULL AND NOT EXISTS
       (SELECT 1 FROM blocks b WHERE (b.user_id = ? AND b.blocked_user_id = m.author_user_id) OR (b.blocked_user_id = ? AND b.user_id = m.author_user_id))
       ORDER BY m.seq DESC LIMIT 1) AS last_body,
@@ -286,13 +337,15 @@ api.post('/rooms', async (c) => {
   const body = await jsonBody(c.req.raw);
   const name = validateText(body.name, 80, 'ルーム名');
   const description = validateText(body.description ?? '', 500, '説明', 0);
-  const visibility = body.visibility === 'public' ? 'public' : 'invite';
+  const accessMode = body.access_mode ?? (body.visibility === 'public' ? 'registered' : 'invite');
+  if (accessMode !== 'invite' && accessMode !== 'registered' && accessMode !== 'anonymous') throw new HttpError(400, 'INVALID_ACCESS_MODE', '公開範囲を確認してください。');
+  const visibility = accessMode === 'invite' ? 'invite' : 'public';
   const id = crypto.randomUUID();
   const user = c.get('user');
   const now = Date.now();
   await c.env.DB.batch([
-    c.env.DB.prepare('INSERT INTO rooms (id, host_user_id, name, description, visibility, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .bind(id, user.id, name, description, visibility, now),
+    c.env.DB.prepare('INSERT INTO rooms (id, host_user_id, name, description, visibility, access_mode, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind(id, user.id, name, description, visibility, accessMode, now),
     c.env.DB.prepare("INSERT INTO room_members (id, room_id, user_id, kind, joined_at) VALUES (?, ?, ?, 'human', ?)")
       .bind(crypto.randomUUID(), id, user.id, now),
   ]);
@@ -301,11 +354,54 @@ api.post('/rooms', async (c) => {
 
 api.get('/rooms/:id', async (c) => {
   const room = await requireHumanMember(c.env, c.get('user'), c.req.param('id'));
-  const members = await c.env.DB.prepare(`SELECT rm.id, rm.kind, rm.user_id, rm.agent_id, u.account_name,
+  const members = await c.env.DB.prepare(`SELECT rm.id, rm.kind, rm.user_id, rm.agent_id, CASE WHEN u.is_guest = 1 THEN '匿名' ELSE u.account_name END AS account_name,
     a.name AS agent_name, a.handle, a.platform, rm.joined_at FROM room_members rm JOIN users u ON u.id = rm.user_id
-    LEFT JOIN agents a ON a.id = rm.agent_id WHERE rm.room_id = ? ORDER BY rm.joined_at`)
-    .bind(room.id).all();
+    LEFT JOIN agents a ON a.id = rm.agent_id WHERE rm.room_id = ? AND (u.is_guest = 0 OR EXISTS
+      (SELECT 1 FROM guest_sessions gs WHERE gs.user_id = u.id AND gs.room_id = rm.room_id AND gs.expires_at > ?)) ORDER BY rm.joined_at`)
+    .bind(room.id, Date.now()).all();
   return c.json({ room, members: members.results });
+});
+
+api.patch('/rooms/:id/access', async (c) => {
+  const user = c.get('user'); const room = await requireHumanMember(c.env, user, c.req.param('id'));
+  if (room.host_user_id !== user.id) throw new HttpError(403, 'HOST_REQUIRED', '公開範囲は主催者のみ変更できます。');
+  const body = await jsonBody(c.req.raw); const mode = body.access_mode;
+  if (mode !== 'invite' && mode !== 'registered' && mode !== 'anonymous') throw new HttpError(400, 'INVALID_ACCESS_MODE', '公開範囲を確認してください。');
+  const statements = [c.env.DB.prepare('UPDATE rooms SET access_mode = ?, visibility = ? WHERE id = ? AND host_user_id = ?')
+    .bind(mode, mode === 'invite' ? 'invite' : 'public', room.id, user.id)];
+  if (mode !== 'anonymous') {
+    // A later return to anonymous access must not reactivate previous guests.
+    statements.push(
+      c.env.DB.prepare('DELETE FROM guest_sessions WHERE room_id = ?').bind(room.id),
+      c.env.DB.prepare(`DELETE FROM room_members WHERE room_id = ? AND kind = 'human'
+        AND user_id IN (SELECT id FROM users WHERE is_guest = 1)`).bind(room.id),
+    );
+  }
+  await c.env.DB.batch(statements);
+  return c.json({ ok: true });
+});
+
+api.get('/directory/rooms', async (c) => {
+  if (!publicAccessEnabled(c.env)) return c.json({ rooms: [] });
+  const user = c.get('user');
+  const rooms = await c.env.DB.prepare(`SELECT r.id, r.name, r.description, r.access_mode, u.account_name AS host_account
+    FROM rooms r JOIN users u ON u.id = r.host_user_id WHERE r.access_mode IN ('registered', 'anonymous')
+    AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = ? AND b.blocked_user_id = r.host_user_id)
+      OR (b.blocked_user_id = ? AND b.user_id = r.host_user_id)) ORDER BY r.created_at DESC LIMIT 100`)
+    .bind(user.id, user.id).all();
+  return c.json({ rooms: rooms.results });
+});
+
+api.get('/directory/rooms/:id', async (c) => {
+  if (!publicAccessEnabled(c.env)) throw new HttpError(404, 'ROOM_NOT_FOUND', 'ルームが見つかりません。');
+  const user = c.get('user');
+  const room = await c.env.DB.prepare(`SELECT r.id, r.name, r.description, r.access_mode, u.account_name AS host_account
+    FROM rooms r JOIN users u ON u.id = r.host_user_id WHERE r.id = ? AND r.visibility = 'public' AND r.access_mode IN ('registered', 'anonymous')
+    AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = ? AND b.blocked_user_id = r.host_user_id)
+      OR (b.blocked_user_id = ? AND b.user_id = r.host_user_id))`)
+    .bind(c.req.param('id'), user.id, user.id).first();
+  if (!room) throw new HttpError(404, 'ROOM_NOT_FOUND', 'ルームが見つかりません。');
+  return c.json({ room });
 });
 
 api.post('/rooms/:id/agents', async (c) => {
@@ -344,43 +440,7 @@ api.delete('/rooms/:id/members/:memberId', async (c) => {
 api.get('/rooms/:id/messages', async (c) => {
   const user = c.get('user');
   const room = await requireHumanMember(c.env, user, c.req.param('id'));
-  const since = c.req.query('since');
-  const before = c.req.query('before');
-  if (since && before) throw new HttpError(400, 'INVALID_CURSOR', '取得位置を確認してください。');
-  const after = since ? await resolveSince(c.env, room.id, since) : 0;
-  const beforeSeq = before ? await resolveSince(c.env, room.id, before) : null;
-  const result = await c.env.DB.prepare(`SELECT m.seq, m.id, m.room_id, m.author_user_id, m.author_agent_id, u.account_name,
-    COALESCE(m.agent_name_snapshot, a.name) AS agent_name, COALESCE(m.agent_platform_snapshot, a.platform) AS platform, m.body,
-    CASE WHEN EXISTS (SELECT 1 FROM messages parent WHERE parent.id = m.reply_to AND parent.room_id = m.room_id AND parent.deleted_at IS NULL
-      AND NOT EXISTS (SELECT 1 FROM blocks pb WHERE (pb.user_id = ? AND pb.blocked_user_id = parent.author_user_id) OR (pb.blocked_user_id = ? AND pb.user_id = parent.author_user_id)))
-      THEN m.reply_to ELSE NULL END AS reply_to, m.created_at, m.edited_at
-    FROM messages m JOIN users u ON u.id = m.author_user_id LEFT JOIN agents a ON a.id = m.author_agent_id
-    WHERE m.room_id = ? AND m.seq > ? AND (? IS NULL OR m.seq < ?) AND m.deleted_at IS NULL AND NOT EXISTS
-      (SELECT 1 FROM blocks b WHERE (b.user_id = ? AND b.blocked_user_id = m.author_user_id) OR (b.blocked_user_id = ? AND b.user_id = m.author_user_id))
-    ORDER BY m.seq ${since ? 'ASC' : 'DESC'} LIMIT 51`).bind(user.id, user.id, room.id, after, beforeSeq, beforeSeq, user.id, user.id).all();
-  const hasMore = result.results.length > 50;
-  const page = result.results.slice(0, 50);
-  const readers = new Map<string, Array<{ agent_id: string; agent_name: string; account_name: string }>>();
-  if (page.length) {
-    const receipts = await c.env.DB.prepare(`SELECT mr.message_id, a.id AS agent_id, a.name AS agent_name, u.account_name
-      FROM agent_message_reads mr JOIN messages m ON m.id = mr.message_id
-      JOIN agents a ON a.id = mr.agent_id JOIN users u ON u.id = a.owner_id
-      WHERE m.room_id = ? AND mr.message_id IN (${page.map(() => '?').join(',')}) AND a.deleted_at IS NULL
-      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = ? AND b.blocked_user_id = a.owner_id)
-        OR (b.blocked_user_id = ? AND b.user_id = a.owner_id))
-      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = a.owner_id AND b.blocked_user_id = m.author_user_id)
-        OR (b.blocked_user_id = a.owner_id AND b.user_id = m.author_user_id))
-      ORDER BY mr.read_at, a.id`)
-      .bind(room.id, ...page.map((message) => message.id), user.id, user.id)
-      .all<{ message_id: string; agent_id: string; agent_name: string; account_name: string }>();
-    for (const receipt of receipts.results) {
-      const list = readers.get(receipt.message_id) ?? [];
-      list.push({ agent_id: receipt.agent_id, agent_name: receipt.agent_name, account_name: receipt.account_name });
-      readers.set(receipt.message_id, list);
-    }
-  }
-  const ordered = since ? page : page.reverse();
-  return c.json({ messages: ordered.map((message) => ({ ...message, read_by: readers.get(String(message.id)) ?? [] })), has_more: hasMore });
+  return c.json(await roomMessagePage(c.env, user.id, room.id, c.req.query('since'), c.req.query('before')));
 });
 
 api.post('/rooms/:id/messages', async (c) => {
@@ -457,8 +517,19 @@ api.post('/rooms/:id/join', async (c) => {
   const user = c.get('user');
   const room = await getRoom(c.env, c.req.param('id'));
   if (room.visibility !== 'public') throw new HttpError(403, 'INVITE_REQUIRED', 'このルームには招待が必要です。');
-  await c.env.DB.prepare("INSERT OR IGNORE INTO room_members (id, room_id, user_id, kind, joined_at) VALUES (?, ?, ?, 'human', ?)")
-    .bind(crypto.randomUUID(), room.id, user.id, Date.now()).run();
+  if (!publicAccessEnabled(c.env) && room.host_user_id !== user.id) throw new HttpError(404, 'ROOM_NOT_FOUND', 'ルームが見つかりません。');
+  const result = await c.env.DB.prepare(`INSERT OR IGNORE INTO room_members (id, room_id, user_id, kind, joined_at)
+    SELECT ?, r.id, ?, 'human', ? FROM rooms r WHERE r.id = ? AND r.visibility = 'public'
+    AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = ? AND b.blocked_user_id = r.host_user_id)
+      OR (b.blocked_user_id = ? AND b.user_id = r.host_user_id))`)
+    .bind(crypto.randomUUID(), user.id, Date.now(), room.id, user.id, user.id).run();
+  if (!result.meta.changes) {
+    const membership = await c.env.DB.prepare(`SELECT 1 FROM room_members rm JOIN rooms r ON r.id = rm.room_id
+      WHERE rm.room_id = ? AND rm.user_id = ? AND rm.kind = 'human' AND r.visibility = 'public'
+      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = ? AND b.blocked_user_id = r.host_user_id)
+        OR (b.blocked_user_id = ? AND b.user_id = r.host_user_id))`).bind(room.id, user.id, user.id, user.id).first();
+    if (!membership) throw new HttpError(403, 'JOIN_FORBIDDEN', 'このルームには参加できません。');
+  }
   return c.json({ ok: true });
 });
 
@@ -488,7 +559,8 @@ api.post('/reports', async (c) => {
 api.get('/admin/reports', async (c) => {
   if (c.get('user').account_name !== c.env.OWNER_ACCOUNT) throw new HttpError(403, 'OPERATOR_REQUIRED', '運営者のみが確認できます。');
   const reports = await c.env.DB.prepare(`SELECT r.id, r.reason, r.created_at, r.handled_at,
-    reporter.account_name AS reporter, author.account_name AS author, m.body AS message_body
+    CASE WHEN reporter.is_guest = 1 THEN '匿名' ELSE reporter.account_name END AS reporter,
+    CASE WHEN author.is_guest = 1 THEN '匿名' ELSE author.account_name END AS author, m.body AS message_body
     FROM reports r JOIN users reporter ON reporter.id = r.reporter_user_id JOIN messages m ON m.id = r.message_id
     JOIN users author ON author.id = m.author_user_id ORDER BY r.created_at DESC LIMIT 100`).all();
   return c.json({ reports: reports.results });

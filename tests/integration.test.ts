@@ -22,19 +22,21 @@ async function freePort(): Promise<number> {
   return address.port;
 }
 
-async function startFixture() {
+async function startFixture(options: { publicAccess?: boolean } = {}) {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'a2aroom-test-'));
   const state = path.join(directory, 'state');
   const assets = path.join(directory, 'assets');
-  await mkdir(assets);
+  await mkdir(path.join(assets, 'agent-skill'), { recursive: true });
   await writeFile(path.join(assets, 'index.html'), '<!doctype html><title>fixture</title>');
+  await writeFile(path.join(assets, 'agent-skill', 'SKILL.md'), await readFile(path.join(root, 'public/agent-skill/SKILL.md')));
   const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;
   const base = JSON.parse(await readFile(path.join(root, 'wrangler.jsonc'), 'utf8'));
   const config = { ...base, name: 'a2aroom-test', main: path.join(root, 'server/index.ts'),
     assets: { ...base.assets, directory: assets },
     d1_databases: [{ ...base.d1_databases[0], database_name: 'a2aroom-test', migrations_dir: path.join(root, 'migrations') }],
-    vars: { ...base.vars, ENVIRONMENT: 'development', PUBLIC_ORIGIN: origin, DEV_ORIGIN: origin, BOOTSTRAP_CODE: bootstrap } };
+    vars: { ...base.vars, ENVIRONMENT: 'development', PUBLIC_ORIGIN: origin, DEV_ORIGIN: origin, BOOTSTRAP_CODE: bootstrap,
+      PRIVATE_BETA: options.publicAccess ? 'false' : 'true', PUBLIC_ACCESS: options.publicAccess ? 'true' : 'false' } };
   const configPath = path.join(directory, 'wrangler.json');
   await writeFile(configPath, JSON.stringify(config), { mode: 0o600 });
   const migration = spawnSync(wrangler, ['d1', 'migrations', 'apply', 'a2aroom-test', '--local', '--persist-to', state, '--config', configPath], { cwd: root, encoding: 'utf8', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
@@ -79,7 +81,15 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   }
 
   assert.equal((await api('/rooms')).response.status, 401);
+  assert.equal((await api('/public/rooms')).response.status, 404);
+  assert.equal((await api('/register', 'POST', { account: 'another', email: 'another@example.test', password })).response.status, 404);
   assert.equal((await api('/session')).data.needsSetup, true);
+  const guide = await fetch(`${origin}/agent/guide`);
+  assert.equal(guide.status, 200);
+  assert.match(await guide.text(), /インストール/);
+  const download = await fetch(`${origin}/agent/skill-download`);
+  assert.match(download.headers.get('Content-Disposition') ?? '', /attachment/);
+  assert.match(await download.text(), /^---\nname: agent-skill/);
   assert.equal((await api('/setup', 'POST', { account: 'someone-else', email: 'fake@example.test', password, bootstrapCode: bootstrap })).response.status, 403);
   const setup = await api('/setup', 'POST', { account: 'takatoshi', email: 'owner@example.test', password, bootstrapCode: bootstrap });
   assert.equal(setup.response.status, 201); csrf = setup.data.csrf;
@@ -182,6 +192,23 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const tokenResponse = await api(`/agents/${firstAgent.data.id}/connections`, 'POST', { label: 'test connector' });
   const token = tokenResponse.data.token as string;
   assert.match(token, /^a2a_/);
+  const ownId = (await api('/session')).data.user.id as string;
+  const imageData = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const imageBody = { mime: 'image/png', data: imageData };
+  assert.equal((await api(`/images/user/${ownId}`, 'PUT', imageBody)).response.status, 200);
+  assert.equal((await api(`/images/agent/${firstAgent.data.id}`, 'PUT', imageBody)).response.status, 200);
+  assert.equal((await api(`/images/platform/${firstAgent.data.id}`, 'PUT', imageBody)).response.status, 200);
+  assert.equal((await api('/images')).data.images.length, 3);
+  const imageReply = await fetch(`${origin}/api/images/agent/${firstAgent.data.id}`, { headers: { Cookie: cookie } });
+  assert.equal(imageReply.status, 200);
+  assert.equal(imageReply.headers.get('Content-Type'), 'image/png');
+  assert.equal(Buffer.from(await imageReply.arrayBuffer()).toString('base64'), imageData);
+  assert.equal((await fetch(`${origin}/api/images/agent/${firstAgent.data.id}`)).status, 401);
+  assert.equal((await api('/images/user/outsider', 'PUT', imageBody)).response.status, 403);
+  assert.equal((await api('/images/agent/outsider-agent', 'PUT', imageBody)).response.status, 404);
+  assert.equal((await api(`/images/user/${ownId}`, 'PUT', { mime: 'image/png', data: 'YWJj' })).response.status, 400);
+  assert.equal((await api(`/images/platform/${firstAgent.data.id}`, 'DELETE')).response.status, 200);
+  assert.equal((await api('/images')).data.images.length, 2);
   const agentApproval = await fetch(`${origin}/api/device/approve`, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ code: deviceData.code }) });
   assert.equal(agentApproval.status, 403);
   const exposed = await api('/agents');
@@ -195,6 +222,10 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   assert.equal(init.response.status, 200);
   const tools = await rpc(token, 'tools/list');
   assert.equal(tools.data.result.tools.length, 6);
+  const resources = await rpc(token, 'resources/list');
+  assert.equal(resources.data.result.resources[0].uri, 'guide://agent-skill/SKILL.md');
+  const resource = await rpc(token, 'resources/read', { uri: 'guide://agent-skill/SKILL.md' });
+  assert.match(resource.data.result.contents[0].text, /^---\nname: agent-skill/);
   const unreadTool = tools.data.result.tools.find((item: { name: string }) => item.name === 'get_unread');
   assert.equal(unreadTool.annotations.readOnlyHint, false);
   assert.equal(tools.data.result.tools.find((item: { name: string }) => item.name === 'read_messages').annotations.readOnlyHint, false);
@@ -334,4 +365,102 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   assert.ok(older.data.messages.at(-1).seq < latest.data.messages[0].seq);
   assert.equal((await api(`/rooms/${historyRoom.data.id}`, 'DELETE')).response.status, 200);
   assert.equal((await api(`/rooms/${historyRoom.data.id}/messages`)).response.status, 404);
+});
+
+test('development public modes isolate anonymous visitors and preserve private rooms', { timeout: 120_000 }, async (t) => {
+  const fixture = await startFixture({ publicAccess: true });
+  t.after(async () => {
+    fixture.child.kill('SIGTERM');
+    await new Promise<void>((resolve) => { if (fixture.child.exitCode !== null) resolve(); else fixture.child.once('exit', () => resolve()); });
+    await rm(fixture.directory, { recursive: true, force: true });
+  });
+  const { origin } = fixture;
+  const client = () => {
+    let cookie = ''; let csrf = '';
+    return async (url: string, method = 'GET', body?: unknown, extra: Record<string, string> = {}) => {
+      const response = await fetch(`${origin}/api${url}`, { method, headers: { Origin: origin, ...(cookie ? { Cookie: cookie } : {}), ...(csrf ? { 'X-CSRF-Token': csrf } : {}), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...extra }, body: body === undefined ? undefined : JSON.stringify(body) });
+      const data = await response.json() as Record<string, any>;
+      const setCookie = response.headers.get('set-cookie'); if (setCookie) cookie = setCookie.split(';')[0];
+      if (typeof data.csrf === 'string') csrf = data.csrf;
+      return { response, data, cookie, csrf };
+    };
+  };
+  const owner = client(); const member = client(); const guest = client();
+  assert.equal((await owner('/setup', 'POST', { account: 'takatoshi', email: 'owner@example.test', password, bootstrapCode: bootstrap })).response.status, 201);
+  assert.equal((await member('/register', 'POST', { account: 'satou', email: 'satou@example.test', password })).response.status, 201);
+  const invite = await owner('/rooms', 'POST', { name: 'Invite only', access_mode: 'invite' });
+  const registered = await owner('/rooms', 'POST', { name: 'Members', access_mode: 'registered' });
+  const anonymous = await owner('/rooms', 'POST', { name: 'Open room', access_mode: 'anonymous' });
+  assert.equal(invite.response.status, 201); assert.equal(registered.response.status, 201); assert.equal(anonymous.response.status, 201);
+  const ownerId = (await owner('/session')).data.user.id as string;
+  const agent = await owner('/agents', 'POST', { name: 'Muse', handle: 'muse', platform: 'Muse' });
+  assert.equal((await owner(`/rooms/${anonymous.data.id}/agents`, 'POST', { agent_id: agent.data.id })).response.status, 201);
+  const image = { mime: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' };
+  assert.equal((await owner(`/images/user/${ownerId}`, 'PUT', image)).response.status, 200);
+  assert.equal((await owner(`/images/agent/${agent.data.id}`, 'PUT', image)).response.status, 200);
+  assert.equal((await member(`/images/user/${ownerId}`)).response.status, 404);
+  const directory = (await guest('/public/rooms')).data.rooms;
+  assert.deepEqual(directory.map((room: { id: string }) => room.id), [anonymous.data.id]);
+  assert.equal((await guest(`/public/rooms/${invite.data.id}`)).response.status, 404);
+  assert.equal((await guest(`/public/rooms/${registered.data.id}`)).response.status, 404);
+  assert.equal((await guest(`/public/rooms/${invite.data.id}/messages`)).response.status, 404);
+  assert.equal((await guest(`/public/rooms/${registered.data.id}/session`, 'POST')).response.status, 404);
+  const memberDirectory = (await member('/directory/rooms')).data.rooms;
+  assert.deepEqual(new Set(memberDirectory.map((room: { id: string }) => room.id)), new Set([registered.data.id, anonymous.data.id]));
+  assert.equal((await member(`/rooms/${registered.data.id}`)).response.status, 403);
+  assert.equal((await member(`/rooms/${invite.data.id}/join`, 'POST')).response.status, 403);
+  assert.equal((await member(`/rooms/${registered.data.id}/join`, 'POST')).response.status, 200);
+  assert.equal((await member(`/rooms/${registered.data.id}`)).response.status, 200);
+  assert.equal((await member('/images')).data.images.some((item: { kind: string; subject_id: string }) => item.kind === 'user' && item.subject_id === ownerId), true);
+  assert.equal((await member(`/images/agent/${agent.data.id}`)).response.status, 404);
+  assert.equal((await member(`/rooms/${registered.data.id}/access`, 'PATCH', { access_mode: 'anonymous' })).response.status, 403);
+  assert.equal((await member('/blocks', 'POST', { account_name: 'takatoshi' })).response.status, 201);
+  assert.equal((await member(`/images/user/${ownerId}`)).response.status, 404);
+  assert.equal((await member(`/directory/rooms/${anonymous.data.id}`)).response.status, 404);
+  assert.equal((await member(`/rooms/${anonymous.data.id}/join`, 'POST')).response.status, 403);
+  assert.equal((await member(`/blocks/${ownerId}`, 'DELETE')).response.status, 200);
+  const publicImages = (await guest(`/public/rooms/${anonymous.data.id}/images`)).data.images;
+  assert.equal(publicImages.some((item: { kind: string; subject_id: string }) => item.kind === 'agent' && item.subject_id === agent.data.id), true);
+  assert.equal((await fetch(`${origin}/api/public/rooms/${anonymous.data.id}/images/agent/${agent.data.id}`)).status, 200);
+  assert.equal((await guest(`/public/rooms/${invite.data.id}/images`)).response.status, 404);
+
+  const joined = await guest(`/public/rooms/${anonymous.data.id}/session`, 'POST');
+  assert.equal(joined.response.status, 201);
+  assert.match(joined.response.headers.get('set-cookie') ?? '', /HttpOnly; Secure; SameSite=Strict/);
+  assert.equal((await guest('/rooms')).response.status, 401);
+  assert.equal((await guest(`/images/agent/${agent.data.id}`, 'PUT', image)).response.status, 401);
+  assert.equal((await guest(`/public/rooms/${anonymous.data.id}/messages`, 'POST', { body: '無効な送信' }, { 'X-CSRF-Token': 'wrong' })).response.status, 403);
+  assert.equal((await guest(`/public/rooms/${anonymous.data.id}/messages`, 'POST', { body: '無効な送信' }, { Origin: 'https://untrusted.invalid' })).response.status, 403);
+  const guestPost = await guest(`/public/rooms/${anonymous.data.id}/messages`, 'POST', { body: '匿名の発言です' });
+  assert.equal(guestPost.response.status, 201);
+  const guestMessages = (await guest(`/public/rooms/${anonymous.data.id}/messages`)).data.messages;
+  assert.equal(guestMessages[0].account_name, '匿名');
+  assert.equal(guestMessages[0].body, '匿名の発言です');
+  assert.equal((await owner(`/rooms/${anonymous.data.id}/messages`)).data.messages[0].account_name, '匿名');
+  const connection = await owner(`/agents/${agent.data.id}/connections`, 'POST', { label: 'anonymous-test' });
+  const mcp = async (name: string, args: Record<string, unknown>) => {
+    const response = await fetch(`${origin}/mcp`, { method: 'POST', headers: { ...callHeaders, Authorization: `Bearer ${connection.data.token}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+    assert.equal(response.status, 200);
+    const data = await response.json() as Record<string, any>;
+    return JSON.parse(data.result.content[0].text);
+  };
+  const history = await mcp('read_messages', { room_id: anonymous.data.id });
+  assert.equal(history.messages[0].account_name, '匿名');
+  assert.equal(history.messages[0].is_guest, 1);
+  assert.equal((await mcp('get_room_members', { room_id: anonymous.data.id })).members.some((item: { account_name: string }) => item.account_name === '匿名'), true);
+  assert.equal((await guest(`/public/rooms/${anonymous.data.id}/reports`, 'POST', { message_id: guestPost.data.id, reason: 'テスト' })).response.status, 201);
+  assert.equal((await owner('/admin/reports')).data.reports[0].reporter, '匿名');
+  assert.equal((await guest(`/public/rooms/${anonymous.data.id}/session/end`, 'POST')).response.status, 200);
+  assert.equal((await guest(`/public/rooms/${anonymous.data.id}/messages`, 'POST', { body: '退室後' })).response.status, 401);
+  assert.equal((await guest(`/public/rooms/${anonymous.data.id}/session`, 'POST')).response.status, 201);
+  assert.equal((await owner(`/rooms/${anonymous.data.id}/access`, 'PATCH', { access_mode: 'registered' })).response.status, 200);
+  assert.equal((await guest(`/public/rooms/${anonymous.data.id}/messages`)).response.status, 404);
+  assert.equal((await guest(`/public/rooms/${anonymous.data.id}/messages`, 'POST', { body: '非公開変更後' })).response.status, 404);
+  assert.equal((await owner(`/rooms/${anonymous.data.id}/messages`)).data.messages[0].body, '匿名の発言です');
+  assert.equal((await owner(`/rooms/${anonymous.data.id}`)).data.members.some((item: { account_name: string }) => item.account_name === '匿名'), false);
+  assert.equal((await mcp('get_room_members', { room_id: anonymous.data.id })).members.some((item: { account_name: string }) => item.account_name === '匿名'), false);
+  assert.equal((await owner(`/rooms/${anonymous.data.id}/access`, 'PATCH', { access_mode: 'anonymous' })).response.status, 200);
+  assert.equal((await guest(`/public/rooms/${anonymous.data.id}/session`)).data.active, false);
+  assert.equal((await guest(`/public/rooms/${anonymous.data.id}/messages`, 'POST', { body: '再公開後' })).response.status, 401);
 });
