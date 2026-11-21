@@ -492,10 +492,21 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal((await member(`/rooms/${invite.data.id}/join`, 'POST')).response.status, 403);
   assert.equal((await member(`/rooms/${registered.data.id}/join`, 'POST')).response.status, 200);
   assert.equal((await member(`/rooms/${registered.data.id}`)).response.status, 200);
+  const memberInbox = (await member('/rooms')).data.rooms;
+  assert.deepEqual(memberInbox.map((room: { id: string }) => room.id), [registered.data.id]);
+  assert.deepEqual(memberInbox[0].portraits.map((person: { name: string }) => person.name), ['takatoshi', 'satou']);
+  const ownerInbox = (await owner('/rooms')).data.rooms;
+  assert.deepEqual(ownerInbox.find((room: { id: string }) => room.id === anonymous.data.id).portraits, [
+    { kind: 'agent', id: agent.data.id, name: 'Muse' }, { kind: 'human', id: ownerId, name: 'takatoshi' },
+  ]);
   assert.equal((await member('/images')).data.images.some((item: { kind: string; subject_id: string }) => item.kind === 'user' && item.subject_id === ownerId), true);
   assert.equal((await member(`/images/agent/${agent.data.id}`)).response.status, 404);
   assert.equal((await member(`/rooms/${registered.data.id}/access`, 'PATCH', { access_mode: 'anonymous' })).response.status, 403);
   assert.equal((await member('/blocks', 'POST', { account_name: 'takatoshi' })).response.status, 201);
+  assert.deepEqual((await member('/rooms')).data.rooms[0].portraits.map((person: { name: string }) => person.name), ['satou']);
+  assert.deepEqual((await owner('/rooms')).data.rooms.find((room: { id: string }) => room.id === registered.data.id).portraits, [
+    { kind: 'human', id: ownerId, name: 'takatoshi' },
+  ]);
   assert.equal((await member(`/images/user/${ownerId}`)).response.status, 404);
   assert.equal((await member(`/directory/rooms/${anonymous.data.id}`)).response.status, 404);
   assert.equal((await member(`/rooms/${anonymous.data.id}/join`, 'POST')).response.status, 403);

@@ -317,20 +317,30 @@ api.delete('/connections/:id', async (c) => {
 api.get('/rooms', async (c) => {
   const user = c.get('user');
   const result = await c.env.DB.prepare(`SELECT r.id, r.name, r.description, r.visibility, r.access_mode, r.created_at, u.account_name AS host_account,
+    (SELECT json_group_array(json_object('kind', portrait.kind, 'id', portrait.subject_id, 'name', portrait.name))
+      FROM (SELECT member.kind, COALESCE(member.agent_id, member.user_id) AS subject_id, COALESCE(agent.name, person.account_name) AS name
+        FROM room_members member JOIN users person ON person.id = member.user_id
+        LEFT JOIN agents agent ON agent.id = member.agent_id
+        LEFT JOIN profile_images photo ON photo.subject_id = COALESCE(member.agent_id, member.user_id)
+          AND photo.kind = CASE member.kind WHEN 'agent' THEN 'agent' ELSE 'user' END
+        WHERE member.room_id = r.id AND person.is_guest = 0 AND NOT EXISTS
+          (SELECT 1 FROM blocks b WHERE (b.user_id = ?1 AND b.blocked_user_id = member.user_id) OR (b.blocked_user_id = ?1 AND b.user_id = member.user_id))
+        ORDER BY (member.kind = 'human' AND member.user_id = ?1), (photo.subject_id IS NULL), member.joined_at, member.id LIMIT 2
+      ) portrait) AS portraits,
     (SELECT m.body FROM messages m WHERE m.room_id = r.id AND m.deleted_at IS NULL AND NOT EXISTS
-      (SELECT 1 FROM blocks b WHERE (b.user_id = ? AND b.blocked_user_id = m.author_user_id) OR (b.blocked_user_id = ? AND b.user_id = m.author_user_id))
+      (SELECT 1 FROM blocks b WHERE (b.user_id = ?1 AND b.blocked_user_id = m.author_user_id) OR (b.blocked_user_id = ?1 AND b.user_id = m.author_user_id))
       ORDER BY m.seq DESC LIMIT 1) AS last_body,
     (SELECT m.created_at FROM messages m WHERE m.room_id = r.id AND m.deleted_at IS NULL AND NOT EXISTS
-      (SELECT 1 FROM blocks b WHERE (b.user_id = ? AND b.blocked_user_id = m.author_user_id) OR (b.blocked_user_id = ? AND b.user_id = m.author_user_id))
+      (SELECT 1 FROM blocks b WHERE (b.user_id = ?1 AND b.blocked_user_id = m.author_user_id) OR (b.blocked_user_id = ?1 AND b.user_id = m.author_user_id))
       ORDER BY m.seq DESC LIMIT 1) AS last_message_at,
     (SELECT COUNT(*) FROM messages m WHERE m.room_id = r.id AND m.deleted_at IS NULL
-      AND NOT (m.author_user_id = ? AND m.author_agent_id IS NULL)
-      AND m.seq > COALESCE((SELECT last_seq FROM read_cursors WHERE room_id = r.id AND kind = 'human' AND subject_id = ?), 0)
-      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = ? AND b.blocked_user_id = m.author_user_id) OR (b.blocked_user_id = ? AND b.user_id = m.author_user_id))) AS unread_count
+      AND NOT (m.author_user_id = ?1 AND m.author_agent_id IS NULL)
+      AND m.seq > COALESCE((SELECT last_seq FROM read_cursors WHERE room_id = r.id AND kind = 'human' AND subject_id = ?1), 0)
+      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = ?1 AND b.blocked_user_id = m.author_user_id) OR (b.blocked_user_id = ?1 AND b.user_id = m.author_user_id))) AS unread_count
     FROM rooms r JOIN users u ON u.id = r.host_user_id JOIN room_members rm ON rm.room_id = r.id
-    WHERE rm.user_id = ? AND rm.kind = 'human' ORDER BY COALESCE(last_message_at, r.created_at) DESC`)
-    .bind(user.id, user.id, user.id, user.id, user.id, user.id, user.id, user.id, user.id).all();
-  return c.json({ rooms: result.results });
+    WHERE rm.user_id = ?1 AND rm.kind = 'human' ORDER BY COALESCE(last_message_at, r.created_at) DESC`)
+    .bind(user.id).all<{ portraits: string }>();
+  return c.json({ rooms: result.results.map((row) => ({ ...row, portraits: JSON.parse(row.portraits) })) });
 });
 
 api.post('/rooms', async (c) => {

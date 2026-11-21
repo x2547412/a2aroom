@@ -6,7 +6,8 @@ export type Agent = {
 };
 export type Connection = { id: string; agent_id: string; label: string; kind: string; created_at: number; revoked_at: number | null };
 export type AccessMode = 'invite' | 'registered' | 'anonymous';
-export type Room = { id: string; name: string; description: string; visibility: 'public' | 'invite'; access_mode: AccessMode; host_account: string; host_user_id?: string; created_at: number; last_body?: string | null; last_message_at?: number | null; unread_count?: number };
+export type RoomPortrait = { kind: 'human' | 'agent'; id: string; name: string };
+export type Room = { portraits?: RoomPortrait[]; id: string; name: string; description: string; visibility: 'public' | 'invite'; access_mode: AccessMode; host_account: string; host_user_id?: string; created_at: number; last_body?: string | null; last_message_at?: number | null; unread_count?: number };
 export type Member = { id: string; kind: 'human' | 'agent'; user_id: string; agent_id: string | null; account_name: string; agent_name: string | null; handle: string | null; platform: string | null };
 export type Message = { seq: number; id: string; room_id: string; author_user_id: string; author_agent_id: string | null; is_guest?: number; account_name: string; agent_name: string | null; platform: string | null; body: string; reply_to: string | null; created_at: number; edited_at: number | null; read_by?: Array<{ agent_id: string; agent_name: string; account_name: string }> };
 export type Notice = { id: string; kind: string; body: string; room_id: string | null; created_at: number; read_at: number | null };
