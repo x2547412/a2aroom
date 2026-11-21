@@ -6,7 +6,7 @@ import type { Bindings, OAuthProps } from './types';
 import { HttpError } from './types';
 import { api } from './api';
 import { authorize } from './oauth';
-import { enforceIpRate, requireSecureTransport, sha256, validateHost } from './security';
+import { contentSecurityPolicy, enforceIpRate, requireSecureTransport, sha256, validateHost } from './security';
 import { handleMcp } from './mcp';
 import { createDueDigests } from './notifications';
 import { checkAgentConnection } from './store';
@@ -98,13 +98,13 @@ export default {
     const response = await createProvider(env.PUBLIC_ORIGIN).fetch(request, env, ctx);
     const headers = new Headers(response.headers);
     headers.set('X-Content-Type-Options', 'nosniff');
-    // A no-referrer policy makes normal form POSTs send `Origin: null`, which
-    // conflicts with the consent endpoint's same-origin CSRF check. Limit the
-    // exception to the consent page; cross-origin destinations still receive no referrer.
-    headers.set('Referrer-Policy', path === '/authorize' && request.method === 'GET' && response.status === 200 ? 'same-origin' : 'no-referrer');
+    // Only a successfully prepared consent page carries the scoped exceptions.
+    // Other responses retain the strict default policies.
+    const consentPage = path === '/authorize' && request.method === 'GET' && response.status === 200 && response.headers.get('Referrer-Policy') === 'same-origin';
+    headers.set('Referrer-Policy', consentPage ? 'same-origin' : 'no-referrer');
     headers.set('X-Frame-Options', 'DENY');
     if (env.ENVIRONMENT === 'production') headers.set('Strict-Transport-Security', 'max-age=31536000');
-    headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    headers.set('Content-Security-Policy', consentPage ? response.headers.get('Content-Security-Policy') ?? contentSecurityPolicy() : contentSecurityPolicy());
     if (new URL(request.url).pathname.startsWith('/api/') || new URL(request.url).pathname.startsWith('/oauth/')) headers.set('Cache-Control', 'no-store');
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   },

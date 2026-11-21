@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import test from 'node:test';
 import { dayStart, isQuiet, localDate, sensitiveWarnings, validateAccountName, validTimezone } from '../server/domain';
 import { digestDayIfDue } from '../server/notifications';
-import { requireSecureTransport, validateHost } from '../server/security';
+import { contentSecurityPolicy, requireSecureTransport, validateHost } from '../server/security';
 import type { Bindings } from '../server/types';
 
 test('quiet hours support crossing midnight and end is exclusive', () => {
@@ -55,4 +55,12 @@ test('production redirects insecure page requests and rejects insecure writes', 
   assert.equal(redirect?.headers.get('Location'), 'https://takatoshi.a2aroom.com/rooms/example?view=1');
   assert.equal(requireSecureTransport(new Request('http://takatoshi.a2aroom.com/api/login', { method: 'POST' }), env)?.status, 403);
   assert.equal(requireSecureTransport(new Request('https://takatoshi.a2aroom.com/'), env), null);
+});
+
+test('consent CSP allows only a safe validated callback origin', () => {
+  assert.match(contentSecurityPolicy('https://agent.example'), /form-action 'self' https:\/\/agent\.example$/);
+  assert.match(contentSecurityPolicy('http://[::1]:49199'), /form-action 'self' http:\/\/\[::1\]:49199$/);
+  assert.throws(() => contentSecurityPolicy('https://agent.example;script-src'));
+  assert.throws(() => contentSecurityPolicy('https://agent.example/path'));
+  assert.throws(() => contentSecurityPolicy('data:'));
 });

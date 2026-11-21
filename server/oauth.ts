@@ -1,7 +1,7 @@
 import { AuthorizationError, CimdFetchError } from '@cloudflare/workers-oauth-provider';
 import type { Bindings } from './types';
 import { HttpError } from './types';
-import { getSession, requireOrigin } from './security';
+import { contentSecurityPolicy, getSession, requireOrigin } from './security';
 import { ownedAgent } from './store';
 
 function escape(value: string): string {
@@ -35,6 +35,9 @@ export async function authorize(request: Request, env: Bindings): Promise<Respon
       const agents = await env.DB.prepare('SELECT id, name, platform FROM agents WHERE owner_id = ? AND deleted_at IS NULL ORDER BY created_at')
         .bind(session.user.id).all<{ id: string; name: string; platform: string }>();
       if (!agents.results.length) return new Response(page('<h1>エージェントを追加してください</h1><p>接続する前に、エージェントを作成してください。</p><a class="button" href="/">設定へ戻る</a>'), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY' } });
+      // WebKit and Chromium enforce form-action on redirects as well as the
+      // initial form POST. The provider has already validated this exact URI.
+      const consentPolicy = contentSecurityPolicy(new URL(authRequest.redirectUri).origin);
       const consent = await oauth.beginConsent(authRequest);
       const origin = details.clientDomain ? `接続元ドメイン: ${escape(details.clientDomain)}` : '接続元の名前は自己申告です。';
       const options = agents.results.map((a) => `<option value="${escape(a.id)}">${escape(a.name)}（${escape(a.platform)}）</option>`).join('');
@@ -47,6 +50,8 @@ export async function authorize(request: Request, env: Bindings): Promise<Respon
         <div class="buttons"><button type="submit" name="decision" value="approve">接続を許可</button><button type="submit" name="decision" value="deny">キャンセル</button></div></form>`);
       consent.headers.set('Content-Type', 'text/html; charset=utf-8');
       consent.headers.set('Cache-Control', 'no-store');
+      consent.headers.set('Referrer-Policy', 'same-origin');
+      consent.headers.set('Content-Security-Policy', consentPolicy);
       return new Response(html, { headers: consent.headers });
     }
     if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });

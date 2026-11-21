@@ -330,7 +330,11 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const consent = await fetch(`${origin}/authorize?${query}`, { headers: { Cookie: cookie }, redirect: 'manual' });
   assert.equal(consent.status, 200);
   assert.equal(consent.headers.get('referrer-policy'), 'same-origin');
-  assert.equal((await fetch(`${origin}/api/session`)).headers.get('referrer-policy'), 'no-referrer');
+  assert.match(consent.headers.get('content-security-policy') ?? '', /form-action 'self' http:\/\/127\.0\.0\.1:49199$/);
+  assert.match(consent.headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/);
+  const ordinaryPage = await fetch(`${origin}/api/session`);
+  assert.equal(ordinaryPage.headers.get('referrer-policy'), 'no-referrer');
+  assert.match(ordinaryPage.headers.get('content-security-policy') ?? '', /form-action 'self'$/);
   const html = await consent.text();
   assert.match(html, /エージェントが参加中のルームの読み取り・投稿と、自分の画像・接続環境の画像の設定/);
   const handle = html.match(/name="handle" value="([^"]+)"/)?.[1];

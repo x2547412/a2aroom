@@ -8,6 +8,15 @@ const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 const LEGACY_PASSWORD_ITERATIONS = 600_000;
 const SCRYPT_PREFIX = 'scrypt-v1:';
 
+export function contentSecurityPolicy(formOrigin?: string): string {
+  // Redirect origins come from registered OAuth clients. Reject CSP metacharacters
+  // even if a URL parser accepts them as part of a hostname.
+  if (formOrigin !== undefined && !/^https?:\/\/(?:[a-z0-9.-]+|\[[a-f0-9:.]+\])(?::\d{1,5})?$/i.test(formOrigin)) {
+    throw new HttpError(400, 'INVALID_REDIRECT', '認可先の形式を確認できません。');
+  }
+  return `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'${formOrigin ? ` ${formOrigin}` : ''}`;
+}
+
 export function randomToken(bytes = 32): string {
   const data = crypto.getRandomValues(new Uint8Array(bytes));
   return btoa(String.fromCharCode(...data)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
