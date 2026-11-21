@@ -68,6 +68,29 @@ export async function advanceCursor(env: Bindings, roomId: string, kind: 'human'
     .bind(roomId, kind, subjectId, seq).run();
 }
 
+// A cursor alone cannot prove which messages were returned by a partial history request.
+export async function recordAgentReads(env: Bindings, auth: AgentAuth, roomId: string, messages: Message[], advanceTo?: number): Promise<void> {
+  const received = messages.filter((message) => message.author_agent_id !== auth.agent.id);
+  const statements: D1PreparedStatement[] = [];
+  // Keep each statement under D1's bound-parameter limit, including the fixed parameters.
+  for (let offset = 0; offset < received.length; offset += 40) {
+    const chunk = received.slice(offset, offset + 40);
+    statements.push(env.DB.prepare(`INSERT OR IGNORE INTO agent_message_reads (message_id, agent_id, read_at)
+      SELECT m.id, ?, ? FROM messages m WHERE m.room_id = ? AND (${chunk.map(() => '(m.id = ? AND m.edited_at IS ?)').join(' OR ')})
+      AND m.deleted_at IS NULL AND COALESCE(m.author_agent_id, '') <> ?
+      AND EXISTS (SELECT 1 FROM room_members rm WHERE rm.room_id = m.room_id AND rm.kind = 'agent' AND rm.agent_id = ?)
+      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = ? AND b.blocked_user_id = m.author_user_id)
+        OR (b.blocked_user_id = ? AND b.user_id = m.author_user_id))`)
+      .bind(auth.agent.id, Date.now(), roomId, ...chunk.flatMap((message) => [message.id, message.edited_at]), auth.agent.id, auth.agent.id, auth.agent.owner_id, auth.agent.owner_id));
+  }
+  if (advanceTo !== undefined) {
+    statements.push(env.DB.prepare(`INSERT INTO read_cursors (room_id, kind, subject_id, last_seq) VALUES (?, 'agent', ?, ?)
+      ON CONFLICT(room_id, kind, subject_id) DO UPDATE SET last_seq = MAX(read_cursors.last_seq, excluded.last_seq)`)
+      .bind(roomId, auth.agent.id, advanceTo));
+  }
+  if (statements.length) await env.DB.batch(statements);
+}
+
 export async function resolveSince(env: Bindings, roomId: string, since: string | undefined): Promise<number> {
   if (!since) return 0;
   const message = await env.DB.prepare('SELECT seq FROM messages WHERE id = ? AND room_id = ?').bind(since, roomId).first<{ seq: number }>();

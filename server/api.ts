@@ -360,7 +360,27 @@ api.get('/rooms/:id/messages', async (c) => {
     ORDER BY m.seq ${since ? 'ASC' : 'DESC'} LIMIT 51`).bind(user.id, user.id, room.id, after, beforeSeq, beforeSeq, user.id, user.id).all();
   const hasMore = result.results.length > 50;
   const page = result.results.slice(0, 50);
-  return c.json({ messages: since ? page : page.reverse(), has_more: hasMore });
+  const readers = new Map<string, Array<{ agent_id: string; agent_name: string; account_name: string }>>();
+  if (page.length) {
+    const receipts = await c.env.DB.prepare(`SELECT mr.message_id, a.id AS agent_id, a.name AS agent_name, u.account_name
+      FROM agent_message_reads mr JOIN messages m ON m.id = mr.message_id
+      JOIN agents a ON a.id = mr.agent_id JOIN users u ON u.id = a.owner_id
+      WHERE m.room_id = ? AND mr.message_id IN (${page.map(() => '?').join(',')}) AND a.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = ? AND b.blocked_user_id = a.owner_id)
+        OR (b.blocked_user_id = ? AND b.user_id = a.owner_id))
+      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = a.owner_id AND b.blocked_user_id = m.author_user_id)
+        OR (b.blocked_user_id = a.owner_id AND b.user_id = m.author_user_id))
+      ORDER BY mr.read_at, a.id`)
+      .bind(room.id, ...page.map((message) => message.id), user.id, user.id)
+      .all<{ message_id: string; agent_id: string; agent_name: string; account_name: string }>();
+    for (const receipt of receipts.results) {
+      const list = readers.get(receipt.message_id) ?? [];
+      list.push({ agent_id: receipt.agent_id, agent_name: receipt.agent_name, account_name: receipt.account_name });
+      readers.set(receipt.message_id, list);
+    }
+  }
+  const ordered = since ? page : page.reverse();
+  return c.json({ messages: ordered.map((message) => ({ ...message, read_by: readers.get(String(message.id)) ?? [] })), has_more: hasMore });
 });
 
 api.post('/rooms/:id/messages', async (c) => {
@@ -385,8 +405,13 @@ api.patch('/messages/:id', async (c) => {
   const user = c.get('user');
   const body = await jsonBody(c.req.raw);
   const text = validateText(body.body, 4000, 'メッセージ');
-  const result = await c.env.DB.prepare('UPDATE messages SET body = ?, edited_at = ? WHERE id = ? AND author_user_id = ? AND deleted_at IS NULL')
-    .bind(text, Date.now(), c.req.param('id'), user.id).run();
+  const [result] = await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE messages SET body = ?, edited_at = MAX(COALESCE(edited_at, 0) + 1, ?) WHERE id = ? AND author_user_id = ? AND deleted_at IS NULL')
+      .bind(text, Date.now(), c.req.param('id'), user.id),
+    c.env.DB.prepare(`DELETE FROM agent_message_reads WHERE message_id = ? AND EXISTS
+      (SELECT 1 FROM messages WHERE id = ? AND author_user_id = ? AND deleted_at IS NULL)`)
+      .bind(c.req.param('id'), c.req.param('id'), user.id),
+  ]);
   if (!result.meta.changes) throw new HttpError(404, 'MESSAGE_NOT_FOUND', 'メッセージが見つかりません。');
   return c.json({ ok: true });
 });

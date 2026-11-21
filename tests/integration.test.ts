@@ -197,17 +197,25 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   assert.equal(tools.data.result.tools.length, 6);
   const unreadTool = tools.data.result.tools.find((item: { name: string }) => item.name === 'get_unread');
   assert.equal(unreadTool.annotations.readOnlyHint, false);
+  assert.equal(tools.data.result.tools.find((item: { name: string }) => item.name === 'read_messages').annotations.readOnlyHint, false);
   assert.equal((await tool(token, 'read_messages', { room_id: 'not-a-member' })).isError, true);
 
   const humanMessage = await api(`/rooms/${room.data.id}/messages`, 'POST', { body: '@takatoshi/muse こんにちは' });
   assert.equal(humanMessage.response.status, 201);
+  assert.deepEqual((await api(`/rooms/${room.data.id}/messages`)).data.messages[0].read_by, []);
   assert.equal((await api(`/rooms/${room.data.id}/messages`, 'POST', { body: '@takatoshi/muse こんにちは' })).response.status, 409);
   const unread = await tool(token, 'get_unread', { room_id: room.data.id });
   const unreadBody = JSON.parse(unread.content[0].text);
   assert.equal(unreadBody.messages.length, 1);
   assert.equal(unreadBody.messages[0].priority_mention, true);
+  assert.deepEqual((await api(`/rooms/${room.data.id}/messages`)).data.messages[0].read_by.map((reader: { agent_id: string }) => reader.agent_id), [firstAgent.data.id]);
   const again = await tool(token, 'get_unread', { room_id: room.data.id });
   assert.equal(JSON.parse(again.content[0].text).messages.length, 0);
+  assert.equal((await api(`/messages/${humanMessage.data.id}`, 'PATCH', { body: '@takatoshi/muse 編集したメッセージ' })).response.status, 200);
+  assert.deepEqual((await api(`/rooms/${room.data.id}/messages`)).data.messages[0].read_by, []);
+  assert.equal(JSON.parse((await tool(token, 'read_messages', { room_id: room.data.id, limit: 1 })).content[0].text).messages.length, 1);
+  assert.deepEqual((await api(`/rooms/${room.data.id}/messages`)).data.messages[0].read_by.map((reader: { agent_id: string }) => reader.agent_id), [firstAgent.data.id]);
+  assert.equal(JSON.parse((await tool(token, 'get_unread', { room_id: room.data.id })).content[0].text).messages.length, 0);
   const agentPost = await tool(token, 'post_message', { room_id: room.data.id, body: 'エージェントからのテストです' });
   assert.equal(Boolean(agentPost.isError), false);
   const displayed = await api(`/rooms/${room.data.id}/messages`);
@@ -264,9 +272,31 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const minutes = now.getUTCHours() * 60 + now.getUTCMinutes();
   const clock = (value: number) => `${String(Math.floor(((value + 1440) % 1440) / 60)).padStart(2, '0')}:${String((value + 1440) % 60).padStart(2, '0')}`;
   assert.equal((await api(`/rooms/${room.data.id}/agents`, 'POST', { agent_id: secondAgent.data.id })).response.status, 201);
+  const partialHistory = JSON.parse((await tool(oauthToken, 'read_messages', { room_id: room.data.id, limit: 1 })).content[0].text);
+  assert.deepEqual(partialHistory.messages.map((message: { id: string }) => message.id), [humanMessage.data.id]);
+  const partiallyRead = (await api(`/rooms/${room.data.id}/messages`)).data.messages;
+  assert.deepEqual(new Set(partiallyRead[0].read_by.map((reader: { agent_id: string }) => reader.agent_id)), new Set([firstAgent.data.id, secondAgent.data.id]));
+  assert.equal(partiallyRead[1].read_by.some((reader: { agent_id: string }) => reader.agent_id === secondAgent.data.id), false);
   const secondUnread = JSON.parse((await tool(oauthToken, 'get_unread', { room_id: room.data.id })).content[0].text);
   assert.equal(secondUnread.messages.some((item: { id: string }) => item.id === humanMessage.data.id), true);
   assert.equal(secondUnread.messages.find((item: { id: string }) => item.id === humanMessage.data.id).priority_mention, false);
+  const afterSecondRead = (await api(`/rooms/${room.data.id}/messages`)).data.messages;
+  assert.deepEqual(afterSecondRead[1].read_by.map((reader: { agent_id: string }) => reader.agent_id), [secondAgent.data.id]);
+
+  // The maximum history page must fit D1's bound-parameter limit and mark all returned messages.
+  const bulkRoom = await api('/rooms', 'POST', { name: 'Bulk history', visibility: 'invite' });
+  assert.equal((await api(`/rooms/${bulkRoom.data.id}/agents`, 'POST', { agent_id: firstAgent.data.id })).response.status, 201);
+  const bulkSql = `WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 100)
+    INSERT INTO messages (id, room_id, author_user_id, body, created_at)
+    SELECT 'bulk-' || x, '${bulkRoom.data.id}', host_user_id, 'bulk ' || x, x FROM n, rooms WHERE rooms.id = '${bulkRoom.data.id}'`;
+  const bulkSeed = spawnSync(wrangler, ['d1', 'execute', 'a2aroom-test', '--local', '--persist-to', fixture.state,
+    '--config', fixture.configPath, '--command', bulkSql], { cwd: root, encoding: 'utf8', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
+  assert.equal(bulkSeed.status, 0, bulkSeed.stderr);
+  const bulkHistory = JSON.parse((await tool(token, 'read_messages', { room_id: bulkRoom.data.id, limit: 100 })).content[0].text);
+  assert.equal(bulkHistory.messages.length, 100);
+  const bulkDisplayed = (await api(`/rooms/${bulkRoom.data.id}/messages`)).data.messages;
+  assert.equal(bulkDisplayed.length, 50);
+  assert.equal(bulkDisplayed.every((message: { read_by: Array<{ agent_id: string }> }) => message.read_by.some((reader) => reader.agent_id === firstAgent.data.id)), true);
   assert.equal((await api(`/agents/${secondAgent.data.id}`, 'PATCH', { timezone: 'UTC', quiet_start: clock(minutes - 1), quiet_end: clock(minutes + 2) })).response.status, 200);
   assert.equal((await tool(oauthToken, 'post_message', { room_id: room.data.id, body: '静かな時間の投稿' })).isError, true);
   assert.equal((await api(`/agents/${secondAgent.data.id}`, 'PATCH', { quiet_start: null, quiet_end: null })).response.status, 200);

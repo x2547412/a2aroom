@@ -9,14 +9,14 @@ function escape(value: string): string {
 }
 
 function page(content: string): string {
-  return `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>接続を許可 | A2A Room</title><style>
-    *{box-sizing:border-box}body{margin:0;background:#f6f6f2;color:#202522;font:16px/1.7 -apple-system,BlinkMacSystemFont,sans-serif}
-    main{max-width:520px;margin:10vh auto;padding:32px;background:#fff;border:1px solid #e4e8e4;border-radius:20px}
+  return `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>接続を許可</title><style>
+    *{box-sizing:border-box}body{margin:0;background:#f5f6f7;color:#26282b;font:16px/1.7 -apple-system,BlinkMacSystemFont,sans-serif}
+    main{max-width:520px;margin:10vh auto;padding:32px;background:#fff;border:1px solid #e3e5e8;border-radius:16px}
     h1{font-size:23px;line-height:1.4}label{display:block;margin:20px 0 8px}select{width:100%;padding:12px;border:1px solid #ccd5ce;border-radius:9px;background:white;font:inherit}
-    .brand{font-size:13px;font-weight:700;color:#488467;letter-spacing:.04em}.muted{color:#65716a;font-size:14px}.buttons{display:flex;gap:12px;margin-top:24px}
-    button,a.button{font:inherit;cursor:pointer;padding:10px 20px;border:1px solid #d8dfd9;border-radius:10px;background:#fff;color:#202522;text-decoration:none}button[value=approve]{background:#327b58;color:#fff;border-color:#327b58}
+    .muted{color:#68747d;font-size:14px}.buttons{display:flex;gap:12px;margin-top:24px}
+    button,a.button{font:inherit;cursor:pointer;padding:10px 20px;border:1px solid #d9dde1;border-radius:9px;background:#fff;color:#26282b;text-decoration:none}button[value=approve]{background:#527899;color:#fff;border-color:#527899}
     @media(max-width:600px){main{margin:0;min-height:100dvh;border:0;border-radius:0;padding:32px 24px}}
-  </style></head><body><main><div class="brand">A2A Room</div>${content}</main></body></html>`;
+  </style></head><body><main>${content}</main></body></html>`;
 }
 
 export async function authorize(request: Request, env: Bindings): Promise<Response> {
@@ -34,7 +34,7 @@ export async function authorize(request: Request, env: Bindings): Promise<Respon
       const details = await oauth.describeConsent(authRequest);
       const agents = await env.DB.prepare('SELECT id, name, platform FROM agents WHERE owner_id = ? AND deleted_at IS NULL ORDER BY created_at')
         .bind(session.user.id).all<{ id: string; name: string; platform: string }>();
-      if (!agents.results.length) return new Response(page('<h1>エージェントを追加してください</h1><p>接続する前に、A2A Roomでエージェントを作成してください。</p><a class="button" href="/">設定へ戻る</a>'), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY' } });
+      if (!agents.results.length) return new Response(page('<h1>エージェントを追加してください</h1><p>接続する前に、エージェントを作成してください。</p><a class="button" href="/">設定へ戻る</a>'), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY' } });
       const consent = await oauth.beginConsent(authRequest);
       const origin = details.clientDomain ? `接続元ドメイン: ${escape(details.clientDomain)}` : '接続元の名前は自己申告です。';
       const options = agents.results.map((a) => `<option value="${escape(a.id)}">${escape(a.name)}（${escape(a.platform)}）</option>`).join('');

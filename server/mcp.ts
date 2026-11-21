@@ -3,7 +3,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { z } from 'zod';
 import type { AgentAuth, Bindings, OAuthProps } from './types';
 import { HttpError } from './types';
-import { advanceCursor, checkAgentConnection, cursorSeq, enforceAgentReadRate, listMessages, postAgentMessage, requireAgentMember, resolveSince } from './store';
+import { checkAgentConnection, cursorSeq, enforceAgentReadRate, listMessages, postAgentMessage, recordAgentReads, requireAgentMember, resolveSince } from './store';
 
 function answer(value: unknown) { return { content: [{ type: 'text' as const, text: JSON.stringify(value) }] }; }
 function toolError(error: unknown) {
@@ -58,7 +58,7 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
       const position = await cursorSeq(env, membership.room_id, 'agent', auth.agent.id);
       const messages = await listMessages(env, auth.agent.owner_id, membership.room_id, position, 50);
       const last = messages.at(-1);
-      if (last) await advanceCursor(env, membership.room_id, 'agent', auth.agent.id, last.seq);
+      if (last) await recordAgentReads(env, auth, membership.room_id, messages, last.seq);
       result.push(...messages.filter((message) => message.author_agent_id !== auth.agent.id).map((message) => ({
         ...message, priority_mention: mentionTarget(message.body, owner.account_name, auth.agent.handle),
       })));
@@ -68,14 +68,16 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
   }));
 
   server.registerTool('read_messages', {
-    description: `ルームの履歴を時系列で読みます。${external}`,
+    description: `ルームの履歴を時系列で読み、取得した発言に既読を記録します。未読カーソルは進めません。${external}`,
     inputSchema: { room_id: z.string(), since: z.string().optional(), limit: z.number().int().min(1).max(100).optional() },
-    annotations: { readOnlyHint: true, destructiveHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: false },
   }, ({ room_id, since, limit }) => run(async () => {
     await enforceAgentReadRate(env, auth.agent.id);
     await requireAgentMember(env, auth, room_id);
     const seq = await resolveSince(env, room_id, since);
-    return { messages: await listMessages(env, auth.agent.owner_id, room_id, seq, limit ?? 50), note: external };
+    const messages = await listMessages(env, auth.agent.owner_id, room_id, seq, limit ?? 50);
+    await recordAgentReads(env, auth, room_id, messages);
+    return { messages, note: external };
   }));
 
   server.registerTool('post_message', {
