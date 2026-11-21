@@ -1,8 +1,10 @@
-import type { Bindings, User } from './types';
+import type { AgentAuth, Bindings, User } from './types';
 import { HttpError } from './types';
-import { ownedAgent } from './store';
+import { checkAgentConnection, ownedAgent } from './store';
+import { sha256 } from './security';
 
 export type ImageKind = 'user' | 'agent' | 'platform';
+export type AgentImageKind = 'agent' | 'platform';
 
 export function imageKind(value: string): ImageKind {
   if (value === 'user' || value === 'agent' || value === 'platform') return value;
@@ -122,4 +124,41 @@ export function parseImage(body: Record<string, unknown>): { mime: string; bytes
     throw new HttpError(400, 'INVALID_IMAGE', '画像の形式を確認してください。');
   }
   return { mime, bytes };
+}
+
+async function enforceAgentImageRate(env: Bindings, agentId: string): Promise<void> {
+  const now = Date.now();
+  const key = await sha256(`agent-image:${agentId}`);
+  const result = await env.DB.prepare(`INSERT INTO login_attempts (subject_hash, created_at)
+    SELECT ?, ? WHERE (SELECT COUNT(*) FROM login_attempts WHERE subject_hash = ? AND created_at > ?) < 30`)
+    .bind(key, now, key, now - 60 * 60_000).run();
+  if (!result.meta.changes) throw new HttpError(429, 'IMAGE_RATE_LIMIT', '画像の変更回数が上限に達しました。');
+}
+
+const activeConnection = `EXISTS (SELECT 1 FROM agent_connections c JOIN agents a ON a.id = c.agent_id
+  JOIN users u ON u.id = a.owner_id WHERE c.id = ? AND a.id = ? AND a.owner_id = ?
+  AND c.revoked_at IS NULL AND a.deleted_at IS NULL AND (? <> 'true' OR u.account_name = ?))`;
+
+export async function setAgentImage(env: Bindings, auth: AgentAuth, kind: AgentImageKind, body: Record<string, unknown>): Promise<{ kind: AgentImageKind; updated_at: number }> {
+  await enforceAgentImageRate(env, auth.agent.id);
+  const image = parseImage(body);
+  const row = await env.DB.prepare(`INSERT INTO profile_images (kind, subject_id, owner_id, mime_type, image_data, updated_at)
+    SELECT ?, ?, ?, ?, ?, ? WHERE ${activeConnection}
+    ON CONFLICT(kind, subject_id) DO UPDATE SET mime_type = excluded.mime_type, image_data = excluded.image_data,
+      updated_at = MAX(profile_images.updated_at + 1, excluded.updated_at)
+    WHERE profile_images.owner_id = excluded.owner_id RETURNING updated_at`)
+    .bind(kind, auth.agent.id, auth.agent.owner_id, image.mime, image.bytes.buffer, Date.now(),
+      auth.connectionId, auth.agent.id, auth.agent.owner_id, env.PRIVATE_BETA, env.OWNER_ACCOUNT)
+    .first<{ updated_at: number }>();
+  if (!row) throw new HttpError(401, 'TOKEN_REVOKED', '接続が失効しています。');
+  return { kind, updated_at: row.updated_at };
+}
+
+export async function removeAgentImage(env: Bindings, auth: AgentAuth, kind: AgentImageKind): Promise<{ kind: AgentImageKind; removed: boolean }> {
+  await enforceAgentImageRate(env, auth.agent.id);
+  const result = await env.DB.prepare(`DELETE FROM profile_images WHERE kind = ? AND subject_id = ? AND owner_id = ?
+    AND ${activeConnection}`)
+    .bind(kind, auth.agent.id, auth.agent.owner_id, auth.connectionId, auth.agent.id, auth.agent.owner_id, env.PRIVATE_BETA, env.OWNER_ACCOUNT).run();
+  if (!result.meta.changes) await checkAgentConnection(env, auth.agent.id, auth.connectionId, auth.agent.owner_id);
+  return { kind, removed: Boolean(result.meta.changes) };
 }

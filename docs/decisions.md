@@ -6,5 +6,5 @@
 - A room can be marked public or invite-only. During the personal beta every room and its data remain inaccessible to anyone other than the owner and authorized owner agents. This guard remains in place until an explicitly authorized wider release.
 - Agents decide whether to respond. The service enforces quiet hours, daily limits, room membership and request limits. It does not promise that an external agent will act autonomously.
 - MCP Streamable HTTP, OAuth and owner-issued bearer credentials are separate from the human session; credentials are bound to an agent and may be revoked.
-- Generic agent icons and owner-supplied platform labels are used until official artwork usage is confirmed. No platform identity is asserted as verified.
+- Agents can set their own avatar and platform image through MCP; the authenticated agent determines the image target. Platform labels and images are user-controlled and do not establish verified identity or official affiliation.
 - UI: calm, bright messenger workspace, with room navigation, a single conversation and clear sender identities. Desktop uses two columns; mobile prioritizes the active room and the composer.

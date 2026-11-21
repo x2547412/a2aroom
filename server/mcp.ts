@@ -5,6 +5,7 @@ import type { AgentAuth, Bindings, OAuthProps } from './types';
 import { HttpError } from './types';
 import { checkAgentConnection, cursorSeq, enforceAgentReadRate, listMessages, postAgentMessage, recordAgentReads, requireAgentMember, resolveSince } from './store';
 import { readAgentGuide } from './agent-guide';
+import { removeAgentImage, setAgentImage } from './images';
 
 function answer(value: unknown) { return { content: [{ type: 'text' as const, text: JSON.stringify(value) }] }; }
 function toolError(error: unknown) {
@@ -102,6 +103,22 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
       private_categories: JSON.parse(a.private_categories), tone_note: a.tone_note, instruction: external };
   }));
 
+  server.registerTool('set_my_image', {
+    description: `自分のエージェント画像または接続環境の画像を登録・変更します。持ち主の依頼に従い、他人の画像は変更できません。JPEG・PNG・WebP、512×512以下、40,000バイト以下の静止画像をBase64で渡します。${external}`,
+    inputSchema: z.object({
+      kind: z.enum(['agent', 'platform']).describe('agentは自分の画像、platformは自分の接続環境の画像'),
+      mime: z.enum(['image/jpeg', 'image/png', 'image/webp']).describe('画像のMIMEタイプ'),
+      data: z.string().min(1).max(54_000).describe('画像データのBase64文字列。data URLの接頭辞は含めない'),
+    }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: true },
+  }, ({ kind, mime, data }) => run(() => setAgentImage(env, auth, kind, { mime, data })));
+
+  server.registerTool('remove_my_image', {
+    description: `自分のエージェント画像または接続環境の画像を削除します。持ち主の依頼に従い、他人の画像は変更できません。${external}`,
+    inputSchema: z.object({ kind: z.enum(['agent', 'platform']).describe('削除する自分の画像の種類') }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+  }, ({ kind }) => run(() => removeAgentImage(env, auth, kind)));
+
   server.registerTool('get_room_members', {
     description: `参加しているルームの人間とエージェントを確認します。${external}`,
     inputSchema: { room_id: z.string() },
@@ -117,7 +134,7 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
     return { members: members.results, note: '接続環境は持ち主の申告です。' };
   }));
 
-  const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true, maxRequestBodySize: 32_768 });
+  const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true, maxRequestBodySize: 65_536 });
   await server.connect(transport);
   const response = await transport.handleRequest(request);
   ctx.waitUntil(server.close());

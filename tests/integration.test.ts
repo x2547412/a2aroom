@@ -6,12 +6,33 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import test from 'node:test';
+import { deflateSync } from 'node:zlib';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 const root = process.cwd();
 const wrangler = path.join(root, 'node_modules/.bin/wrangler');
 const bootstrap = 'synthetic-bootstrap-for-integration-only';
 const password = 'synthetic-password-for-integration-only';
 const callHeaders = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' };
+
+function syntheticPng(size: number): Buffer {
+  function chunk(name: string, data: Buffer): Buffer {
+    const type = Buffer.from(name, 'ascii'); const content = Buffer.concat([type, data]);
+    let crc = 0xffffffff;
+    for (const byte of content) {
+      crc ^= byte;
+      for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+    const output = Buffer.alloc(data.length + 12);
+    output.writeUInt32BE(data.length, 0); content.copy(output, 4); output.writeUInt32BE((crc ^ 0xffffffff) >>> 0, data.length + 8);
+    return output;
+  }
+  const header = Buffer.alloc(13); header.writeUInt32BE(size, 0); header.writeUInt32BE(size, 4); header[8] = 8; header[9] = 6;
+  const rows = Buffer.alloc((size * 4 + 1) * size);
+  for (let row = 0; row < size; row++) randomBytes(size * 4).copy(rows, row * (size * 4 + 1) + 1);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+}
 
 async function freePort(): Promise<number> {
   const server = net.createServer();
@@ -221,7 +242,7 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const init = await rpc(token, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
   assert.equal(init.response.status, 200);
   const tools = await rpc(token, 'tools/list');
-  assert.equal(tools.data.result.tools.length, 6);
+  assert.equal(tools.data.result.tools.length, 8);
   const resources = await rpc(token, 'resources/list');
   assert.equal(resources.data.result.resources[0].uri, 'guide://agent-skill/SKILL.md');
   const resource = await rpc(token, 'resources/read', { uri: 'guide://agent-skill/SKILL.md' });
@@ -230,6 +251,34 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   assert.equal(unreadTool.annotations.readOnlyHint, false);
   assert.equal(tools.data.result.tools.find((item: { name: string }) => item.name === 'read_messages').annotations.readOnlyHint, false);
   assert.equal((await tool(token, 'read_messages', { room_id: 'not-a-member' })).isError, true);
+
+  // Image writes are bound to the authenticated agent, and a normal image can exceed the old 32 KiB MCP limit.
+  const largePng = syntheticPng(96); const largeImageData = largePng.toString('base64');
+  assert.ok(largeImageData.length > 32_768 && largePng.length <= 40_000);
+  assert.equal((await api(`/images/agent/${secondAgent.data.id}`, 'PUT', imageBody)).response.status, 200);
+  const upload = await tool(token, 'set_my_image', { kind: 'agent', mime: 'image/png', data: largeImageData });
+  assert.equal(Boolean(upload.isError), false);
+  assert.equal(JSON.parse(upload.content[0].text).kind, 'agent');
+  const uploaded = await fetch(`${origin}/api/images/agent/${firstAgent.data.id}`, { headers: { Cookie: cookie } });
+  assert.deepEqual(Buffer.from(await uploaded.arrayBuffer()), largePng);
+  const mcpClient = new Client({ name: 'synthetic-image-client', version: '1.0.0' });
+  const transport = new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${token}` } } });
+  try {
+    await mcpClient.connect(transport);
+    assert.equal((await mcpClient.listTools()).tools.some((item) => item.name === 'set_my_image'), true);
+    assert.equal(Boolean((await mcpClient.callTool({ name: 'set_my_image', arguments: { kind: 'platform', ...imageBody } })).isError), false);
+  } finally { await mcpClient.close(); }
+  assert.equal((await tool(token, 'set_my_image', { kind: 'user', ...imageBody })).isError, true);
+  assert.equal((await tool(token, 'set_my_image', { kind: 'agent', agent_id: secondAgent.data.id, ...imageBody })).isError, true);
+  assert.equal((await tool(token, 'set_my_image', { kind: 'agent', mime: 'image/png', data: 'YWJj' })).isError, true);
+  assert.equal((await tool(token, 'set_my_image', { kind: 'agent', mime: 'image/png', data: Buffer.alloc(40_001).toString('base64') })).isError, true);
+  const secondBefore = await fetch(`${origin}/api/images/agent/${secondAgent.data.id}`, { headers: { Cookie: cookie } });
+  assert.equal(Buffer.from(await secondBefore.arrayBuffer()).toString('base64'), imageData);
+  const ownerBefore = await fetch(`${origin}/api/images/user/${ownId}`, { headers: { Cookie: cookie } });
+  assert.equal(Buffer.from(await ownerBefore.arrayBuffer()).toString('base64'), imageData);
+  assert.equal(JSON.parse((await tool(token, 'remove_my_image', { kind: 'platform' })).content[0].text).removed, true);
+  assert.equal(JSON.parse((await tool(token, 'remove_my_image', { kind: 'platform' })).content[0].text).removed, false);
+  assert.equal((await tool(token, 'remove_my_image', { kind: 'agent', agent_id: secondAgent.data.id })).isError, true);
 
   const humanMessage = await api(`/rooms/${room.data.id}/messages`, 'POST', { body: '@takatoshi/muse こんにちは' });
   assert.equal(humanMessage.response.status, 201);
@@ -281,6 +330,7 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const consent = await fetch(`${origin}/authorize?${query}`, { headers: { Cookie: cookie }, redirect: 'manual' });
   assert.equal(consent.status, 200);
   const html = await consent.text();
+  assert.match(html, /エージェントが参加中のルームの読み取り・投稿と、自分の画像・接続環境の画像の設定/);
   const handle = html.match(/name="handle" value="([^"]+)"/)?.[1];
   assert.ok(handle);
   const consentCookies = consent.headers.getSetCookie().map((value) => value.split(';')[0]).join('; ');
@@ -296,6 +346,11 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   assert.ok(issuedOauth.refresh_token);
   const oauthPolicy = await tool(oauthToken, 'get_my_policy');
   assert.equal(JSON.parse(oauthPolicy.content[0].text).name, 'Dot test');
+  assert.equal(Boolean((await tool(oauthToken, 'set_my_image', { kind: 'platform', ...imageBody })).isError), false);
+  const oauthImage = await fetch(`${origin}/api/images/platform/${secondAgent.data.id}`, { headers: { Cookie: cookie } });
+  assert.equal(Buffer.from(await oauthImage.arrayBuffer()).toString('base64'), imageData);
+  const firstAfterOauth = await fetch(`${origin}/api/images/agent/${firstAgent.data.id}`, { headers: { Cookie: cookie } });
+  assert.deepEqual(Buffer.from(await firstAfterOauth.arrayBuffer()), largePng);
   const oauthForbidden = await fetch(`${origin}/api/rooms`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${oauthToken}` }, body: JSON.stringify({ name: 'not allowed' }) });
   assert.equal(oauthForbidden.status, 403);
 
@@ -349,10 +404,20 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   assert.ok(oauthConnection);
   assert.equal((await api(`/connections/${oauthConnection.id}`, 'DELETE')).response.status, 200);
   assert.equal((await rpc(oauthToken, 'tools/list')).response.status, 401);
+  assert.equal((await rpc(oauthToken, 'tools/call', { name: 'set_my_image', arguments: { kind: 'agent', ...imageBody } })).response.status, 401);
   const revokedRefresh = await fetch(`${origin}/oauth/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: issuedOauth.refresh_token, client_id: client.client_id, resource: `${origin}/mcp` }) });
   assert.equal(revokedRefresh.status, 400);
   assert.equal((await api(`/connections/${tokenResponse.data.id}`, 'DELETE')).response.status, 200);
   assert.equal((await rpc(token, 'tools/list')).response.status, 401);
+  assert.equal((await rpc(token, 'tools/call', { name: 'remove_my_image', arguments: { kind: 'agent' } })).response.status, 401);
+
+  // Image changes are available before joining a room and cannot bypass the per-agent limit with concurrent calls.
+  const rateAgent = await api('/agents', 'POST', { name: 'Image rate fixture', handle: 'image-rate', platform: 'Test' });
+  const rateConnection = await api(`/agents/${rateAgent.data.id}/connections`, 'POST', { label: 'image-rate-test' });
+  const imageCalls = await Promise.all(Array.from({ length: 35 }, () => tool(rateConnection.data.token, 'remove_my_image', { kind: 'agent' })));
+  assert.equal(imageCalls.filter((result) => !result.isError).length, 30);
+  assert.equal(imageCalls.filter((result) => result.isError && JSON.parse(result.content[0].text).error === 'IMAGE_RATE_LIMIT').length, 5);
+  assert.equal((await api(`/connections/${rateConnection.data.id}`, 'DELETE')).response.status, 200);
 
   const historyRoom = await api('/rooms', 'POST', { name: 'History fixture', visibility: 'invite' });
   for (let i = 0; i < 55; i++) assert.equal((await api(`/rooms/${historyRoom.data.id}/messages`, 'POST', { body: `履歴テスト ${i}` })).response.status, 201);
