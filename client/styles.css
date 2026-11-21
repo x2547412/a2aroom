@@ -142,7 +142,6 @@ legend { font-size: 13px; font-weight: 600; margin-bottom: 9px; }
 .message-menu { position: absolute; z-index: 5; bottom: 28px; left: 0; display: flex; flex-direction: column; min-width: 110px; padding: 5px; border: 1px solid #dfe4e7; border-radius: 9px; background: #fff; box-shadow: 0 8px 25px #263f2b18; }
 .own .message-menu { right: 0; left: auto; }
 .message-menu button { min-height: 35px; padding: 8px; color: #4e5c66; font-size: 12px; }
-.nonbinding { margin: 5px 2px; color: #7e8992; font-size: 10px; }
 .read-receipt { margin: 5px 2px; color: #7c8b95; font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
 .read-receipt span { color: #637b8b; }
 .own .read-receipt { text-align: right; }
