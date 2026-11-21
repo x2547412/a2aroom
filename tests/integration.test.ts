@@ -329,13 +329,25 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const query = new URLSearchParams({ response_type: 'code', client_id: client.client_id, redirect_uri: redirectUri, code_challenge: challenge, code_challenge_method: 'S256', resource: `${origin}/mcp`, scope: 'rooms offline_access', state: 'synthetic-state' });
   const consent = await fetch(`${origin}/authorize?${query}`, { headers: { Cookie: cookie }, redirect: 'manual' });
   assert.equal(consent.status, 200);
+  assert.equal(consent.headers.get('referrer-policy'), 'same-origin');
+  assert.equal((await fetch(`${origin}/api/session`)).headers.get('referrer-policy'), 'no-referrer');
   const html = await consent.text();
   assert.match(html, /エージェントが参加中のルームの読み取り・投稿と、自分の画像・接続環境の画像の設定/);
   const handle = html.match(/name="handle" value="([^"]+)"/)?.[1];
   assert.ok(handle);
   const consentCookies = consent.headers.getSetCookie().map((value) => value.split(';')[0]).join('; ');
-  const approve = await fetch(`${origin}/authorize`, { method: 'POST', headers: { Origin: origin, Cookie: `${cookie}; ${consentCookies}`, 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ handle, agent_id: secondAgent.data.id, decision: 'approve', offline_access: 'yes' }), redirect: 'manual' });
+  const consentBody = new URLSearchParams({ handle, agent_id: secondAgent.data.id, decision: 'approve', offline_access: 'yes' });
+  const submitConsent = (originHeader?: string, bindingCookie = consentCookies) => fetch(`${origin}/authorize`, {
+    method: 'POST', headers: { ...(originHeader === undefined ? {} : { Origin: originHeader }), Cookie: `${cookie}; ${bindingCookie}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: consentBody, redirect: 'manual',
+  });
+  assert.equal((await submitConsent()).status, 403);
+  assert.equal((await submitConsent('null')).status, 403);
+  assert.equal((await submitConsent('https://untrusted.invalid')).status, 403);
+  assert.equal((await submitConsent(origin, '')).status, 400);
+  const approve = await submitConsent(origin);
   assert.equal(approve.status, 302);
+  assert.equal(approve.headers.get('referrer-policy'), 'no-referrer');
   const callback = new URL(approve.headers.get('location') ?? '');
   assert.equal(callback.searchParams.get('state'), 'synthetic-state');
   const code = callback.searchParams.get('code'); assert.ok(code);

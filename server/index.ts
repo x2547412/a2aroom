@@ -98,7 +98,10 @@ export default {
     const response = await createProvider(env.PUBLIC_ORIGIN).fetch(request, env, ctx);
     const headers = new Headers(response.headers);
     headers.set('X-Content-Type-Options', 'nosniff');
-    headers.set('Referrer-Policy', 'no-referrer');
+    // A no-referrer policy makes normal form POSTs send `Origin: null`, which
+    // conflicts with the consent endpoint's same-origin CSRF check. Limit the
+    // exception to the consent page; cross-origin destinations still receive no referrer.
+    headers.set('Referrer-Policy', path === '/authorize' && request.method === 'GET' && response.status === 200 ? 'same-origin' : 'no-referrer');
     headers.set('X-Frame-Options', 'DENY');
     if (env.ENVIRONMENT === 'production') headers.set('Strict-Transport-Security', 'max-age=31536000');
     headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
