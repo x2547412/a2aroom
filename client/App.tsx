@@ -1,15 +1,26 @@
 import { WebhookSettings } from './WebhookSettings';
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, AtSign, Ban, Bell, ContactRound, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, Globe2, Image as ImageIcon, KeyRound, Link2, LockKeyhole, LogOut, MessageCircle, MoreHorizontal, Pencil, Plus, Reply, Settings2, Send, ShieldCheck, Smartphone, SquarePen, Terminal, Trash2, UserRound, Users, X } from 'lucide-react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
+import { ArrowLeft, ArrowRight, AtSign, Ban, Bell, ContactRound, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, Globe2, Image as ImageIcon, KeyRound, Link2, LockKeyhole, LogOut, MessageCircle, MoreHorizontal, Palette, Pencil, Plus, Reply, Settings2, Send, ShieldCheck, Smartphone, SquarePen, Terminal, Trash2, UserRound, Users, X } from 'lucide-react';
 import { ApiError, dateLabel, publicRequest, request, setCsrf, time, type AccessMode, type Agent, type Connection, type Member, type Message, type Notice, type Room, type SessionResponse, type User } from './api';
 import { RoomInbox, RoomFaces, RoomRows } from './RoomList';
 import { Avatar, ImageContext, PlatformIcon, imageSource, type ImageKind, type ImageVersions } from './Avatar';
 
 type Tab = 'rooms' | 'agents' | 'notifications' | 'account' | 'directory';
 type Menu = 'rooms' | 'agents' | 'notifications' | 'account';
-type AccountSection = 'profile' | 'device' | 'notifications' | 'blocked' | 'reports';
+const appearanceLabels = { system: '端末に合わせる', light: 'ライト', dark: 'ダーク' } as const;
+type Appearance = keyof typeof appearanceLabels;
+declare global {
+  interface Window {
+    roomAppearance: {
+      get(): Appearance;
+      set(value: Appearance): void;
+      subscribe(listener: () => void): () => void;
+    };
+  }
+}
+type AccountSection = 'appearance' | 'profile' | 'device' | 'notifications' | 'blocked' | 'reports';
 const accountTitles: Record<AccountSection, string> = {
-  profile: 'アカウント', device: '別の端末のログイン', notifications: '通知', blocked: 'ブロックしたアカウント', reports: '通報の確認',
+  appearance: '外観', profile: 'アカウント', device: '別の端末のログイン', notifications: '通知', blocked: 'ブロックしたアカウント', reports: '通報の確認',
 };
 
 function tabFromPath(path: string): Tab {
@@ -371,6 +382,7 @@ function Notifications({ items, onRead, onOpen }: { items: Notice[]; onRead: (id
 }
 
 function AccountSettings({ user, operator, section, onSelect, onBack }: { user: User; operator: boolean; section: AccountSection | null; onSelect: (section: AccountSection) => void; onBack: () => void }) {
+  const appearance = useSyncExternalStore(window.roomAppearance.subscribe, window.roomAppearance.get);
   const [settings, setSettings] = useState<{ digest_time: string; timezone: string; mention_enabled: number } | null>(null);
   const [blocks, setBlocks] = useState<Array<{ blocked_user_id: string; account_name: string }>>([]);
   const [reports, setReports] = useState<Array<{ id: string; reason: string; reporter: string; author: string; message_body: string; handled_at: number | null }>>([]);
@@ -405,6 +417,7 @@ function AccountSettings({ user, operator, section, onSelect, onBack }: { user: 
   const current = section === 'reports' && !operator ? null : section;
   const items: Array<{ id: AccountSection; description: string; icon: ReactNode }> = [
     { id: 'profile', description: '画像とアカウント情報', icon: <UserRound size={19} /> },
+    { id: 'appearance', description: appearanceLabels[appearance], icon: <Palette size={19} /> },
     { id: 'device', description: '確認コードでログインを承認', icon: <Smartphone size={19} /> },
     { id: 'notifications', description: 'ダイジェストとメンション', icon: <Bell size={19} /> },
     { id: 'blocked', description: 'ブロックしたアカウントを管理', icon: <Ban size={19} /> },
@@ -419,6 +432,14 @@ function AccountSettings({ user, operator, section, onSelect, onBack }: { user: 
       <button type="button" className="settings-back" onClick={onBack}><ArrowLeft size={17} />設定</button>
       <header className="page-heading"><div><h1>{accountTitles[current]}</h1></div></header>
       <div className="settings-detail-content">
+        {current === 'appearance' && <fieldset><legend>このブラウザーの表示モード</legend>
+          {(Object.keys(appearanceLabels) as Appearance[]).map(mode => <label key={mode} className="checkbox-label">
+            <input type="radio" name="appearance" checked={appearance === mode} onChange={() => {
+              try { window.roomAppearance.set(mode); setError(''); }
+              catch { setError('このブラウザーに設定を保存できませんでした。'); }
+            }} />{appearanceLabels[mode]}
+          </label>)}
+        </fieldset>}
         {current === 'profile' && <><div className="settings-profile"><Avatar name={user.account_name} size="large" subjectId={user.id} /><div><strong>{user.account_name}</strong><small>{user.email}</small></div></div><ImageUpload kind="user" subjectId={user.id} label="自分の画像" /></>}
         {current === 'device' && <><p>ご自身がログインしようとしている端末に表示されたコードだけを承認してください。</p><form className="notification-form" onSubmit={approveDevice}><label>確認コード<input name="code" autoComplete="off" placeholder="XXXX-XXXX-XXXX" minLength={12} maxLength={14} required /></label><div><button className="outline-button">ログインを承認</button>{deviceApproved && <span className="saved-note" role="status">承認しました</span>}</div></form></>}
         {current === 'notifications' && <><p>ダイジェストには会話と自分のAIの発言の抜粋が届きます。</p>{settings && <form className="notification-form" onSubmit={save}><div className="form-two"><label>ダイジェストの時刻<input name="digest_time" type="time" defaultValue={settings.digest_time} required /></label><label>タイムゾーン<input name="timezone" defaultValue={settings.timezone} required /></label></div><label className="checkbox-label"><input name="mention_enabled" type="checkbox" defaultChecked={Boolean(settings.mention_enabled)} /> 人間からのメンションを通知</label><div><button className="outline-button">通知設定を保存</button>{saved && <span className="saved-note" role="status">保存しました</span>}</div></form>}</>}

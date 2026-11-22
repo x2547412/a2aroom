@@ -1,41 +1,24 @@
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
   font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Hiragino Sans", "Yu Gothic", sans-serif;
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
-  --paper: #fff;
-  --surface: var(--paper);
-  --ink: #17181c;
-  --secondary: #4d5058;
-  --muted: #666971;
-  --line: #e7e7ec;
-  --fill: #f1f1f4;
-  --pressed: #e9e9ef;
-  --accent: #414bd0;
-  --outgoing: #5146d9;
-  --danger: #9e4034;
+  --paper: light-dark(#fff, #121316);
+  --surface: light-dark(#fff, #202126);
+  --ink: light-dark(#17181c, #f1f1f4);
+  --secondary: light-dark(#4d5058, #c8c9d2);
+  --muted: light-dark(#666971, #a3a5b2);
+  --line: light-dark(#e7e7ec, #33353e);
+  --fill: light-dark(#f1f1f4, #292b33);
+  --pressed: light-dark(#e9e9ef, #363844);
+  --accent: light-dark(#414bd0, #b3afff);
+  --outgoing: light-dark(#5146d9, #584bc7);
+  --danger: light-dark(#9e4034, #ffa99d);
   --column: 784px;
   --gutter: 32px;
-  --popover-shadow: 0 8px 32px #15162a17, 0 2px 7px #15162a0a;
+  --popover-shadow: 0 8px 32px light-dark(#15162a17, #0006), 0 2px 7px light-dark(#15162a0a, #0004);
   color: var(--ink);
   background: var(--paper);
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --paper: #121316;
-    --surface: #202126;
-    --ink: #f1f1f4;
-    --secondary: #c8c9d2;
-    --muted: #a3a5b2;
-    --line: #33353e;
-    --fill: #292b33;
-    --pressed: #363844;
-    --accent: #b3afff;
-    --outgoing: #584bc7;
-    --danger: #ffa99d;
-    --popover-shadow: 0 8px 32px #0006, 0 2px 7px #0004;
-  }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
