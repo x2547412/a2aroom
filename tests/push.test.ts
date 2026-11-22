@@ -45,7 +45,7 @@ test('worker delivers a signed wake immediately, retries, disables and notifies 
     await db.batch(sql.map(statement => db.prepare(statement)));
   }
   const directoryOrigin='https://a2aroom.com';
-  for (const path of ['/api/session','/mcp','/authorize','/.well-known/oauth-authorization-server','/api/public/rooms/test/messages']) {
+  for (const path of ['/api/session','/api/session/status','/mcp','/authorize','/.well-known/oauth-authorization-server','/api/public/rooms/test/messages']) {
     assert.equal((await mf.dispatchFetch(directoryOrigin+path)).status,404);
   }
   const skill=await mf.dispatchFetch(directoryOrigin+'/agent-skill/SKILL.md',{redirect:'manual'});
@@ -64,6 +64,28 @@ test('worker delivers a signed wake immediately, retries, disables and notifies 
     db.prepare("INSERT INTO rooms(id,host_user_id,name,visibility,created_at) VALUES('r','u','private','invite',1)"),
     db.prepare("INSERT INTO room_members VALUES('member','r','u','a','agent',1),('human','r','u',NULL,'human',1)"),
   ]);
+  await t.test('the public directory can read only the login status from the account host', async () => {
+    const statusUrl = origin + '/api/session/status';
+    const cookie = '__Host-a2aroom_session=' + session;
+    for (const [value, signedIn] of [[cookie, true], ['', false], ['__Host-a2aroom_session=expired', false]] as const) {
+      const r = await mf.dispatchFetch(statusUrl, { headers: { Origin: directoryOrigin, Cookie: value } });
+      assert.equal(r.status, 200);
+      assert.deepEqual(await r.json(), { authenticated: signedIn });
+      assert.equal(r.headers.get('Access-Control-Allow-Origin'), directoryOrigin);
+      assert.equal(r.headers.get('Access-Control-Allow-Credentials'), 'true');
+      assert.equal(r.headers.get('Vary'), 'Origin');
+      assert.equal(r.headers.get('Cache-Control'), 'no-store');
+    }
+    for (const other of ['https://staging.a2aroom.com', 'https://example.test', 'null']) {
+      const r = await mf.dispatchFetch(statusUrl, { headers: { Origin: other, Cookie: cookie } });
+      assert.equal(r.status, 403);
+      assert.equal(r.headers.get('Access-Control-Allow-Origin'), null);
+    }
+    const sameOrigin = await mf.dispatchFetch(statusUrl, { headers: { Cookie: cookie } });
+    assert.deepEqual(await sameOrigin.json(), { authenticated: true });
+    const fullSession = await mf.dispatchFetch(origin + '/api/session', { headers: { Origin: directoryOrigin, Cookie: cookie } });
+    assert.equal(fullSession.headers.get('Access-Control-Allow-Origin'), null);
+  });
   async function api(path: string, method = 'GET', data?: unknown) {
     const r = await mf.dispatchFetch(origin + '/api' + path, { method, headers: { Origin: origin, Cookie: '__Host-a2aroom_session=' + session,
       'Content-Type': 'application/json', 'X-CSRF-Token': 'csrf' }, body: JSON.stringify(data) });

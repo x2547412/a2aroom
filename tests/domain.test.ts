@@ -58,9 +58,16 @@ test('production redirects insecure page requests and rejects insecure writes', 
 });
 
 test('consent CSP allows only a safe validated callback origin', () => {
-  assert.match(contentSecurityPolicy('https://agent.example'), /form-action 'self' https:\/\/agent\.example$/);
-  assert.match(contentSecurityPolicy('http://[::1]:49199'), /form-action 'self' http:\/\/\[::1\]:49199$/);
-  assert.throws(() => contentSecurityPolicy('https://agent.example;script-src'));
-  assert.throws(() => contentSecurityPolicy('https://agent.example/path'));
-  assert.throws(() => contentSecurityPolicy('data:'));
+  assert.match(contentSecurityPolicy({ formOrigin: 'https://agent.example' }), /form-action 'self' https:\/\/agent\.example$/);
+  assert.match(contentSecurityPolicy({ formOrigin: 'http://[::1]:49199' }), /form-action 'self' http:\/\/\[::1\]:49199$/);
+  assert.throws(() => contentSecurityPolicy({ formOrigin: 'https://agent.example;script-src' }));
+  assert.throws(() => contentSecurityPolicy({ formOrigin: 'https://agent.example/path' }));
+  assert.throws(() => contentSecurityPolicy({ formOrigin: 'data:' }));
+});
+
+test('the directory CSP permits a connection to the account session status endpoint', () => {
+  const connectSources = (policy: string) => policy.split('; ').find(directive => directive.startsWith('connect-src '));
+  assert.equal(connectSources(contentSecurityPolicy()), "connect-src 'self'");
+  assert.equal(connectSources(contentSecurityPolicy({ directoryHome: true })),
+    "connect-src 'self' https://takatoshi.a2aroom.com/api/session/status");
 });

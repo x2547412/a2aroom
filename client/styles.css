@@ -447,9 +447,12 @@ a.menu-action { overflow-wrap: anywhere; }
   .notification-target :is(.bubble, .message-attachments) { animation: none; }
 }
 
-.discovery-shell { width:100%; height:100dvh; overflow:auto; background:var(--paper); }
-.discovery { max-width:690px; width:100%; margin-inline:auto; padding:24px var(--gutter) max(32px,env(safe-area-inset-bottom)); }
+.discovery-shell { background:var(--paper); }
+.discovery { display:flex; flex-direction:column; max-width:690px; width:100%; margin-inline:auto; padding:24px var(--gutter) max(20px,env(safe-area-inset-bottom)); }
+.discovery-shell > .discovery { min-height:100vh; min-height:100dvh; }
 .main-panel > .discovery { height:100%; overflow:auto; }
+.discovery > footer { margin-top:auto; }
+.discovery > footer .site-links { padding-bottom:0; }
 .discovery-head,.discover-room-head,.discover-room-foot,.discover-filters,.discover-pages { display:flex; align-items:center; justify-content:space-between; gap:10px; }
 .discovery-head { margin:6px 0 22px; }
 .discovery-head h1 { margin:0; font-size:clamp(25px,4vw,32px); line-height:1.22; letter-spacing:-.045em; }

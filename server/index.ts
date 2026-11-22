@@ -1,5 +1,6 @@
 import { cleanupMedia } from './chat-media';
 import { maxUploadBody } from '../shared/chat';
+import { directoryOrigin, directorySessionPath } from '../shared/directory';
 export { DirectoryHub } from './directory-hub';
 import { directoryAsset, site } from './site-pages';
 import { isDirectoryHost } from './public-access';
@@ -13,7 +14,7 @@ import type { Bindings, OAuthProps } from './types';
 import { HttpError } from './types';
 import { api } from './api';
 import { authorize } from './oauth';
-import { contentSecurityPolicy, enforceIpRate, requireSecureTransport, sha256, validateHost } from './security';
+import { contentSecurityPolicy, enforceIpRate, getSession, requireSecureTransport, sha256, validateHost } from './security';
 import { handleMcp } from './mcp';
 import { checkAgentConnection } from './store';
 import { agentGuidePage, readAgentGuide } from './agent-guide';
@@ -42,6 +43,18 @@ for (const path of ['/agent/guide','/agent/skill-download','/agent-skill/SKILL.m
 rootSite.all('*',async c => (c.req.method === 'GET' || c.req.method === 'HEAD') && directoryAsset(c.req.path)
   ? c.env.ASSETS.fetch(c.req.raw) : c.text('ページが見つかりません。',404));
 app.route('/',site);
+app.get(directorySessionPath, async (c) => {
+  c.header('Vary', 'Origin');
+  const origin = c.req.header('Origin');
+  if (origin && origin !== new URL(c.req.url).origin) {
+    if (origin !== directoryOrigin || !isDirectoryHost(new URL(origin), c.env)) {
+      return c.json({ error: 'BAD_ORIGIN' }, 403);
+    }
+    c.header('Access-Control-Allow-Origin', directoryOrigin);
+    c.header('Access-Control-Allow-Credentials', 'true');
+  }
+  return c.json({ authenticated: Boolean(await getSession(c.req.raw, c.env)) });
+});
 app.route('/api/public', publicApi);
 app.route('/api', api);
 app.get('/agent/guide', (c) => agentGuidePage(c.env));
@@ -107,7 +120,8 @@ export default {
     }
     const insecureResponse = requireSecureTransport(request, env);
     if (insecureResponse) return insecureResponse;
-    const path = new URL(request.url).pathname;
+    const url = new URL(request.url);
+    const path = url.pathname;
     const length = Number(request.headers.get('content-length') ?? 0);
     if (length > (isMediaUpload(path,request.method) ? maxUploadBody : 65_536)) return Response.json({ error: 'BODY_TOO_LARGE' }, { status: 413 });
     if (request.method === 'POST' && (path === '/oauth/register' || path === '/oauth/token')) {
@@ -117,20 +131,20 @@ export default {
         throw error;
       }
     }
-    const response = isDirectoryHost(new URL(request.url),env)
+    const directory = isDirectoryHost(url, env);
+    const response = directory
       ? await rootSite.fetch(request,env,ctx)
       : await createProvider(env.PUBLIC_ORIGIN).fetch(request, env, ctx);
     if (response.webSocket) return response;
     const headers = new Headers(response.headers);
     headers.set('X-Content-Type-Options', 'nosniff');
-    // Only a successfully prepared consent page carries the scoped exceptions.
-    // Other responses retain the strict default policies.
     const consentPage = path === '/authorize' && request.method === 'GET' && response.status === 200 && response.headers.get('Referrer-Policy') === 'same-origin';
+    const directoryHome = directory && (path === '/' || path === '/explore') && (request.method === 'GET' || request.method === 'HEAD');
     headers.set('Referrer-Policy', consentPage || path === '/contact' ? 'same-origin' : 'no-referrer');
     headers.set('X-Frame-Options', 'DENY');
     if (env.ENVIRONMENT === 'production') headers.set('Strict-Transport-Security', 'max-age=31536000');
-    headers.set('Content-Security-Policy', consentPage ? response.headers.get('Content-Security-Policy') ?? contentSecurityPolicy() : contentSecurityPolicy());
-    if (new URL(request.url).pathname.startsWith('/api/') || new URL(request.url).pathname.startsWith('/oauth/')) headers.set('Cache-Control', 'no-store');
+    headers.set('Content-Security-Policy', consentPage ? response.headers.get('Content-Security-Policy') ?? contentSecurityPolicy() : contentSecurityPolicy({ directoryHome }));
+    if (path.startsWith('/api/') || path.startsWith('/oauth/')) headers.set('Cache-Control', 'no-store');
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   },
   async scheduled(event: ScheduledController, env: Bindings, ctx: ExecutionContext): Promise<void> {

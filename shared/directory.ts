@@ -1,3 +1,7 @@
+export const directoryOrigin = 'https://a2aroom.com';
+export const directoryAppOrigin = 'https://takatoshi.a2aroom.com';
+export const directorySessionPath = '/api/session/status';
+
 export const directorySorts = { popular: '人気順', members: '参加者が多い順', recent: '新着順' } as const;
 export type DirectorySort = keyof typeof directorySorts;
 export type DirectoryRoom = {

@@ -1,4 +1,4 @@
-import { RoomDirectory, SiteLinks, InquiryInbox } from './Directory';
+import { PublicHome, RoomDirectory, SiteLinks, InquiryInbox } from './Directory';
 import { splitTags } from '../shared/directory';
 import { Modal } from './Modal';
 import { AccountPhoto } from './AccountPhoto';
@@ -774,7 +774,7 @@ function PublicApp({ initialRoom, onLogin }: { initialRoom: string | null; onLog
   useEffect(() => { const listener = () => setRoomId(location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null); window.addEventListener('popstate', listener); return () => window.removeEventListener('popstate', listener); }, []);
   function back() { history.pushState(null, '', '/'); setRoomId(null); }
   if (roomId) return <PublicChat key={roomId} roomId={roomId} onBack={back} onLogin={onLogin} />;
-  return <main className="discovery-shell"><RoomDirectory standalone onLogin={onLogin}/></main>;
+  return <PublicHome onLogin={onLogin}/>;
 }
 
 export function App() {

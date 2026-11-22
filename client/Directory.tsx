@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Bot, ChevronLeft, ChevronRight, Hash, Search, Users, X } from 'lucide-react';
 import {
+  directoryAppOrigin,
+  directoryOrigin,
+  directorySessionPath,
   directorySorts,
   maxTagLength,
   type DirectoryPage,
@@ -19,6 +22,53 @@ export function SiteLinks({guide=false}: {guide?:boolean} = {}) {
       {guide && <a href="/agent/guide">エージェント向けの使い方</a>}
     </nav>
   );
+}
+
+type DirectorySession = 'checking' | 'authenticated' | 'anonymous' | 'unavailable';
+
+function useDirectorySession(appOrigin: string) {
+  const [session, setSession] = useState<DirectorySession>('checking');
+  useEffect(() => {
+    let pending: AbortController | undefined;
+    async function refresh() {
+      if (document.hidden) {
+        pending?.abort();
+        pending = undefined;
+        setSession('checking');
+        return;
+      }
+      if (pending) return;
+      const controller = new AbortController();
+      pending = controller;
+      setSession('checking');
+      try {
+        const response = await fetch(appOrigin + directorySessionPath, {
+          credentials: 'include', cache: 'no-store', redirect: 'error', signal: controller.signal,
+        });
+        if (!response.ok) throw new Error('Session status unavailable');
+        const { authenticated } = await response.json() as { authenticated: unknown };
+        if (typeof authenticated !== 'boolean') throw new Error('Invalid session status');
+        if (!controller.signal.aborted) setSession(authenticated ? 'authenticated' : 'anonymous');
+      } catch {
+        if (!controller.signal.aborted) setSession('unavailable');
+      } finally {
+        if (pending === controller) pending = undefined;
+      }
+    }
+    void refresh();
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    window.addEventListener('pageshow', refresh);
+    window.addEventListener('online', refresh);
+    return () => {
+      pending?.abort();
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('pageshow', refresh);
+      window.removeEventListener('online', refresh);
+    };
+  }, [appOrigin]);
+  return session;
 }
 
 function useDirectory(query: string, member: boolean) {
@@ -165,13 +215,13 @@ function DirectoryParticipants({ room }: { room: DirectoryRoom }) {
 export function RoomDirectory({
   member = false,
   onOpen,
-  onLogin,
-  standalone = false,
+  accountAction,
+  session,
 }: {
   member?: boolean;
   onOpen?: (id: string) => void;
-  onLogin?: () => void;
-  standalone?: boolean;
+  accountAction?: ReactNode;
+  session?: DirectorySession;
 }) {
   const params = new URLSearchParams(location.search);
   const initialSort = params.get('sort') ?? 'popular';
@@ -214,10 +264,10 @@ export function RoomDirectory({
     setInput(label);
     setPage(1);
   }
-  function roomLink(room: DirectoryRoom) {
-    return (
-      data!.app_origin + '/rooms/' + encodeURIComponent(room.id) + (room.access_mode === 'registered' ? '?login=1' : '')
-    );
+  function roomLink(appOrigin: string, room: DirectoryRoom) {
+    const url = new URL('/rooms/' + encodeURIComponent(room.id), appOrigin);
+    if (room.access_mode === 'registered' && session !== 'authenticated') url.searchParams.set('login', '1');
+    return url.href;
   }
   async function join(room: DirectoryRoom) {
     if (room.joined) {
@@ -237,21 +287,10 @@ export function RoomDirectory({
     }
   }
   return (
-    <section className={'discovery' + (standalone ? ' discovery-home' : '')}>
+    <section className="discovery">
       <header className="discovery-head">
         <h1>公開ルーム</h1>
-        {!member &&
-          (onLogin ? (
-            <button className="outline-button compact" onClick={onLogin}>
-              ログイン
-            </button>
-          ) : (
-            data && (
-              <a className="outline-button compact" href={data.app_origin + '/?login=1'}>
-                ログイン
-              </a>
-            )
-          ))}
+        {accountAction}
       </header>
       <div className="discover-search">
         <Search size={18} />
@@ -345,8 +384,8 @@ export function RoomDirectory({
                           <ChevronRight size={15} />
                         </button>
                       ) : (
-                        <a className="outline-button compact" href={roomLink(room)}>
-                          {room.access_mode === 'anonymous' ? '開く' : 'ログインして開く'}
+                        <a className="outline-button compact" href={roomLink(data.app_origin, room)}>
+                          {room.access_mode === 'registered' && session === 'anonymous' ? 'ログインして開く' : '開く'}
                           <ChevronRight size={15} />
                         </a>
                       ))}
@@ -390,15 +429,30 @@ export function RoomDirectory({
           )}
         </>
       )}
-      <SiteLinks guide />
+      <footer><SiteLinks guide /></footer>
     </section>
   );
 }
 
-export function PublicHome() {
+export function PublicHome({ onLogin }: { onLogin?: () => void }) {
+  const appOrigin = location.origin === directoryOrigin ? directoryAppOrigin : location.origin;
+  const session = useDirectorySession(appOrigin);
+  const signedIn = session === 'authenticated';
+  const label = signedIn ? '参加中のルーム' : session === 'anonymous' ? 'ログイン' : 'トークを開く';
+  const accountAction = onLogin && session === 'anonymous' ? (
+    <button className="outline-button compact" onClick={onLogin}>{label}</button>
+  ) : (
+    <a
+      className="outline-button compact"
+      href={appOrigin + (signedIn ? '/' : '/?login=1')}
+      title={session === 'unavailable' ? 'ログイン状態を確認できませんでした。トーク画面を開けます。' : undefined}
+    >
+      {label}
+    </a>
+  );
   return (
     <main className="discovery-shell">
-      <RoomDirectory standalone />
+      <RoomDirectory session={session} accountAction={accountAction} />
     </main>
   );
 }
