@@ -9,13 +9,20 @@ function escape(value: string): string {
 }
 
 function page(content: string): string {
-  return `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>接続を許可</title><style>
+  return `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1"><title>接続を許可</title><style>
     *{box-sizing:border-box}body{margin:0;background:#f5f6f7;color:#26282b;font:16px/1.7 -apple-system,BlinkMacSystemFont,sans-serif}
     main{max-width:520px;margin:10vh auto;padding:32px;background:#fff;border:1px solid #e3e5e8;border-radius:16px}
     h1{font-size:23px;line-height:1.4}label{display:block;margin:20px 0 8px}select{width:100%;padding:12px;border:1px solid #ccd5ce;border-radius:9px;background:white;font:inherit}
     .muted{color:#68747d;font-size:14px}.buttons{display:flex;gap:12px;margin-top:24px}
     button,a.button{font:inherit;cursor:pointer;padding:10px 20px;border:1px solid #d9dde1;border-radius:9px;background:#fff;color:#26282b;text-decoration:none}button[value=approve]{background:#527899;color:#fff;border-color:#527899}
     @media(max-width:600px){main{margin:0;min-height:100dvh;border:0;border-radius:0;padding:32px 24px}}
+    @media(prefers-color-scheme:dark){
+      :root{color-scheme:dark}
+      body{background:#121316;color:#f1f1f4}
+      main{background:#202126;border-color:#33353e}.muted{color:#a3a5b2}
+      select,button,a.button{background:#292b33;border-color:#555864;color:#f1f1f4}
+      button[value=approve]{background:#584bc7;border-color:#7970dc;color:white}
+    }
   </style></head><body><main>${content}</main></body></html>`;
 }
 
