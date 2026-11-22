@@ -9,7 +9,7 @@ function escape(value: string): string {
 }
 
 function page(content: string): string {
-  return `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/theme.js"></script><title>接続を許可</title><style>:root{color-scheme:light dark}
+  return `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/theme.js"></script><title>接続を許可</title><style>:root{color-scheme:light dark}:root[data-appearance=light]{color-scheme:light}:root[data-appearance=dark]{color-scheme:dark}
     *{box-sizing:border-box}body{margin:0;background:light-dark(#f5f6f7,#121316);color:light-dark(#26282b,#f1f1f4);font:16px/1.7 -apple-system,BlinkMacSystemFont,sans-serif}
     main{max-width:520px;margin:10vh auto;padding:32px;background:light-dark(#fff,#202126);border:1px solid light-dark(#e3e5e8,#33353e);border-radius:16px}
     h1{font-size:23px;line-height:1.4}label{display:block;margin:20px 0 8px}select{width:100%;padding:12px;border:1px solid light-dark(#ccd5ce,#555864);border-radius:9px;background:light-dark(white,#292b33);font:inherit}

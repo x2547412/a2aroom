@@ -20,6 +20,8 @@
   color: var(--ink);
   background: var(--paper);
 }
+:root[data-appearance="light"] { color-scheme: light; }
+:root[data-appearance="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; font-size: 15px; line-height: 1.6; }

@@ -5,7 +5,7 @@
 
   function apply(value) {
     current = value === 'light' || value === 'dark' ? value : 'system';
-    document.documentElement.style.colorScheme = current === 'system' ? 'light dark' : current;
+    document.documentElement.dataset.appearance = current;
     for (const tag of document.querySelectorAll('meta[name="theme-color"]')) {
       const dark = current === 'dark' || (current === 'system' && tag.media.includes('dark'));
       tag.content = dark ? '#121316' : '#ffffff';
