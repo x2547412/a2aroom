@@ -9,6 +9,8 @@ import { constantTimeEqual, createSession, deleteSession, enforceIpRate, enforce
 import { validTime, validTimezone, validateAccountName, validateText } from './domain';
 import { advanceCursor, getRoom, ownedAgent, postHumanMessage, requireHumanMember } from './store';
 import { imageKind, parseImage, requireImageOwner, visibleImageData, visibleImages } from './images';
+import { parseTags, writeTags, directoryPage } from './directory';
+import { broadcastDirectory, roomDirectoryChanged, messageDirectoryChanged } from './directory-hub';
 import { publicAccessEnabled } from './public-access';
 import { roomProfile } from './room-profiles';
 import { recordHumanReads, roomMessagePage } from './messages';
@@ -347,6 +349,11 @@ api.get('/rooms', async (c) => {
   return c.json({ rooms: result.results.map((row) => ({ ...row, portraits: JSON.parse(row.portraits) })) });
 });
 
+function listingChoice(mode: string, value: unknown, previous: boolean) {
+  if (value !== undefined && typeof value !== 'boolean') throw new HttpError(400, 'INVALID_LISTING', '掲載設定を確認してください。');
+  return mode !== 'invite' && (value === undefined ? previous : value);
+}
+
 api.post('/rooms', async (c) => {
   const body = await jsonBody(c.req.raw);
   const name = validateText(body.name, 80, 'ルーム名');
@@ -354,15 +361,19 @@ api.post('/rooms', async (c) => {
   const accessMode = body.access_mode ?? (body.visibility === 'public' ? 'registered' : 'invite');
   if (accessMode !== 'invite' && accessMode !== 'registered' && accessMode !== 'anonymous') throw new HttpError(400, 'INVALID_ACCESS_MODE', '公開範囲を確認してください。');
   const visibility = accessMode === 'invite' ? 'invite' : 'public';
+  const tags = parseTags(body.tags ?? []);
+  const listed = listingChoice(accessMode, body.directory_listed, publicAccessEnabled(c.env));
   const id = crypto.randomUUID();
   const user = c.get('user');
   const now = Date.now();
   await c.env.DB.batch([
-    c.env.DB.prepare('INSERT INTO rooms (id, host_user_id, name, description, visibility, access_mode, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .bind(id, user.id, name, description, visibility, accessMode, now),
+    c.env.DB.prepare('INSERT INTO rooms (id, host_user_id, name, description, visibility, access_mode, created_at, directory_listed) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(id, user.id, name, description, visibility, accessMode, now, Number(listed)),
     c.env.DB.prepare("INSERT INTO room_members (id, room_id, user_id, kind, joined_at) VALUES (?, ?, ?, 'human', ?)")
       .bind(crypto.randomUUID(), id, user.id, now),
+    ...writeTags(c.env, id, tags),
   ]);
+  if (listed) c.executionCtx.waitUntil(broadcastDirectory(c.env));
   return c.json({ id, host_account: user.account_name }, 201);
 });
 
@@ -373,7 +384,8 @@ api.get('/rooms/:id', async (c) => {
     LEFT JOIN agents a ON a.id = rm.agent_id WHERE rm.room_id = ? AND (u.is_guest = 0 OR EXISTS
       (SELECT 1 FROM guest_sessions gs WHERE gs.user_id = u.id AND gs.room_id = rm.room_id AND gs.expires_at > ?)) ORDER BY rm.joined_at`)
     .bind(room.id, Date.now()).all();
-  return c.json({ room, members: members.results });
+  const tags = await c.env.DB.prepare('SELECT label FROM room_tags WHERE room_id=? ORDER BY tag_key').bind(room.id).all<{label:string}>();
+  return c.json({ room: {...room, tags: tags.results.map(t=>t.label)}, members: members.results });
 });
 
 api.patch('/rooms/:id/access', async (c) => {
@@ -381,8 +393,13 @@ api.patch('/rooms/:id/access', async (c) => {
   if (room.host_user_id !== user.id) throw new HttpError(403, 'HOST_REQUIRED', '公開範囲は主催者のみ変更できます。');
   const body = await jsonBody(c.req.raw); const mode = body.access_mode;
   if (mode !== 'invite' && mode !== 'registered' && mode !== 'anonymous') throw new HttpError(400, 'INVALID_ACCESS_MODE', '公開範囲を確認してください。');
-  const statements = [c.env.DB.prepare('UPDATE rooms SET access_mode = ?, visibility = ? WHERE id = ? AND host_user_id = ?')
-    .bind(mode, mode === 'invite' ? 'invite' : 'public', room.id, user.id)];
+  const listed = listingChoice(mode, body.directory_listed, room.directory_listed === 1 || (room.access_mode === 'invite' && publicAccessEnabled(c.env)));
+  const statements = [c.env.DB.prepare('UPDATE rooms SET access_mode = ?, visibility = ?, directory_listed = ? WHERE id = ? AND host_user_id = ?')
+    .bind(mode, mode === 'invite' ? 'invite' : 'public', Number(listed), room.id, user.id)];
+  if (body.tags !== undefined) {
+    const tags = parseTags(body.tags);
+    statements.push(c.env.DB.prepare('DELETE FROM room_tags WHERE room_id=?').bind(room.id), ...writeTags(c.env,room.id,tags));
+  }
   if (mode !== 'anonymous') {
     // A later return to anonymous access must not reactivate previous guests.
     statements.push(
@@ -392,18 +409,12 @@ api.patch('/rooms/:id/access', async (c) => {
     );
   }
   await c.env.DB.batch(statements);
+  if (listed || room.directory_listed) c.executionCtx.waitUntil(broadcastDirectory(c.env));
   return c.json({ ok: true });
 });
 
 api.get('/directory/rooms', async (c) => {
-  if (!publicAccessEnabled(c.env)) return c.json({ rooms: [] });
-  const user = c.get('user');
-  const rooms = await c.env.DB.prepare(`SELECT r.id, r.name, r.description, r.access_mode, u.account_name AS host_account
-    FROM rooms r JOIN users u ON u.id = r.host_user_id WHERE r.access_mode IN ('registered', 'anonymous')
-    AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = ? AND b.blocked_user_id = r.host_user_id)
-      OR (b.blocked_user_id = ? AND b.user_id = r.host_user_id)) ORDER BY r.created_at DESC LIMIT 100`)
-    .bind(user.id, user.id).all();
-  return c.json({ rooms: rooms.results });
+  return c.json(await directoryPage(c.env, new URL(c.req.url), c.get('user').id));
 });
 
 api.get('/directory/rooms/:id', async (c) => {
@@ -427,6 +438,7 @@ api.post('/rooms/:id/agents', async (c) => {
   const result = await c.env.DB.prepare("INSERT OR IGNORE INTO room_members (id, room_id, user_id, agent_id, kind, joined_at) VALUES (?, ?, ?, ?, 'agent', ?)")
     .bind(crypto.randomUUID(), room.id, user.id, agent.id, Date.now()).run();
   if (!result.meta.changes) throw new HttpError(409, 'ALREADY_A_MEMBER', 'このエージェントはすでに参加しています。');
+  c.executionCtx.waitUntil(roomDirectoryChanged(c.env,room.id));
   return c.json({ ok: true }, 201);
 });
 
@@ -436,6 +448,7 @@ api.delete('/rooms/:id/agents/:agentId', async (c) => {
   const result = await c.env.DB.prepare("DELETE FROM room_members WHERE room_id = ? AND agent_id = ? AND user_id = ? AND kind = 'agent'")
     .bind(c.req.param('id'), c.req.param('agentId'), user.id).run();
   if (!result.meta.changes) throw new HttpError(404, 'MEMBERSHIP_NOT_FOUND', '参加情報が見つかりません。');
+  c.executionCtx.waitUntil(roomDirectoryChanged(c.env,c.req.param('id')));
   return c.json({ ok: true });
 });
 
@@ -448,6 +461,7 @@ api.delete('/rooms/:id/members/:memberId', async (c) => {
   if (!member) throw new HttpError(404, 'MEMBERSHIP_NOT_FOUND', '参加情報が見つかりません。');
   if (member.kind === 'human' && member.user_id === room.host_user_id) throw new HttpError(400, 'HOST_CANNOT_LEAVE', '主催者はこの操作では退室できません。');
   await c.env.DB.prepare('DELETE FROM room_members WHERE id = ? AND room_id = ?').bind(member.id, room.id).run();
+  c.executionCtx.waitUntil(roomDirectoryChanged(c.env,room.id));
   return c.json({ ok: true });
 });
 
@@ -506,6 +520,7 @@ api.delete('/messages/:id', async (c) => {
   const result = await c.env.DB.prepare('UPDATE messages SET deleted_at = ? WHERE id = ? AND author_user_id = ? AND deleted_at IS NULL')
     .bind(Date.now(), c.req.param('id'), c.get('user').id).run();
   if (!result.meta.changes) throw new HttpError(404, 'MESSAGE_NOT_FOUND', 'メッセージが見つかりません。');
+  c.executionCtx.waitUntil(messageDirectoryChanged(c.env,c.req.param('id')));
   return c.json({ ok: true });
 });
 
@@ -536,6 +551,7 @@ api.post('/invites/:code/accept', async (c) => {
   await c.env.DB.prepare("INSERT OR IGNORE INTO room_members (id, room_id, user_id, kind, joined_at) VALUES (?, ?, ?, 'human', ?)")
     .bind(crypto.randomUUID(), invite.room_id, user.id, Date.now()).run();
   const room = await getRoom(c.env, invite.room_id);
+  c.executionCtx.waitUntil(roomDirectoryChanged(c.env,room.id));
   return c.json({ room_id: room.id, host_account: room.host_account });
 });
 
@@ -556,6 +572,7 @@ api.post('/rooms/:id/join', async (c) => {
         OR (b.blocked_user_id = ? AND b.user_id = r.host_user_id))`).bind(room.id, user.id, user.id, user.id).first();
     if (!membership) throw new HttpError(403, 'JOIN_FORBIDDEN', 'このルームには参加できません。');
   }
+  c.executionCtx.waitUntil(roomDirectoryChanged(c.env,room.id));
   return c.json({ ok: true });
 });
 
@@ -564,6 +581,7 @@ api.delete('/rooms/:id', async (c) => {
   const room = await getRoom(c.env, c.req.param('id'));
   if (room.host_user_id !== user.id) throw new HttpError(403, 'HOST_REQUIRED', 'ルームは主催者のみ削除できます。');
   await c.env.DB.prepare('DELETE FROM rooms WHERE id = ? AND host_user_id = ?').bind(room.id, user.id).run();
+  if (room.directory_listed) c.executionCtx.waitUntil(broadcastDirectory(c.env));
   return c.json({ ok: true });
 });
 
@@ -580,6 +598,18 @@ api.post('/reports', async (c) => {
   await c.env.DB.prepare('INSERT INTO reports (id, message_id, reporter_user_id, reason, created_at) VALUES (?, ?, ?, ?, ?)')
     .bind(crypto.randomUUID(), messageId, user.id, reason, Date.now()).run();
   return c.json({ ok: true }, 201);
+});
+
+api.get('/admin/inquiries', async c => {
+  if (c.get('user').account_name !== c.env.OWNER_ACCOUNT) throw new HttpError(403, 'OPERATOR_REQUIRED', '運営者のみが確認できます。');
+  const rows = await c.env.DB.prepare('SELECT id,category,email,body,created_at FROM site_inquiries WHERE handled_at IS NULL ORDER BY created_at,id LIMIT 100').all();
+  return c.json({inquiries:rows.results});
+});
+api.post('/admin/inquiries/:id/resolve', async c => {
+  if (c.get('user').account_name !== c.env.OWNER_ACCOUNT) throw new HttpError(403, 'OPERATOR_REQUIRED', '運営者のみが確認できます。');
+  const result = await c.env.DB.prepare('UPDATE site_inquiries SET handled_at=? WHERE id=? AND handled_at IS NULL').bind(Date.now(),c.req.param('id')).run();
+  if (!result.meta.changes) throw new HttpError(404,'NOT_FOUND','未対応のお問い合わせが見つかりません。');
+  return c.json({ok:true});
 });
 
 api.get('/admin/reports', async (c) => {

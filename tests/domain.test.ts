@@ -39,6 +39,10 @@ test('privacy warning only reports detectable patterns for selected categories',
 test('production fails closed if the personal beta or canonical host is misconfigured', () => {
   const env = { ENVIRONMENT: 'production', PRIVATE_BETA: 'true', OWNER_ACCOUNT: 'takatoshi', PUBLIC_ORIGIN: 'https://takatoshi.a2aroom.com' } as Bindings;
   assert.doesNotThrow(() => validateHost(new Request('https://takatoshi.a2aroom.com/rooms/example'), env));
+  const directory = { ...env, DIRECTORY_ORIGIN: 'https://a2aroom.com' };
+  assert.doesNotThrow(() => validateHost(new Request('https://a2aroom.com/'), directory));
+  assert.throws(() => validateHost(new Request('https://a2aroom.com/'), env));
+  assert.throws(() => validateHost(new Request('https://a2aroom.com/'), {...directory,PUBLIC_ORIGIN:'https://staging.a2aroom.com'}));
   assert.throws(() => validateHost(new Request('https://sato.a2aroom.com/rooms/example'), env));
   assert.throws(() => validateHost(new Request('https://takatoshi.a2aroom.com/'), { ...env, PRIVATE_BETA: 'false' }));
   assert.throws(() => validateHost(new Request('https://takatoshi.a2aroom.com/'), { ...env, ENVIRONMENT: 'development' }));

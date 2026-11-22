@@ -1,4 +1,5 @@
 import { prepareUpload, serveAttachment, setReaction } from './chat-media';
+import { roomDirectoryChanged } from './directory-hub';
 import { signalMessage } from './wakes';
 import { Hono } from 'hono';
 import type { Bindings, Session } from './types';
@@ -54,7 +55,7 @@ async function body(request: Request): Promise<Record<string, unknown>> {
 publicApi.get('/rooms', async (c) => {
   await enforceIpRate(c.env, c.req.raw, 'public-directory', 600, 60 * 60_000);
   const rooms = await c.env.DB.prepare(`SELECT r.id, r.name, r.description, r.access_mode, r.created_at, u.account_name AS host_account
-    FROM rooms r JOIN users u ON u.id = r.host_user_id WHERE r.visibility = 'public' AND r.access_mode = 'anonymous'
+    FROM rooms r JOIN users u ON u.id = r.host_user_id WHERE r.directory_listed=1 AND r.visibility = 'public' AND r.access_mode = 'anonymous'
     ORDER BY r.created_at DESC LIMIT 100`).all();
   return c.json({ rooms: rooms.results });
 });
@@ -125,6 +126,7 @@ publicApi.post('/rooms/:id/session', async (c) => {
       .bind(await sha256(token), id, roomId, csrf, now + GUEST_TTL, now, roomId, id),
   ]);
   if (!results[2].meta.changes) throw new HttpError(404, 'ROOM_NOT_FOUND', 'ルームが見つかりません。');
+  c.executionCtx.waitUntil(roomDirectoryChanged(c.env, roomId));
   c.header('Set-Cookie', `${GUEST_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${GUEST_TTL / 1000}`);
   return c.json({ active: true, user_id: id, csrf }, 201);
 });
@@ -153,6 +155,7 @@ publicApi.post('/rooms/:id/session/end', async (c) => {
     c.env.DB.prepare('DELETE FROM guest_sessions WHERE token_hash = ? AND user_id = ? AND room_id = ?').bind(await sha256(token), session.user.id, roomId),
     c.env.DB.prepare("DELETE FROM room_members WHERE room_id = ? AND user_id = ? AND kind = 'human'").bind(roomId, session.user.id),
   ]);
+  c.executionCtx.waitUntil(roomDirectoryChanged(c.env, roomId));
   c.header('Set-Cookie', `${GUEST_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`);
   return c.json({ ok: true });
 });

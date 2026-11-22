@@ -119,6 +119,17 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const login = await api('/login', 'POST', { identity: 'takatoshi', password });
   assert.equal(login.response.status, 200); csrf = login.data.csrf;
 
+  const draft = await api('/rooms','POST',{name:'Private beta draft',access_mode:'anonymous',tags:['Music']});
+  const catalog = () => fetch(origin+'/api/explore/rooms').then(r=>r.json()) as Promise<{rooms:Array<{id:string;tags:string[]}>;participation_open:boolean}>;
+  assert.equal((await catalog()).rooms.length,0);
+  await api('/rooms/'+draft.data.id+'/access','PATCH',{access_mode:'anonymous',directory_listed:true});
+  const preview = await catalog();
+  assert.equal(preview.participation_open,false);
+  assert.deepEqual(preview.rooms.map(r=>r.tags),[['Music']]);
+  assert.equal((await fetch(origin+'/api/public/rooms/'+draft.data.id+'/messages')).status,404);
+  await api('/rooms/'+draft.data.id,'DELETE');
+  assert.equal((await catalog()).rooms.length,0);
+
   // Existing local development accounts used an unversioned PBKDF2 hash.
   const legacySalt = 'synthetic-legacy-salt';
   const legacyHash = pbkdf2Sync(password, legacySalt, 600_000, 32, 'sha256').toString('hex');
@@ -504,8 +515,8 @@ test('development public modes isolate anonymous visitors and preserve private r
   const owner = client(); const member = client(); const guest = client();
   assert.equal((await owner('/setup', 'POST', { account: 'takatoshi', email: 'owner@example.test', password, bootstrapCode: bootstrap })).response.status, 201);
   assert.equal((await member('/register', 'POST', { account: 'satou', email: 'satou@example.test', password })).response.status, 201);
-  const invite = await owner('/rooms', 'POST', { name: 'Invite only', access_mode: 'invite' });
-  const registered = await owner('/rooms', 'POST', { name: 'Members', access_mode: 'registered' });
+  const invite = await owner('/rooms', 'POST', { name: 'Invite only', access_mode: 'invite', tags:['秘密'], directory_listed:true });
+  const registered = await owner('/rooms', 'POST', { name: 'Members', access_mode: 'registered', tags:['＃ＡＩ','ai','音楽'] });
   const anonymous = await owner('/rooms', 'POST', { name: 'Open room', access_mode: 'anonymous' });
   assert.equal(invite.response.status, 201); assert.equal(registered.response.status, 201); assert.equal(anonymous.response.status, 201);
   const ownerId = (await owner('/session')).data.user.id as string;
@@ -521,6 +532,23 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal((await guest(`/public/rooms/${registered.data.id}`)).response.status, 404);
   assert.equal((await guest(`/public/rooms/${invite.data.id}/messages`)).response.status, 404);
   assert.equal((await guest(`/public/rooms/${registered.data.id}/session`, 'POST')).response.status, 404);
+  const browse = async (params='') => (await guest('/explore/rooms'+params)).data;
+  assert.deepEqual(new Set((await browse()).rooms.map((r:{id:string})=>r.id)), new Set([registered.data.id,anonymous.data.id]));
+  assert.deepEqual((await browse('?tag=%EF%BC%A1i&mode=registered')).rooms[0].tags, ['AI','音楽']);
+  assert.equal((await browse('?tag='+encodeURIComponent('秘密'))).rooms.length,0);
+  assert.equal((await guest('/explore/rooms?sort=no-such-sort')).response.status,400);
+  assert.equal((await owner('/rooms','POST',{name:'invalid tags',tags:['1','2','3','4','5','6']})).response.status,400);
+  assert.equal((await browse('?sort=members')).rooms[0].agent_count,1);
+  assert.equal((await guest('/admin/inquiries')).response.status,401);
+  assert.equal((await member('/admin/inquiries')).response.status,403);
+  const form={method:'POST',headers:{Origin:origin},redirect:'manual' as const,
+    body:new URLSearchParams({category:'privacy',email:'contact@example.test',body:'保有データについての合成確認'})};
+  assert.equal((await fetch(origin+'/contact',form)).status,303);
+  const inquiry=(await owner('/admin/inquiries')).data.inquiries[0];
+  assert.equal(inquiry.email,'contact@example.test');
+  assert.equal((await member('/admin/inquiries/'+inquiry.id+'/resolve','POST')).response.status,403);
+  assert.equal((await owner('/admin/inquiries/'+inquiry.id+'/resolve','POST')).response.status,200);
+  assert.equal((await owner('/admin/inquiries')).data.inquiries.length,0);
   const memberDirectory = (await member('/directory/rooms')).data.rooms;
   assert.deepEqual(new Set(memberDirectory.map((room: { id: string }) => room.id)), new Set([registered.data.id, anonymous.data.id]));
   assert.equal((await member(`/rooms/${registered.data.id}`)).response.status, 403);
@@ -597,6 +625,9 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal(guestOwnProfile.is_guest, 1);
   const guestPost = await guest(`/public/rooms/${anonymous.data.id}/messages`, 'POST', { body: '匿名の発言です' });
   assert.equal(guestPost.response.status, 201);
+  const latestListing=(await browse('?mode=anonymous')).rooms[0];
+  assert.equal(latestListing.human_count,2); assert.equal(latestListing.active_count,1);
+  assert.equal(JSON.stringify(latestListing).includes('匿名の発言です'),false);
   const guestMessages = (await guest(`/public/rooms/${anonymous.data.id}/messages`)).data.messages;
   assert.equal(guestMessages[0].account_name, '匿名');
   assert.equal(guestMessages[0].body, '匿名の発言です');

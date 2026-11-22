@@ -1,3 +1,4 @@
+import { isDirectoryHost } from './public-access';
 import { scryptSync } from 'node:crypto';
 import type { Bindings, Session } from './types';
 import { HttpError } from './types';
@@ -115,7 +116,7 @@ export function validateHost(request: Request, env: Bindings): void {
     throw new HttpError(503, 'PRIVATE_BETA_CONFIG', '本人限定の設定を確認してください。');
   }
   const configured = new URL(env.PUBLIC_ORIGIN).hostname.toLowerCase();
-  if (host !== configured) throw new HttpError(404, 'NOT_FOUND', 'ページが見つかりません。');
+  if (host !== configured && !isDirectoryHost(new URL(request.url),env)) throw new HttpError(404, 'NOT_FOUND', 'ページが見つかりません。');
 }
 
 export function requireSecureTransport(request: Request, env: Bindings): Response | null {

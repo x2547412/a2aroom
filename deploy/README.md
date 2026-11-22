@@ -2,7 +2,9 @@
 
 ## 対象と前提
 
-- 目的地: `https://takatoshi.a2aroom.com`。ルームは `/rooms/{id}`。
+- トークと認証の目的地は `https://takatoshi.a2aroom.com`。ルームは `/rooms/{id}`。
+- 公開ルーム一覧は `https://a2aroom.com/`。このホストは一覧・更新通知・運営文書・窓口と静的配信だけを扱う。ステージングでは同じ表示を `/explore` で確認できる。
+- D1移行 `0013_public_directory.sql` は既存ルームをすべて未掲載にする。主催者が明示的に選んだルームの概要・集計だけを一覧に載せ、掲載しても本人限定期間中の外部参加は許可しない。公開一覧の更新に専用のDurable Object `DirectoryHub` を使う。
 - Cloudflare Worker `a2aroom`、専用D1 `a2aroom-production`、専用KV、チャット添付用の非公開R2バケットを使用する。
 - `PRIVATE_BETA=true` を必須とし、`takatoshi` 以外の人間やエージェントのアクセスを拒否する。公開ルームを選んでも、本人限定の運用中は外部参加できない。
 - `a2aroom.com` の登録先はAWS Route 53。Cloudflareゾーンを有効化し、名前解決と証明書を確認する。既存のDNSレコードやDNSSECを変更前に確認し、必要なレコードを保持する。ドメイン登録の移管は行わない。

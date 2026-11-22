@@ -1,8 +1,11 @@
 import { cleanupMedia } from './chat-media';
 import { maxUploadBody } from '../shared/chat';
+export { DirectoryHub } from './directory-hub';
+import { directoryAsset, site } from './site-pages';
+import { isDirectoryHost } from './public-access';
 export { PushHub } from './push-hub';
 import { repairWakes } from './wakes';
-import { Hono } from 'hono';
+import { Hono, type ErrorHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import OAuthProvider, { OAuthError } from '@cloudflare/workers-oauth-provider';
 import type { OAuthResourceContext } from '@cloudflare/workers-oauth-provider';
@@ -17,11 +20,12 @@ import { agentGuidePage, readAgentGuide } from './agent-guide';
 import { publicApi } from './public';
 
 const app = new Hono<{ Bindings: Bindings }>();
-app.onError((error, c) => {
+const handleError: ErrorHandler<{Bindings: Bindings}> = (error,c) => {
   if (error instanceof HttpError) return c.json({ error: error.code, message: error.message }, error.status as 400);
   console.error('request_failed', error instanceof Error ? error.name : 'unknown');
   return c.json({ error: 'INTERNAL_ERROR', message: '処理できませんでした。時間をおいてお試しください。' }, 500);
-});
+};
+app.onError(handleError);
 function isMediaUpload(path: string, method: string) {
   return method === 'POST' && /^\/api\/(?:public\/)?rooms\/[^/]+\/media-messages$/.test(path);
 }
@@ -29,6 +33,12 @@ app.use('/api/*', (c,next) => bodyLimit({
   maxSize: isMediaUpload(c.req.path,c.req.method) ? maxUploadBody : 65_536,
   onError: ctx => ctx.json({ error: 'BODY_TOO_LARGE', message: '送信サイズの上限を超えています。' }, 413),
 })(c,next));
+const rootSite = new Hono<{ Bindings: Bindings }>();
+rootSite.onError(handleError);
+rootSite.route('/',site);
+rootSite.all('*',async c => (c.req.method === 'GET' || c.req.method === 'HEAD') && directoryAsset(c.req.path)
+  ? c.env.ASSETS.fetch(c.req.raw) : c.text('ページが見つかりません。',404));
+app.route('/',site);
 app.route('/api/public', publicApi);
 app.route('/api', api);
 app.get('/agent/guide', (c) => agentGuidePage(c.env));
@@ -104,13 +114,16 @@ export default {
         throw error;
       }
     }
-    const response = await createProvider(env.PUBLIC_ORIGIN).fetch(request, env, ctx);
+    const response = isDirectoryHost(new URL(request.url),env)
+      ? await rootSite.fetch(request,env,ctx)
+      : await createProvider(env.PUBLIC_ORIGIN).fetch(request, env, ctx);
+    if (response.webSocket) return response;
     const headers = new Headers(response.headers);
     headers.set('X-Content-Type-Options', 'nosniff');
     // Only a successfully prepared consent page carries the scoped exceptions.
     // Other responses retain the strict default policies.
     const consentPage = path === '/authorize' && request.method === 'GET' && response.status === 200 && response.headers.get('Referrer-Policy') === 'same-origin';
-    headers.set('Referrer-Policy', consentPage ? 'same-origin' : 'no-referrer');
+    headers.set('Referrer-Policy', consentPage || path === '/contact' ? 'same-origin' : 'no-referrer');
     headers.set('X-Frame-Options', 'DENY');
     if (env.ENVIRONMENT === 'production') headers.set('Strict-Transport-Security', 'max-age=31536000');
     headers.set('Content-Security-Policy', consentPage ? response.headers.get('Content-Security-Policy') ?? contentSecurityPolicy() : contentSecurityPolicy());
@@ -119,6 +132,7 @@ export default {
   },
   async scheduled(event: ScheduledController, env: Bindings, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(cleanupMedia(env));
+    ctx.waitUntil(env.DB.prepare('DELETE FROM site_inquiries WHERE handled_at < ?').bind(event.scheduledTime - 90 * 86400_000).run());
     ctx.waitUntil(repairWakes(env, event.scheduledTime));
   },
 } satisfies ExportedHandler<Bindings>;

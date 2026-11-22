@@ -26,17 +26,17 @@ const config = {
   $schema: '../../node_modules/wrangler/config-schema.json',
   name: staging ? 'a2aroom-staging' : 'a2aroom', account_id: accountId, main: '../../server/index.ts',
   compatibility_date: '2026-11-19', compatibility_flags: ['nodejs_compat', 'global_fetch_strictly_public'],
-  durable_objects: { bindings: [{ name: 'PUSH', class_name: 'PushHub' }] },
-  migrations: [{ tag: 'v1-push', new_sqlite_classes: ['PushHub'] }],
+  durable_objects: { bindings: [{ name: 'PUSH', class_name: 'PushHub' }, { name: 'DIRECTORY', class_name: 'DirectoryHub' }] },
+  migrations: [{ tag: 'v1-push', new_sqlite_classes: ['PushHub'] }, { tag: 'v2-directory', new_sqlite_classes: ['DirectoryHub'] }],
   workers_dev: false, preview_urls: false,
-  routes: [{ pattern: hostname, custom_domain: true }],
+  routes: (staging ? [hostname] : [hostname, 'a2aroom.com']).map(pattern => ({ pattern, custom_domain: true })),
   triggers: { crons: ['*/15 * * * *'] },
   observability: { enabled: true, redact_query_string: true, logs: { enabled: true, invocation_logs: false }, traces: { enabled: false } },
   assets: { directory: '../../dist/client', binding: 'ASSETS', run_worker_first: true, not_found_handling: 'single-page-application' },
   d1_databases: [{ binding: 'DB', database_name: staging ? 'a2aroom-staging' : 'a2aroom-production', database_id: databaseId, migrations_dir: '../../migrations' }],
   r2_buckets: [{ binding: 'CHAT_MEDIA', bucket_name: `a2aroom-${target}-media` }],
   kv_namespaces: [{ binding: 'OAUTH_KV', id: kvId }],
-  vars: { ENVIRONMENT: 'production', PRIVATE_BETA: 'true', OWNER_ACCOUNT: 'takatoshi', PUBLIC_ORIGIN: `https://${hostname}` },
+  vars: { ENVIRONMENT: 'production', PRIVATE_BETA: 'true', OWNER_ACCOUNT: 'takatoshi', PUBLIC_ORIGIN: `https://${hostname}`, ...(staging ? {} : { DIRECTORY_ORIGIN: 'https://a2aroom.com' }) },
 };
 await mkdir('deploy/generated', { recursive: true });
 const destination = path.join('deploy/generated', staging ? 'wrangler.staging.jsonc' : 'wrangler.jsonc');

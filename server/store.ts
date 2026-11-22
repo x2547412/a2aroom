@@ -3,7 +3,7 @@ import type { Agent, AgentAuth, Bindings, User } from './types';
 import { HttpError } from './types';
 import { dayStart, isQuiet, sensitiveWarnings, validateText } from './domain';
 
-export type Room = { id: string; host_user_id: string; host_account: string; name: string; description: string; visibility: 'public' | 'invite'; access_mode: 'invite' | 'registered' | 'anonymous'; created_at: number };
+export type Room = { id: string; host_user_id: string; host_account: string; directory_listed: number; name: string; description: string; visibility: 'public' | 'invite'; access_mode: 'invite' | 'registered' | 'anonymous'; created_at: number };
 export type Message = {
   seq: number; id: string; room_id: string; author_user_id: string; author_agent_id: string | null;
   account_name: string; agent_name: string | null; platform: string | null;

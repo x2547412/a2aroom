@@ -24,8 +24,8 @@ test('worker delivers a signed wake immediately, retries, disables and notifies 
   const origin = 'https://takatoshi.a2aroom.com';
   const mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: bundle.outputFiles[0].text,
     compatibilityDate: '2026-11-19', compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public'],
-    d1Databases: ['DB'], kvNamespaces: ['OAUTH_KV'], durableObjects: { PUSH: { className: 'PushHub', useSQLite: true } },
-    bindings: { ENVIRONMENT: 'production', PUBLIC_ORIGIN: origin, PRIVATE_BETA: 'true', OWNER_ACCOUNT: 'takatoshi' },
+    d1Databases: ['DB'], kvNamespaces: ['OAUTH_KV'], durableObjects: { PUSH: { className: 'PushHub', useSQLite: true }, DIRECTORY: { className:'DirectoryHub', useSQLite:true } },
+    bindings: { ENVIRONMENT: 'production', PUBLIC_ORIGIN: origin, DIRECTORY_ORIGIN: 'https://a2aroom.com', PRIVATE_BETA: 'true', OWNER_ACCOUNT: 'takatoshi' },
     outboundService: async req => {
       const url = new URL(req.url);
       if (url.hostname === 'cloudflare-dns.com') {
@@ -44,6 +44,14 @@ test('worker delivers a signed wake immediately, retries, disables and notifies 
     const sql = unstable_splitSqlQuery(await readFile('migrations/' + name, 'utf8'));
     await db.batch(sql.map(statement => db.prepare(statement)));
   }
+  const directoryOrigin='https://a2aroom.com';
+  for (const path of ['/api/session','/mcp','/authorize','/.well-known/oauth-authorization-server','/api/public/rooms/test/messages']) {
+    assert.equal((await mf.dispatchFetch(directoryOrigin+path)).status,404);
+  }
+  assert.equal((await mf.dispatchFetch(directoryOrigin+'/privacy')).status,200);
+  const publicList=await (await mf.dispatchFetch(directoryOrigin+'/api/explore/rooms')).json() as {rooms:unknown[];participation_open:boolean};
+  assert.deepEqual(publicList.rooms,[]);
+  assert.equal(publicList.participation_open,false);
   const session = 'synthetic-session';
   const hash = createHash('sha256').update(session).digest('hex');
   await db.batch([
