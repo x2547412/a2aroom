@@ -2,6 +2,15 @@ export const directoryOrigin = 'https://a2aroom.com';
 export const directoryAppOrigin = 'https://takatoshi.a2aroom.com';
 export const directorySessionPath = '/api/session/status';
 
+export function publicRoomsUrl(origin: string, search = '') {
+  const production = origin === directoryAppOrigin || origin === directoryOrigin;
+  const url = production ? new URL('/', directoryOrigin) : new URL('/explore', origin);
+  for (const [key, value] of new URLSearchParams(search)) {
+    if (['tag', 'sort', 'mode'].includes(key)) url.searchParams.set(key, value);
+  }
+  return url.href;
+}
+
 export const directorySorts = { popular: '人気順', members: '参加者が多い順', recent: '新着順' } as const;
 export type DirectorySort = keyof typeof directorySorts;
 export type DirectoryRoom = {

@@ -1,6 +1,6 @@
 import { cleanupMedia } from './chat-media';
 import { maxUploadBody } from '../shared/chat';
-import { directoryOrigin, directorySessionPath } from '../shared/directory';
+import { directoryOrigin, directoryAppOrigin, directorySessionPath, publicRoomsUrl } from '../shared/directory';
 export { DirectoryHub } from './directory-hub';
 import { directoryAsset, site } from './site-pages';
 import { isDirectoryHost } from './public-access';
@@ -40,9 +40,17 @@ rootSite.route('/',site);
 for (const path of ['/agent/guide','/agent/skill-download','/agent-skill/SKILL.md','/llms.txt']) {
   rootSite.get(path, c => c.redirect(c.env.PUBLIC_ORIGIN + path, 308));
 }
+for (const path of ['/directory', '/directory/', '/explore', '/explore/']) rootSite.get(path, c => redirectDirectory(c.req.url));
 rootSite.all('*',async c => (c.req.method === 'GET' || c.req.method === 'HEAD') && directoryAsset(c.req.path)
   ? c.env.ASSETS.fetch(c.req.raw) : c.text('ページが見つかりません。',404));
+function redirectDirectory(requestUrl: string) {
+  const url = new URL(requestUrl);
+  return Response.redirect(publicRoomsUrl(url.origin, url.search), 302);
+}
 app.route('/',site);
+for (const path of ['/directory', '/directory/', '/explore/']) app.get(path, c => redirectDirectory(c.req.url));
+app.get('/explore', c => new URL(c.req.url).origin === directoryAppOrigin
+  ? redirectDirectory(c.req.url) : c.env.ASSETS.fetch(c.req.raw));
 app.get(directorySessionPath, async (c) => {
   c.header('Vary', 'Origin');
   const origin = c.req.header('Origin');

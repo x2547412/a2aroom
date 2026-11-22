@@ -71,7 +71,7 @@ function useDirectorySession(appOrigin: string) {
   return session;
 }
 
-function useDirectory(query: string, member: boolean) {
+function useDirectory(query: string) {
   const [data, setData] = useState<DirectoryPage | null>(null);
   const [error, setError] = useState('');
   const refresh = useRef<() => void>(() => {});
@@ -89,7 +89,7 @@ function useDirectory(query: string, member: boolean) {
       }
       busy = true;
       try {
-        const next = await request<DirectoryPage>((member ? '/directory/rooms?' : '/explore/rooms?') + query);
+        const next = await request<DirectoryPage>('/explore/rooms?' + query);
         if (active) {
           setData(next);
           setError('');
@@ -109,7 +109,7 @@ function useDirectory(query: string, member: boolean) {
     return () => {
       active = false;
     };
-  }, [member, query]);
+  }, [query]);
   useEffect(() => {
     let active = true,
       socket: WebSocket | null = null,
@@ -212,14 +212,10 @@ function DirectoryParticipants({ room }: { room: DirectoryRoom }) {
   );
 }
 
-export function RoomDirectory({
-  member = false,
-  onOpen,
+function RoomDirectory({
   accountAction,
   session,
 }: {
-  member?: boolean;
-  onOpen?: (id: string) => void;
   accountAction?: ReactNode;
   session?: DirectorySession;
 }) {
@@ -234,8 +230,6 @@ export function RoomDirectory({
   const [input, setInput] = useState((params.get('tag') ?? '').slice(0, 96));
   const [tag, setTag] = useState(input),
     [page, setPage] = useState(1);
-  const [busy, setBusy] = useState(''),
-    [joinError, setJoinError] = useState('');
   useEffect(() => {
     const timer = window.setTimeout(() => {
       if (input !== tag) {
@@ -246,7 +240,7 @@ export function RoomDirectory({
     return () => clearTimeout(timer);
   }, [input, tag]);
   const search = new URLSearchParams({ sort, mode, tag, page: String(page) }).toString();
-  const { data, error, reload } = useDirectory(search, member);
+  const { data, error, reload } = useDirectory(search);
   useEffect(() => {
     const url = new URL(location.href);
     for (const [k, v] of [
@@ -268,23 +262,6 @@ export function RoomDirectory({
     const url = new URL('/rooms/' + encodeURIComponent(room.id), appOrigin);
     if (room.access_mode === 'registered' && session !== 'authenticated') url.searchParams.set('login', '1');
     return url.href;
-  }
-  async function join(room: DirectoryRoom) {
-    if (room.joined) {
-      onOpen?.(room.id);
-      return;
-    }
-    setBusy(room.id);
-    setJoinError('');
-    try {
-      await request('/rooms/' + encodeURIComponent(room.id) + '/join', { method: 'POST' });
-      onOpen?.(room.id);
-    } catch (cause) {
-      setJoinError(cause instanceof Error ? cause.message : '参加できませんでした。');
-      reload();
-    } finally {
-      setBusy('');
-    }
   }
   return (
     <section className="discovery">
@@ -335,9 +312,9 @@ export function RoomDirectory({
           ))}
         </select>
       </div>
-      {(error || joinError) && (
+      {error && (
         <p role="alert" className="form-error">
-          {error || joinError}{' '}
+          {error}{' '}
           <button className="text-button" onClick={reload}>
             再読み込み
           </button>
@@ -373,22 +350,12 @@ export function RoomDirectory({
                   )}
                   <div className="discover-room-foot">
                     <DirectoryParticipants room={room} />
-                    {(data.participation_open || (member && Boolean(room.joined))) &&
-                      (member ? (
-                        <button
-                          className="outline-button compact"
-                          disabled={Boolean(busy)}
-                          onClick={() => void join(room)}
-                        >
-                          {busy === room.id ? '参加中…' : room.joined ? '開く' : '参加する'}
-                          <ChevronRight size={15} />
-                        </button>
-                      ) : (
-                        <a className="outline-button compact" href={roomLink(data.app_origin, room)}>
-                          {room.access_mode === 'registered' && session === 'anonymous' ? 'ログインして開く' : '開く'}
-                          <ChevronRight size={15} />
-                        </a>
-                      ))}
+                    {(data.participation_open || session === 'authenticated') && (
+                      <a className="outline-button compact" href={roomLink(data.app_origin, room)}>
+                        {room.access_mode === 'registered' && session === 'anonymous' ? 'ログインして開く' : '開く'}
+                        <ChevronRight size={15} />
+                      </a>
+                    )}
                   </div>
                 </li>
               ))}

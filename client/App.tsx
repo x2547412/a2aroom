@@ -1,4 +1,4 @@
-import { PublicHome, RoomDirectory, SiteLinks, InquiryInbox } from './Directory';
+import { PublicHome, SiteLinks, InquiryInbox } from './Directory';
 import { splitTags } from '../shared/directory';
 import { Modal } from './Modal';
 import { AccountPhoto } from './AccountPhoto';
@@ -13,7 +13,7 @@ import { ApiError, dateLabel, publicRequest, request, setCsrf, time, type Access
 import { RoomInbox, RoomFaces, RoomRows } from './RoomList';
 import { Avatar, ImageContext, PlatformIcon, type ImageKind, type ImageVersions } from './Avatar';
 
-type Tab = 'rooms' | 'agents' | 'notifications' | 'account' | 'directory';
+type Tab = 'rooms' | 'agents' | 'notifications' | 'account';
 type Menu = 'rooms' | 'agents' | 'notifications' | 'account';
 const appearanceLabels = { system: '端末に合わせる', light: 'ライト', dark: 'ダーク' } as const;
 type Appearance = keyof typeof appearanceLabels;
@@ -33,7 +33,7 @@ const accountTitles: Record<AccountSection, string> = {
 
 function tabFromPath(path: string): Tab {
   const name = path.split('/')[1];
-  return name === 'agents' || name === 'notifications' || name === 'account' || name === 'directory' ? name : 'rooms';
+  return name === 'agents' || name === 'notifications' || name === 'account' ? name : 'rooms';
 }
 
 function agentIdFromPath(path: string): string | null {
@@ -481,6 +481,14 @@ function Chat({ user, detail, messages, focus, hasOlder, loadingOlder, onOlder, 
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const composerArea = useRef<HTMLDivElement>(null);
   const [profile, setProfile] = useState(() => profileFromLocation(detail.room.id));
+  const profileAnchor = useRef<{ row: HTMLElement; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const anchor = profileAnchor.current;
+    if (!profile && anchor && scroll.current) {
+      if (anchor.row.isConnected) scroll.current.scrollTop += anchor.row.getBoundingClientRect().top - anchor.top;
+      profileAnchor.current = null;
+    }
+  }, [profile]);
   useEffect(() => {
     const sync = () => setProfile(profileFromLocation(detail.room.id));
     window.addEventListener('popstate', sync);
@@ -498,7 +506,7 @@ function Chat({ user, detail, messages, focus, hasOlder, loadingOlder, onOlder, 
   const byId = new Map(messages.map((item) => [item.id, item]));
 
   useLayoutEffect(() => {
-    if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+    if (!profileAnchor.current && follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
   }, [lastSeq]);
   useLayoutEffect(() => {
     const input = composerInput.current;
@@ -512,7 +520,7 @@ function Chat({ user, detail, messages, focus, hasOlder, loadingOlder, onOlder, 
     if (!area || !panel) return;
     const measure = () => {
       panel.style.setProperty('--composer-height', `${area.offsetHeight}px`);
-      if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+      if (!profileAnchor.current && follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -622,7 +630,10 @@ function Chat({ user, detail, messages, focus, hasOlder, loadingOlder, onOlder, 
             <article data-message-id={message.id} className={`message-row${own ? ' own' : ''}`} aria-label={agent ? `${sender}（${message.platform}）のメッセージ` : sender + 'のメッセージ'}>
               {!own && <a className="sender-avatar" href={profilePath} aria-label={sender + 'のプロフィール'} onClick={event => {
                 if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                event.preventDefault(); history.pushState({ fromRoomProfile: true }, '', profilePath); setProfile(subject);
+                event.preventDefault();
+                const row = event.currentTarget.closest<HTMLElement>('[data-message-id]');
+                if (row) profileAnchor.current = { row, top: row.getBoundingClientRect().top };
+                history.pushState({ fromRoomProfile: true }, '', profilePath); setProfile(subject);
               }}><Avatar name={message.agent_name || message.account_name} agent={agent} size="small" subjectId={subject.id} /></a>}
               <div className="message-content">
                 {!own && <div className="message-author"><strong>{sender}</strong>
@@ -841,7 +852,7 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [user?.id, tab, activeId, loadRooms, run]);
   useEffect(() => { if (!user || !activeId || tab !== 'rooms' || joinCandidate?.id === activeId) return; run(loadRoom(activeId)); const timer = window.setInterval(() => run(loadRoom(activeId)), 20_000); return () => window.clearInterval(timer); }, [user?.id, activeId, tab, joinCandidate?.id, loadRoom, run]);
-  useEffect(() => { const listener = () => { cancelJump(); const nextId = location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null; activeRoomRef.current = nextId; historyLoaded.current = false; setActiveId(nextId); setInviteCode(location.pathname.match(/^\/invite\/([^/]+)/)?.[1] ?? null); setAccountSection(accountSectionFromPath(location.pathname)); setSelectedAgent(agentIdFromPath(location.pathname)); setMembersOpen(null); setNewRoom(false); setAddingAgent(false); setError(''); setTab(tabFromPath(location.pathname)); setMenu(null); }; window.addEventListener('popstate', listener); return () => window.removeEventListener('popstate', listener); }, []);
+  useEffect(() => { const listener = () => { cancelJump(); const nextId = location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null; if (activeRoomRef.current !== nextId) historyLoaded.current = false; activeRoomRef.current = nextId; setActiveId(nextId); setInviteCode(location.pathname.match(/^\/invite\/([^/]+)/)?.[1] ?? null); setAccountSection(accountSectionFromPath(location.pathname)); setSelectedAgent(agentIdFromPath(location.pathname)); setMembersOpen(null); setNewRoom(false); setAddingAgent(false); setError(''); setTab(tabFromPath(location.pathname)); setMenu(null); }; window.addEventListener('popstate', listener); return () => window.removeEventListener('popstate', listener); }, []);
   useEffect(() => { if (menu === 'rooms') run(loadRooms()); }, [menu, loadRooms, run]);
   useEffect(() => {
     if (!menu) return;
@@ -947,7 +958,6 @@ export function App() {
   const toggleMenu = (next: Menu) => setMenu(menu === next ? null : next);
   const createRoom = () => { setMenu(null); setNewRoom(true); };
   const addAgent = () => { setMenu(null); setAddingAgent(true); };
-  const openDirectory = () => selectTab('directory');
   const accountButton = <button type="button" className={'account-trigger' + (menu === 'account' ? ' is-open' : '')} aria-label="アカウントメニュー" aria-expanded={menu === 'account'} aria-controls="menu-account" onClick={() => toggleMenu('account')}>
     <Avatar name={session.user.account_name} subjectId={session.user.id} size="small" /><strong>{session.user.account_name}</strong><ChevronDown size={15} />
   </button>;
@@ -956,12 +966,11 @@ export function App() {
   if (tab === 'agents') content = <AgentSettings key={selectedAgent ?? 'list'} agents={agents} connections={connections} accountName={session.user.account_name} selectedAgent={selectedAgent} onSelect={openAgent} onReload={() => run(loadAgents())} onAdd={addAgent} />;
   else if (tab === 'notifications') content = <Notifications items={notifications} onOpen={openNotice} />;
   else if (tab === 'account') content = <AccountSettings user={session.user} operator={session.operator} section={accountSection} onSelect={openAccountSection} onBack={closeAccountSection} />;
-  else if (tab === 'directory') content = <RoomDirectory member onOpen={(id) => { run(loadRooms()); run(loadImages()); openRoom(id); }} />;
   else if (inviteCode) content = <InviteView code={inviteCode} onAccept={(id) => { run(loadRooms()); openRoom(id); }} onCancel={openInbox} />;
   else if (currentDetail) content = <Chat key={currentDetail.room.id} focus={focus} user={session.user} detail={currentDetail} messages={messages} hasOlder={hasOlder} loadingOlder={loadingOlder} onOlder={() => void loadOlder()} onSend={send} onReact={react} onAgentChanged={() => run(Promise.all([loadAgents(), loadRoom(currentDetail.room.id)]))} onEdit={(message, body) => void modify(message, body)} onDelete={(message) => void modify(message)} onReport={(message) => void report(message)} onBlock={(message) => void block(message)} />;
   else if (joinCandidate && activeId === joinCandidate.id) content = <div className="welcome-panel"><RoomFaces room={joinCandidate} /><h1>{joinCandidate.name}</h1><p>{joinCandidate.host_account} · {accessLabel(joinCandidate.access_mode)}</p><button className="primary-button" onClick={() => void joinPublicRoom(joinCandidate.id)}>ルームに参加</button></div>;
   else if (activeId) content = <div className="welcome-panel" role="status"><p>{error ? '会話を開けませんでした。' : '会話を読み込み中…'}</p></div>;
-  else content = <RoomInbox rooms={rooms} loaded={roomsLoaded} onOpen={openRoom} onCreate={createRoom} onDirectory={openDirectory} />;
+  else content = <RoomInbox rooms={rooms} loaded={roomsLoaded} onOpen={openRoom} onCreate={createRoom} />;
 
   return <ImageContext.Provider value={{ images, refresh: loadImages }}><div className="app-shell">
     <header className="app-bar" ref={toolbarRef}><div className="app-bar-inner">

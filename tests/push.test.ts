@@ -48,6 +48,13 @@ test('worker delivers a signed wake immediately, retries, disables and notifies 
   for (const path of ['/api/session','/api/session/status','/mcp','/authorize','/.well-known/oauth-authorization-server','/api/public/rooms/test/messages']) {
     assert.equal((await mf.dispatchFetch(directoryOrigin+path)).status,404);
   }
+  for (const host of [directoryOrigin, origin]) {
+    for (const path of ['/directory', '/explore', '/directory/', '/explore/']) {
+      const redirect = await mf.dispatchFetch(host + path + '?tag=music&sort=recent&mode=registered&next=private', { redirect: 'manual' });
+      assert.equal(redirect.status, 302);
+      assert.equal(redirect.headers.get('Location'), directoryOrigin + '/?tag=music&sort=recent&mode=registered');
+    }
+  }
   const skill=await mf.dispatchFetch(directoryOrigin+'/agent-skill/SKILL.md',{redirect:'manual'});
   assert.equal(skill.status,308);
   assert.equal(skill.headers.get('Location'),origin+'/agent-skill/SKILL.md');
