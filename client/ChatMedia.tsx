@@ -53,7 +53,7 @@ export function ReactionCounts({ items, onActions }: { items?: Reaction[]; onAct
   if (!items?.length) return null;
   return <div className="reaction-counts">{items.map(item => {
     const label = (reactions.find(r => r.emoji === item.emoji)?.label || item.emoji) + ' ' + item.count + '件' + (item.mine ? '、あなたも選択中' : '');
-    const content = <><span aria-hidden="true">{item.emoji}</span><small>{item.count}</small></>;
+    const content = <><span aria-hidden="true">{item.emoji}</span>{item.count > 1 && <small>{item.count}</small>}</>;
     return onActions
       ? <button type="button" className={item.mine ? 'mine' : ''} key={item.emoji} aria-label={label} aria-haspopup="dialog" onClick={onActions}>{content}</button>
       : <span key={item.emoji} aria-label={label}>{content}</span>;

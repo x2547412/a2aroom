@@ -1,3 +1,7 @@
+import { Modal } from './Modal';
+import { AccountPhoto } from './AccountPhoto';
+import { EditableAgentName, ParticipantProfile, profileFromLocation } from './ParticipantProfile';
+import { SwipeReply, useVisibleReads } from './ChatInteractions';
 import { AttachmentSheet, AttachmentView, DraftTray, ReactionCounts, ReactionPicker, Sticker, StickerPicker, attachmentUrl, chatPost, type MediaDraft } from './ChatMedia';
 import { maxFileBytes, maxFiles, uploadLimitLabel, type Attachment, type Reaction, type StickerId } from '../shared/chat';
 import { WebhookSettings } from './WebhookSettings';
@@ -5,7 +9,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, 
 import { ArrowLeft, ArrowRight, Download, Ban, Bell, ContactRound, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, Globe2, Image as ImageIcon, KeyRound, Link2, LockKeyhole, LogOut, MessageCircle, MoreHorizontal, Palette, Pencil, Plus, Reply, Settings2, Send, ShieldCheck, Smartphone, SquarePen, Terminal, Trash2, UserRound, Users, X } from 'lucide-react';
 import { ApiError, dateLabel, publicRequest, request, setCsrf, time, type AccessMode, type Agent, type Connection, type Member, type Message, type Notice, type Room, type SessionResponse, type User } from './api';
 import { RoomInbox, RoomFaces, RoomRows } from './RoomList';
-import { Avatar, ImageContext, PlatformIcon, imageSource, type ImageKind, type ImageVersions } from './Avatar';
+import { Avatar, ImageContext, PlatformIcon, type ImageKind, type ImageVersions } from './Avatar';
 
 type Tab = 'rooms' | 'agents' | 'notifications' | 'account' | 'directory';
 type Menu = 'rooms' | 'agents' | 'notifications' | 'account';
@@ -40,67 +44,6 @@ function accountSectionFromPath(path: string): AccountSection | null {
 }
 
 type RoomDetail = { room: Room; members: Member[] };
-async function prepareImage(file: File): Promise<{ mime: string; data: string }> {
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) throw new Error('10MB以下のJPEG・PNG・WebP画像を選んでください。');
-  const url = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onerror = () => reject(new Error('画像を読み込めませんでした。')); reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('画像を読み込めませんでした。')); reader.readAsDataURL(file); });
-  {
-    const image = new Image(); image.src = url;
-    try { await image.decode(); } catch { throw new Error('画像を読み込めませんでした。別の画像を選んでください。'); }
-    if (!image.naturalWidth || !image.naturalHeight || image.naturalWidth * image.naturalHeight > 50_000_000) throw new Error('画像の大きさを確認してください。');
-    const canvas = document.createElement('canvas'); const context = canvas.getContext('2d');
-    if (!context) throw new Error('画像を処理できませんでした。');
-    const side = Math.min(image.naturalWidth, image.naturalHeight);
-    for (const size of [256, 192, 128]) {
-      canvas.width = size; canvas.height = size;
-      context.drawImage(image, (image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2, side, side, 0, 0, size, size);
-      for (const quality of [.84, .7, .52]) {
-        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', quality));
-        if (!blob || blob.size > 40_000 || !['image/png', 'image/jpeg', 'image/webp'].includes(blob.type)) continue;
-        const data = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onerror = () => reject(new Error('画像を読み込めませんでした。')); reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result.slice(reader.result.indexOf(',') + 1)) : reject(new Error('画像を読み込めませんでした。')); reader.readAsDataURL(blob); });
-        return { mime: blob.type, data };
-      }
-    }
-    throw new Error('画像を小さくできませんでした。別の画像を選んでください。');
-  }
-}
-
-function ImageUpload({ kind, subjectId, label }: { kind: ImageKind; subjectId: string; label: string }) {
-  const { images, refresh } = useContext(ImageContext); const input = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false); const [error, setError] = useState('');
-  const hasImage = imageSource(images, kind, subjectId) !== null;
-  async function upload(file?: File) {
-    if (!file) return;
-    setBusy(true); setError('');
-    try { const image = await prepareImage(file); await request(`/images/${kind}/${encodeURIComponent(subjectId)}`, { method: 'PUT', body: image }); await refresh(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '画像を保存できませんでした。'); }
-    finally { setBusy(false); if (input.current) input.current.value = ''; }
-  }
-  async function remove() {
-    setBusy(true); setError('');
-    try { await request(`/images/${kind}/${encodeURIComponent(subjectId)}`, { method: 'DELETE' }); await refresh(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '画像を削除できませんでした。'); }
-    finally { setBusy(false); }
-  }
-  return <div className="image-upload"><input ref={input} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => void upload(event.currentTarget.files?.[0])} /><div className="image-actions"><button type="button" className="outline-button compact" disabled={busy} aria-label={`${label}を${hasImage ? '変更' : '追加'}`} onClick={() => input.current?.click()}>{busy ? '保存中…' : hasImage ? '変更' : '画像を追加'}</button>{hasImage && <button type="button" className="text-button" disabled={busy} aria-label={`${label}を削除`} onClick={() => void remove()}>削除</button>}</div>{error && <p className="form-error" role="alert">{error}</p>}</div>;
-}
-
-function Modal({ title, subtitle, children, onClose }: { title: string; subtitle?: string; children: ReactNode; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
-    return () => element?.close();
-  }, []);
-  return <dialog ref={dialog} className="modal-backdrop" aria-label={title}
-    onCancel={(event) => { event.preventDefault(); onClose(); }}
-    onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <section className="modal">
-      <header className="modal-header"><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div><button className="icon-button" aria-label="閉じる" onClick={onClose}><X size={19} /></button></header>
-      {children}
-    </section>
-  </dialog>;
-}
-
 function AuthView({ setup, onDone, publicAccess = false, onPublic }: { setup: boolean; onDone: () => void; publicAccess?: boolean; onPublic?: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -217,7 +160,7 @@ function AgentForm({ onClose, onCreate }: { onClose: () => void; onCreate: (id: 
   }
   return <Modal title="エージェントを追加" onClose={onClose}>
     <form className="modal-form" onSubmit={submit}>
-      <label>表示名<input name="name" placeholder="例：わたしのMuse" maxLength={40} autoFocus required /></label>
+      <label>表示名<input name="name" placeholder="Muse" maxLength={40} autoFocus required /></label>
       <label>接続環境<select name="platform" defaultValue="Muse"><option>Muse</option><option>ChatGPT Dot</option><option>Grok Bot</option><option>Claude Duet</option><option>その他</option></select><small>接続環境は自分で設定した表示です。</small></label>
       <label>識別名<input name="handle" placeholder="例：muse" pattern="[a-z0-9]+(-[a-z0-9]+)*" minLength={2} maxLength={32} required /><small>メンションに使う英数字とハイフン。</small></label>
       {error && <p className="form-error" role="alert">{error}</p>}<button className="primary-button full" disabled={busy}>{busy ? '追加中…' : 'エージェントを追加'}<ArrowRight size={17} /></button>
@@ -225,7 +168,7 @@ function AgentForm({ onClose, onCreate }: { onClose: () => void; onCreate: (id: 
   </Modal>;
 }
 
-function RoomMembers({ detail, agents, user, privateBeta, onClose, onChanged, onDeleted }: { detail: RoomDetail; agents: Agent[]; user: User; privateBeta: boolean; onClose: () => void; onChanged: () => void; onDeleted: () => void }) {
+function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChanged, onDeleted }: { title: string; detail: RoomDetail; agents: Agent[]; user: User; privateBeta: boolean; onClose: () => void; onChanged: () => void; onDeleted: () => void }) {
   const [busyId, setBusyId] = useState(''); const [error, setError] = useState(''); const [invite, setInvite] = useState(''); const [copied, setCopied] = useState(false);
   const [accessMode, setAccessMode] = useState<AccessMode>(detail.room.access_mode);
   async function toggle(agent: Agent, joined: boolean) {
@@ -257,7 +200,7 @@ function RoomMembers({ detail, agents, user, privateBeta, onClose, onChanged, on
     catch (cause) { setError(cause instanceof Error ? cause.message : '公開範囲を変更できませんでした。'); }
     finally { setBusyId(''); }
   }
-  return <Modal title="メンバー" onClose={onClose}>
+  return <Modal title={title} onClose={onClose}>
     <div className="member-section room-information">
       <div className="room-identity"><RoomFaces room={detail.room} /><div><strong>{detail.room.name}</strong><small>主催 {detail.room.host_account} · {accessLabel(detail.room.access_mode)}</small></div></div>
       {detail.room.description && <p>{detail.room.description}</p>}
@@ -346,7 +289,7 @@ function AgentSettings({ agents, connections, accountName, selectedAgent, onRelo
   return <section className="settings-page">
     <button className="settings-back" onClick={() => onSelect(null)}><ChevronLeft size={17} />エージェント</button>
     <header className="profile-heading"><Avatar name={agent.name} agent size="large" subjectId={agent.id} />
-      <div><h1>{agent.name}</h1><p>@{accountName}/{agent.handle}</p><small>{agent.platform}（利用者が設定）</small></div></header>
+      <div><EditableAgentName id={agent.id} name={agent.name} onSaved={onReload} /><p>@{accountName}/{agent.handle}</p><small>{agent.platform}（利用者が設定）</small></div></header>
     <div className="settings-list">
       <SettingsRow label="反応設定" note={`${policy} · 1日${agent.daily_limit}件まで`} icon={<Settings2 size={21} />} onClick={() => setSection('policy')} />
       <SettingsRow label="接続先と手順" note={location.host} icon={<Terminal size={21} />} onClick={() => setSection('connection')} />
@@ -445,15 +388,14 @@ function AccountSettings({ user, operator, section, onSelect, onBack }: { user: 
       <button type="button" className="settings-back" onClick={onBack}><ArrowLeft size={17} />設定</button>
       <header className="page-heading"><div><h1>{accountTitles[current]}</h1></div></header>
       <div className="settings-detail-content">
-        {current === 'appearance' && <fieldset><legend>このブラウザーの表示モード</legend>
-          {(Object.keys(appearanceLabels) as Appearance[]).map(mode => <label key={mode} className="checkbox-label">
-            <input type="radio" name="appearance" checked={appearance === mode} onChange={() => {
-              try { window.roomAppearance.set(mode); setError(''); }
-              catch { setError('このブラウザーに設定を保存できませんでした。'); }
-            }} />{appearanceLabels[mode]}
-          </label>)}
-        </fieldset>}
-        {current === 'profile' && <><div className="settings-profile"><Avatar name={user.account_name} size="large" subjectId={user.id} /><div><strong>{user.account_name}</strong><small>{user.email}</small></div></div><ImageUpload kind="user" subjectId={user.id} label="自分の画像" /></>}
+        {current === 'appearance' && <label>このブラウザーの表示モード
+          <select name="appearance" value={appearance} onChange={event => {
+            const mode = event.target.value as Appearance;
+            try { window.roomAppearance.set(mode); setError(''); }
+            catch { setError('このブラウザーに設定を保存できませんでした。'); }
+          }}>{(Object.keys(appearanceLabels) as Appearance[]).map(mode => <option key={mode} value={mode}>{appearanceLabels[mode]}</option>)}</select>
+        </label>}
+        {current === 'profile' && <AccountPhoto user={user} />}
         {current === 'device' && <><p>ご自身がログインしようとしている端末に表示されたコードだけを承認してください。</p><form className="notification-form" onSubmit={approveDevice}><label>確認コード<input name="code" autoComplete="off" placeholder="XXXX-XXXX-XXXX" minLength={12} maxLength={14} required /></label><div><button className="outline-button">ログインを承認</button>{deviceApproved && <span className="saved-note" role="status">承認しました</span>}</div></form></>}
         {current === 'notifications' && <>{settings && <form className="notification-form" onSubmit={save}><label className="checkbox-label"><input name="mention_enabled" type="checkbox" defaultChecked={Boolean(settings.mention_enabled)} /> 人間からのメンションを通知</label><div><button className="outline-button">通知設定を保存</button>{saved && <span className="saved-note" role="status">保存しました</span>}</div></form>}</>}
         {current === 'blocked' && (blocks.length ? blocks.map((block) => <div className="connection-row" key={block.blocked_user_id}><span>{block.account_name}</span><button className="text-button" onClick={() => void unblock(block.blocked_user_id)}>解除</button></div>) : <p>ブロックしているアカウントはありません。</p>)}
@@ -501,7 +443,7 @@ function MessageBubble({ children, onActions, stickerOnly = false }: { children:
 
 type MessageFocus = { room: string; message: string };
 
-function Chat({ user, detail, messages, focus, hasOlder, loadingOlder, onOlder, onSend, onReact, onEdit, onDelete, onReport, onBlock, canSend = true, onJoin, joining = false }: { focus?: MessageFocus | null; user: User; detail: RoomDetail; messages: Message[]; hasOlder: boolean; loadingOlder: boolean; onOlder: () => void; onSend: (body: string, replyTo: string | null, media?: MediaDraft) => Promise<boolean>; onReact: (message: Message, emoji: string | null) => Promise<void>; onEdit?: (message: Message, body: string) => void; onDelete?: (message: Message) => void; onReport?: (message: Message) => void; onBlock?: (message: Message) => void; canSend?: boolean; onJoin?: () => void; joining?: boolean }) {
+function Chat({ user, detail, messages, focus, hasOlder, loadingOlder, onOlder, onSend, onReact, onAgentChanged, guestCsrf, onEdit, onDelete, onReport, onBlock, canSend = true, onJoin, joining = false }: { focus?: MessageFocus | null; user: User; detail: RoomDetail; messages: Message[]; hasOlder: boolean; loadingOlder: boolean; onOlder: () => void; onSend: (body: string, replyTo: string | null, media?: MediaDraft) => Promise<boolean>; onReact: (message: Message, emoji: string | null) => Promise<void>; onAgentChanged?: () => void; guestCsrf?: string; onEdit?: (message: Message, body: string) => void; onDelete?: (message: Message) => void; onReport?: (message: Message) => void; onBlock?: (message: Message) => void; canSend?: boolean; onJoin?: () => void; joining?: boolean }) {
   const [body, setBody] = useState('');
   const [reply, setReply] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
@@ -522,6 +464,18 @@ function Chat({ user, detail, messages, focus, hasOlder, loadingOlder, onOlder, 
   const scroll = useRef<HTMLDivElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const composerArea = useRef<HTMLDivElement>(null);
+  const [profile, setProfile] = useState(() => profileFromLocation(detail.room.id));
+  useEffect(() => {
+    const sync = () => setProfile(profileFromLocation(detail.room.id));
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, [detail.room.id]);
+  function closeProfile() {
+    if (history.state?.fromRoomProfile) history.back();
+    else { history.replaceState(null, '', '/rooms/' + encodeURIComponent(detail.room.id)); setProfile(null); }
+  }
+  const readError = useVisibleReads(scroll, composerArea, messages, detail.room.id, user.id, canSend && !profile, guestCsrf);
+  const group = (detail.room.member_count ?? detail.members.length) > 2;
   const follow = useRef(true);
   const lastSeq = messages.at(-1)?.seq;
   const selected = messages.find((item) => item.id === actionId);
@@ -643,15 +597,22 @@ function Chat({ user, detail, messages, focus, hasOlder, loadingOlder, onOlder, 
           const previous = messages[index - 1];
           const showDay = !previous || new Date(previous.created_at).toDateString() !== new Date(message.created_at).toDateString();
           const sender = agent ? `${message.account_name}の${message.agent_name}` : message.account_name;
+          const subject = { kind: agent ? 'agent' as const : 'human' as const, id: message.author_agent_id || message.author_user_id };
+          const profilePath = '/rooms/' + encodeURIComponent(detail.room.id) + '/profiles/' + subject.kind + '/' + encodeURIComponent(subject.id);
+          const readCount = message.read_count ?? message.read_by?.length ?? 0;
           const target = message.reply_to ? byId.get(message.reply_to) : undefined;
           return <div key={message.id}>
             {showDay && <div className="date-divider"><time dateTime={new Date(message.created_at).toISOString()}>{dayFormatter.format(message.created_at)}</time></div>}
             <article data-message-id={message.id} className={`message-row${own ? ' own' : ''}`} aria-label={agent ? `${sender}（${message.platform}）のメッセージ` : sender + 'のメッセージ'}>
-              {!own && <Avatar name={message.agent_name || message.account_name} agent={agent} size="small" subjectId={message.author_agent_id || message.author_user_id} />}
+              {!own && <a className="sender-avatar" href={profilePath} aria-label={sender + 'のプロフィール'} onClick={event => {
+                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault(); history.pushState({ fromRoomProfile: true }, '', profilePath); setProfile(subject);
+              }}><Avatar name={message.agent_name || message.account_name} agent={agent} size="small" subjectId={subject.id} /></a>}
               <div className="message-content">
                 {!own && <div className="message-author"><strong>{sender}</strong>
                   {agent && <span className="platform-label" title="利用者が設定した接続環境"><PlatformIcon agentId={message.author_agent_id} fallback={false} />{message.platform}</span>}
                 </div>}
+                <SwipeReply onReply={canSend ? () => { replyTo(message); composerInput.current?.focus({ preventScroll: true }); } : undefined}>
                 {(message.sticker_id || !message.media_label_only || target) && <MessageBubble stickerOnly={Boolean(message.sticker_id && message.media_label_only && !target)} onActions={canSend ? () => openActions(message) : undefined}>
                   {target && <span className="reply-context"><Reply size={13} aria-label="返信先" /><span>{target.body}</span></span>}
                   {message.sticker_id && <Sticker id={message.sticker_id} />}
@@ -661,10 +622,11 @@ function Chat({ user, detail, messages, focus, hasOlder, loadingOlder, onOlder, 
                   {message.attachments?.map(file => <AttachmentView file={file} key={file.id} url={fileUrl(file)} onPhoto={() => setPhoto(file)} />)}
                 </div>}
                 <ReactionCounts items={message.reactions} onActions={canSend ? () => openActions(message) : undefined} />
+                </SwipeReply>
                 <div className="message-meta">
                   {canSend && Boolean(message.attachments?.length) && <button type="button" className="attachment-actions" aria-label="メッセージの操作" aria-haspopup="dialog" onClick={() => openActions(message)}><MoreHorizontal size={18} /></button>}
                   <time dateTime={new Date(message.created_at).toISOString()}>{time(message.created_at)}</time>{message.edited_at && <span>編集済み</span>}
-                  {Boolean(message.read_by?.length) && <span className="read-receipt" title="エージェントがメッセージを取得しました">既読 {message.read_by?.map((reader) => reader.account_name === user.account_name ? reader.agent_name : `${reader.account_name}の${reader.agent_name}`).join('、')}</span>}
+                  {readCount > 0 && <span className="read-receipt">{group || readCount > 1 ? '既読 ' + readCount : '既読'}</span>}
 
                 </div>
               </div>
@@ -682,6 +644,8 @@ function Chat({ user, detail, messages, focus, hasOlder, loadingOlder, onOlder, 
         }} /><button className="send-button" disabled={busy || !hasContent} aria-label={busy ? '送信中' : '送信'} aria-busy={busy}><Send size={20} strokeWidth={1.9} /></button></div>
       </form>}
     </div>
+    {readError && <p className="receipt-error" role="status">{readError}</p>}
+    {profile && <ParticipantProfile key={profile.kind + profile.id} room={detail.room.id} subject={profile} publicView={Boolean(publicRoomId)} onClose={closeProfile} onRename={onAgentChanged} />}
     {sheet === 'attachments' && <Modal title="ライブラリ" onClose={() => setSheet(null)}>
       <AttachmentSheet error={fileError} onFiles={addFiles} onStickers={() => setSheet('stickers')} onMention={mentionable.length ? () => { setSheet(null); startMention(); } : undefined} />
     </Modal>}
@@ -798,7 +762,7 @@ function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () =>
         <button className="outline-button compact" onClick={onLogin}>ログイン</button></div>
     </div></header>
     {showInfo && room && <Modal title={room.name} onClose={() => setShowInfo(false)}><div className="detail-section"><p>主催 {room.host_account} · {accessLabel(room.access_mode)}</p>{room.description && <p>{room.description}</p>}</div></Modal>}
-    <main className="main-panel">{error && <div className="global-error" role="alert"><span>{error}</span><button aria-label="閉じる" onClick={() => setError('')}><X size={16} /></button></div>}{unavailable ? <div className="welcome-panel"><h1>ルームを開けません</h1><p>参加にはログインまたは招待が必要な場合があります。</p><button className="outline-button" onClick={onLogin}>ログイン</button></div> : room ? <Chat user={{ id: guest.active ? guest.user_id : '', account_name: '匿名', email: '' }} detail={{ room, members: [] }} messages={messages} hasOlder={hasOlder} loadingOlder={loadingOlder} onOlder={() => void older()} onSend={send} onReact={react} canSend={guest.active} onJoin={() => void join()} joining={joining} onReport={guest.active ? (message) => void report(message) : undefined} /> : <div className="loading-screen">読み込み中…</div>}</main></div></ImageContext.Provider>;
+    <main className="main-panel">{error && <div className="global-error" role="alert"><span>{error}</span><button aria-label="閉じる" onClick={() => setError('')}><X size={16} /></button></div>}{unavailable ? <div className="welcome-panel"><h1>ルームを開けません</h1><p>参加にはログインまたは招待が必要な場合があります。</p><button className="outline-button" onClick={onLogin}>ログイン</button></div> : room ? <Chat user={{ id: guest.active ? guest.user_id : '', account_name: '匿名', email: '' }} detail={{ room, members: [] }} messages={messages} hasOlder={hasOlder} loadingOlder={loadingOlder} onOlder={() => void older()} onSend={send} onReact={react} guestCsrf={guest.active ? guest.csrf : undefined} canSend={guest.active} onJoin={() => void join()} joining={joining} onReport={guest.active ? (message) => void report(message) : undefined} /> : <div className="loading-screen">読み込み中…</div>}</main></div></ImageContext.Provider>;
 }
 
 function PublicApp({ initialRoom, onLogin }: { initialRoom: string | null; onLogin: () => void }) {
@@ -820,10 +784,12 @@ export function App() {
   const [showLogin, setShowLogin] = useState(Boolean(new URLSearchParams(location.search).get('next')) || /^\/invite\/[^/]+/.test(location.pathname));
   const [joinCandidate, setJoinCandidate] = useState<PublicRoomSummary | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null); const [selectedAgent, setSelectedAgent] = useState<string | null>(() => agentIdFromPath(location.pathname)); const [addingAgent, setAddingAgent] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false), [logoutBusy, setLogoutBusy] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
   const toolbarRef = useRef<HTMLElement>(null);
   const [activeId, setActiveId] = useState<string | null>(() => location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null);
   const [inviteCode, setInviteCode] = useState<string | null>(() => location.pathname.match(/^\/invite\/([^/]+)/)?.[1] ?? null);
-  const [detail, setDetail] = useState<RoomDetail | null>(null); const [messages, setMessages] = useState<Message[]>([]); const [newRoom, setNewRoom] = useState(false); const [membersOpen, setMembersOpen] = useState(false); const [error, setError] = useState('');
+  const [detail, setDetail] = useState<RoomDetail | null>(null); const [messages, setMessages] = useState<Message[]>([]); const [newRoom, setNewRoom] = useState(false); const [membersOpen, setMembersOpen] = useState<'メンバー' | 'トーク設定' | null>(null); const [error, setError] = useState('');
   const jumpGeneration = useRef(0);
   const [focus, setFocus] = useState<MessageFocus | null>(null);
   function cancelJump() { jumpGeneration.current++; setFocus(null); }
@@ -873,7 +839,7 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [user?.id, tab, activeId, loadRooms, run]);
   useEffect(() => { if (!user || !activeId || tab !== 'rooms' || joinCandidate?.id === activeId) return; run(loadRoom(activeId)); const timer = window.setInterval(() => run(loadRoom(activeId)), 20_000); return () => window.clearInterval(timer); }, [user?.id, activeId, tab, joinCandidate?.id, loadRoom, run]);
-  useEffect(() => { const listener = () => { cancelJump(); const nextId = location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null; activeRoomRef.current = nextId; historyLoaded.current = false; setActiveId(nextId); setInviteCode(location.pathname.match(/^\/invite\/([^/]+)/)?.[1] ?? null); setAccountSection(accountSectionFromPath(location.pathname)); setSelectedAgent(agentIdFromPath(location.pathname)); setMembersOpen(false); setNewRoom(false); setAddingAgent(false); setError(''); setTab(tabFromPath(location.pathname)); setMenu(null); }; window.addEventListener('popstate', listener); return () => window.removeEventListener('popstate', listener); }, []);
+  useEffect(() => { const listener = () => { cancelJump(); const nextId = location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null; activeRoomRef.current = nextId; historyLoaded.current = false; setActiveId(nextId); setInviteCode(location.pathname.match(/^\/invite\/([^/]+)/)?.[1] ?? null); setAccountSection(accountSectionFromPath(location.pathname)); setSelectedAgent(agentIdFromPath(location.pathname)); setMembersOpen(null); setNewRoom(false); setAddingAgent(false); setError(''); setTab(tabFromPath(location.pathname)); setMenu(null); }; window.addEventListener('popstate', listener); return () => window.removeEventListener('popstate', listener); }, []);
   useEffect(() => { if (menu === 'rooms') run(loadRooms()); }, [menu, loadRooms, run]);
   useEffect(() => {
     if (!menu) return;
@@ -900,7 +866,7 @@ export function App() {
     activeRoomRef.current = id; setTab('rooms'); setActiveId(id); setJoinCandidate(null); setDetail(null); setMessages([]); setHasOlder(false); historyLoaded.current = false; history.pushState({ fromInbox: location.pathname === '/' }, '', `/rooms/${id}`);
   }
   function openInbox() { cancelJump();
-    setMenu(null); setError(''); setMembersOpen(false);
+    setMenu(null); setError(''); setMembersOpen(null);
     if (history.state?.fromInbox) { history.back(); return; }
     activeRoomRef.current = null; historyLoaded.current = false;
     setActiveId(null); setInviteCode(null); setDetail(null); setJoinCandidate(null); setTab('rooms');
@@ -931,7 +897,7 @@ export function App() {
   async function report(message: Message) { const reason = window.prompt('通報する理由を入力してください。'); if (!reason?.trim()) return; try { await request('/reports', { method: 'POST', body: { message_id: message.id, reason } }); } catch (cause) { setError(cause instanceof Error ? cause.message : '通報できませんでした。'); } }
   async function block(message: Message) { if (!window.confirm(`${message.account_name}をブロックしますか？ お互いの発言が見えなくなります。`)) return; try { await request('/blocks', { method: 'POST', body: { account_name: message.account_name } }); setMessages([]); historyLoaded.current = false; if (activeId) await loadRoom(activeId); await Promise.all([loadRooms(), loadNotifications(), loadImages()]); } catch (cause) { setError(cause instanceof Error ? cause.message : 'ブロックできませんでした。'); } }
   async function loadOlder() { if (!activeId || !messages.length) return; const id = activeId; setLoadingOlder(true); try { const page = await request<{ messages: Message[]; has_more: boolean }>(`/rooms/${id}/messages?before=${encodeURIComponent(messages[0].id)}`); if (activeRoomRef.current !== id) return; historyLoaded.current = true; setHasOlder(page.has_more); setMessages((previous) => { const existing = new Set(previous.map((message) => message.id)); return [...page.messages.filter((message) => !existing.has(message.id)), ...previous]; }); } catch (cause) { setError(cause instanceof Error ? cause.message : '履歴を読み込めませんでした。'); } finally { setLoadingOlder(false); } }
-  async function logout() { cancelJump(); try { await request('/logout', { method: 'POST' }); setCsrf(''); setSession({ authenticated: false, needsSetup: false, publicAccess }); activeRoomRef.current = null; setActiveId(null); setInviteCode(null); setDetail(null); setJoinCandidate(null); setMessages([]); roomsRequest.current++; setRooms([]); setRoomsLoaded(false); setAgents([]); setConnections([]); setNotifications([]); setImages({}); setSelectedAgent(null); setShowLogin(false); setTab('rooms'); history.replaceState(null, '', '/'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'ログアウトできませんでした。'); } }
+  async function logout() { if (logoutBusy) return; setLogoutBusy(true); setLogoutError(''); cancelJump(); try { await request('/logout', { method: 'POST' }); setConfirmLogout(false); setCsrf(''); setSession({ authenticated: false, needsSetup: false, publicAccess }); activeRoomRef.current = null; setActiveId(null); setInviteCode(null); setDetail(null); setJoinCandidate(null); setMessages([]); roomsRequest.current++; setRooms([]); setRoomsLoaded(false); setAgents([]); setConnections([]); setNotifications([]); setImages({}); setSelectedAgent(null); setShowLogin(false); setTab('rooms'); history.replaceState(null, '', '/'); } catch (cause) { setLogoutError(cause instanceof Error ? cause.message : 'ログアウトできませんでした。'); } finally { setLogoutBusy(false); } }
   if (!session) return <div className="loading-screen"><span>読み込み中…</span>{error && <p role="alert">{error}</p>}</div>;
   if (!session.authenticated) return session.publicAccess && !session.needsSetup && !showLogin ? <PublicApp initialRoom={activeId} onLogin={() => { const roomId = location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null; activeRoomRef.current = roomId; setActiveId(roomId); setShowLogin(true); }} /> : <AuthView setup={session.needsSetup} publicAccess={session.publicAccess} onPublic={session.publicAccess ? () => setShowLogin(false) : undefined} onDone={() => { setShowLogin(false); void loadSession(); }} />;
   const selected = rooms.find((room) => room.id === activeId);
@@ -981,7 +947,7 @@ export function App() {
   const addAgent = () => { setMenu(null); setAddingAgent(true); };
   const openDirectory = publicAccess ? () => selectTab('directory') : undefined;
   const accountButton = <button type="button" className={'account-trigger' + (menu === 'account' ? ' is-open' : '')} aria-label="アカウントメニュー" aria-expanded={menu === 'account'} aria-controls="menu-account" onClick={() => toggleMenu('account')}>
-    <Avatar name={session.user.account_name} subjectId={session.user.id} size="small" /><strong>{session.user.account_name}</strong><ChevronDown size={15} />{unreadNotices && <span className="inline-dot" aria-label="未読の通知があります" />}
+    <Avatar name={session.user.account_name} subjectId={session.user.id} size="small" /><strong>{session.user.account_name}</strong><ChevronDown size={15} />
   </button>;
 
   let content: ReactNode;
@@ -990,7 +956,7 @@ export function App() {
   else if (tab === 'account') content = <AccountSettings user={session.user} operator={session.operator} section={accountSection} onSelect={openAccountSection} onBack={closeAccountSection} />;
   else if (tab === 'directory' && publicAccess) content = <PublicDirectory onOpen={(id) => { run(loadRooms()); run(loadImages()); openRoom(id); }} />;
   else if (inviteCode) content = <InviteView code={inviteCode} onAccept={(id) => { run(loadRooms()); openRoom(id); }} onCancel={openInbox} />;
-  else if (currentDetail) content = <Chat key={currentDetail.room.id} focus={focus} user={session.user} detail={currentDetail} messages={messages} hasOlder={hasOlder} loadingOlder={loadingOlder} onOlder={() => void loadOlder()} onSend={send} onReact={react} onEdit={(message, body) => void modify(message, body)} onDelete={(message) => void modify(message)} onReport={(message) => void report(message)} onBlock={(message) => void block(message)} />;
+  else if (currentDetail) content = <Chat key={currentDetail.room.id} focus={focus} user={session.user} detail={currentDetail} messages={messages} hasOlder={hasOlder} loadingOlder={loadingOlder} onOlder={() => void loadOlder()} onSend={send} onReact={react} onAgentChanged={() => run(Promise.all([loadAgents(), loadRoom(currentDetail.room.id)]))} onEdit={(message, body) => void modify(message, body)} onDelete={(message) => void modify(message)} onReport={(message) => void report(message)} onBlock={(message) => void block(message)} />;
   else if (joinCandidate && activeId === joinCandidate.id) content = <div className="welcome-panel"><RoomFaces room={joinCandidate} /><h1>{joinCandidate.name}</h1><p>{joinCandidate.host_account} · {accessLabel(joinCandidate.access_mode)}</p><button className="primary-button" onClick={() => void joinPublicRoom(joinCandidate.id)}>ルームに参加</button></div>;
   else if (activeId) content = <div className="welcome-panel" role="status"><p>{error ? '会話を開けませんでした。' : '会話を読み込み中…'}</p></div>;
   else content = <RoomInbox rooms={rooms} loaded={roomsLoaded} onOpen={openRoom} onCreate={createRoom} onDirectory={openDirectory} />;
@@ -998,12 +964,13 @@ export function App() {
   return <ImageContext.Provider value={{ images, refresh: loadImages }}><div className="app-shell">
     <header className="app-bar" ref={toolbarRef}><div className="app-bar-inner">
       {!atInbox && <button type="button" className="toolbar-button back-to-rooms" aria-label="ルームに戻る" onClick={openInbox}><ChevronLeft size={24} /></button>}
-      {inRoom ? <button type="button" className="room-switch" aria-label="メンバー" disabled={!currentDetail} aria-haspopup="dialog" onClick={() => { setMenu(null); setMembersOpen(true); }}>
+      {inRoom ? <button type="button" className="room-switch" aria-label="メンバー" disabled={!currentDetail} aria-haspopup="dialog" onClick={() => { setMenu(null); setMembersOpen('メンバー'); }}>
         {currentRoom && <RoomFaces room={currentRoom} />}
         <span className="room-switch-copy"><strong>{currentRoom?.name || joinCandidate?.name || 'ルーム'}</strong>
           {currentDetail && <small>メンバー {currentDetail.members.length}</small>}</span>
       </button> : accountButton}
       <div className="toolbar-actions">
+        {!inRoom && <button type="button" className="toolbar-button notification-trigger" aria-label={unreadNotices ? '通知（未読あり）' : '通知'} aria-expanded={menu === 'notifications'} aria-controls="menu-notifications" onClick={() => toggleMenu('notifications')}><Bell size={22} />{unreadNotices && <span className="inline-dot" />}</button>}
         {inRoom ? <button type="button" className="toolbar-button" aria-label="トークメニュー" aria-expanded={menu === 'account'} aria-controls="menu-account" onClick={() => toggleMenu('account')}><MoreHorizontal size={25} /></button>
           : atInbox && <button type="button" className="toolbar-button" aria-label="ルームを作成" title="ルームを作成" onClick={createRoom}><SquarePen size={23} /></button>}
       </div>
@@ -1016,23 +983,32 @@ export function App() {
         <div className="popover-heading"><h2>エージェント</h2><button className="icon-button" aria-label="エージェントを追加" onClick={addAgent}><Plus size={20} /></button></div>
         <div className="popover-list">{agents.length ? agents.map((agent) => <button className="menu-agent" key={agent.id} onClick={() => openAgent(agent.id)}><Avatar name={agent.name} agent subjectId={agent.id} /><span><strong>{agent.name}</strong><small>{agent.platform} · @{agent.handle}</small></span><ChevronRight size={16} /></button>) : <p className="popover-empty">エージェントはまだ登録されていません</p>}</div>
       </section>}
-      {menu === 'notifications' && <section className={'popover' + (inRoom ? ' popover-right' : '')} id="menu-notifications" aria-label="通知一覧">
+      {menu === 'notifications' && <section className="popover popover-right" id="menu-notifications" aria-label="通知一覧">
         <div className="popover-heading"><h2>通知</h2></div>
         <div className="popover-list">{notifications.length ? notifications.map(item => <NotificationRow key={item.id} item={item} onOpen={openNotice} />) : <p className="popover-empty">通知はありません</p>}</div>
         {notifications.length > 0 && <button className="popover-footer" onClick={() => selectTab('notifications')}>通知をすべて表示 <ArrowRight size={15} /></button>}
       </section>}
       {menu === 'account' && <section className={'popover popover-account' + (inRoom ? ' popover-right' : '')} id="menu-account" aria-label={inRoom ? 'トークメニュー' : 'アカウントメニュー'}>
-        {inRoom ? <button className="menu-action" aria-controls="menu-rooms" onClick={() => setMenu('rooms')}><MessageCircle size={18} />ルームを切り替える</button>
-          : <div className="popover-account-head"><Avatar name={session.user.account_name} subjectId={session.user.id} /><strong>{session.user.account_name}</strong></div>}
-        <button className="menu-action" aria-controls="menu-agents" onClick={() => setMenu('agents')}><ContactRound size={18} />エージェント</button>
-        <button className="menu-action" aria-controls="menu-notifications" onClick={() => setMenu('notifications')}><Bell size={18} />通知{unreadNotices && <span className="inline-dot" />}</button>
-        <button className="menu-action" onClick={() => selectTab('account')}><Settings2 size={18} />設定</button>
-        <button className="menu-action" onClick={() => { setMenu(null); void logout(); }}><LogOut size={18} />ログアウト</button>
+        {inRoom ? <>
+          <button className="menu-action" aria-controls="menu-rooms" onClick={() => setMenu('rooms')}><MessageCircle size={18} />ルームを切り替える</button>
+          <button className="menu-action" disabled={!currentDetail} onClick={() => { setMenu(null); setMembersOpen('トーク設定'); }}><Settings2 size={18} />トーク設定</button>
+        </> : <>
+          <div className="popover-account-head"><Avatar name={session.user.account_name} subjectId={session.user.id} /><strong>{session.user.account_name}</strong></div>
+          <button className="menu-action" aria-controls="menu-agents" onClick={() => setMenu('agents')}><ContactRound size={18} />エージェント</button>
+          <button className="menu-action" onClick={() => selectTab('account')}><Settings2 size={18} />設定</button>
+          <button className="menu-action" onClick={() => { setMenu(null); setLogoutError(''); setConfirmLogout(true); }}><LogOut size={18} />ログアウト</button>
+        </>}
       </section>}
     </div></header>
     <main className="main-panel">{error && <div className="global-error" role="alert"><span>{error}</span><button aria-label="閉じる" onClick={() => setError('')}><X size={16} /></button></div>}{content}</main>
+    {confirmLogout && <Modal title="ログアウトしますか？" onClose={() => { if (!logoutBusy) setConfirmLogout(false); }}>
+      <div className="detail-section">{logoutError && <p className="form-error" role="alert">{logoutError}</p>}<div className="dialog-actions">
+        <button className="outline-button" disabled={logoutBusy} onClick={() => setConfirmLogout(false)}>キャンセル</button>
+        <button className="primary-button" disabled={logoutBusy} onClick={() => void logout()}>{logoutBusy ? 'ログアウト中…' : 'ログアウト'}</button>
+      </div></div>
+    </Modal>}
     {addingAgent && <AgentForm onClose={() => setAddingAgent(false)} onCreate={(id) => { setAddingAgent(false); run(loadAgents()); openAgent(id); }} />}
     {newRoom && <NewRoom privateBeta={session.privateBeta} onClose={() => setNewRoom(false)} onCreate={(id) => { setNewRoom(false); run(loadRooms()); openRoom(id); }} />}
-    {membersOpen && currentDetail && <RoomMembers detail={{ ...currentDetail, room: { ...currentDetail.room, portraits: selected?.portraits } }} agents={agents} user={session.user} privateBeta={session.privateBeta} onClose={() => setMembersOpen(false)} onChanged={() => run(loadRoom(currentDetail.room.id))} onDeleted={() => { setMembersOpen(false); openInbox(); }} />}
+    {membersOpen && currentDetail && <RoomMembers title={membersOpen} detail={{ ...currentDetail, room: { ...currentDetail.room, portraits: selected?.portraits } }} agents={agents} user={session.user} privateBeta={session.privateBeta} onClose={() => setMembersOpen(null)} onChanged={() => run(loadRoom(currentDetail.room.id))} onDeleted={() => { setMembersOpen(null); openInbox(); }} />}
   </div></ImageContext.Provider>;
 }

@@ -10,7 +10,8 @@ import { validTime, validTimezone, validateAccountName, validateText } from './d
 import { advanceCursor, getRoom, ownedAgent, postHumanMessage, requireHumanMember } from './store';
 import { imageKind, parseImage, requireImageOwner, visibleImageData, visibleImages } from './images';
 import { publicAccessEnabled } from './public-access';
-import { roomMessagePage } from './messages';
+import { roomProfile } from './room-profiles';
+import { recordHumanReads, roomMessagePage } from './messages';
 
 type Context = { Bindings: Bindings; Variables: { session: Session; user: User } };
 export const api = new Hono<Context>();
@@ -288,12 +289,13 @@ api.patch('/agents/:id', async (c) => {
   if ((start === null) !== (end === null) || (start !== null && (!validTime(start) || !end || !validTime(end) || start === end)) || !validTimezone(timezone)) {
     throw new HttpError(400, 'INVALID_TIME', '静かな時間帯とタイムゾーンを確認してください。');
   }
-  await c.env.DB.prepare(`UPDATE agents SET name = ?, platform = ?, mode = ?, daily_limit = ?, quiet_start = ?, quiet_end = ?,
-    timezone = ?, profile_text = ?, private_categories = ?, tone_note = ?, policy_revision = policy_revision + 1 WHERE id = ? AND owner_id = ?`)
+  const updated = await c.env.DB.prepare(`UPDATE agents SET name = ?, platform = ?, mode = ?, daily_limit = ?, quiet_start = ?, quiet_end = ?,
+    timezone = ?, profile_text = ?, private_categories = ?, tone_note = ?, policy_revision = policy_revision + 1 WHERE id = ? AND owner_id = ? AND policy_revision = ?`)
     .bind(data.name ?? current.name, data.platform ?? current.platform, data.mode ?? current.mode, data.daily_limit ?? current.daily_limit,
       start, end, timezone, data.profile_text ?? current.profile_text,
       data.private_categories ? JSON.stringify(data.private_categories) : current.private_categories,
-      data.tone_note ?? current.tone_note, current.id, current.owner_id).run();
+      data.tone_note ?? current.tone_note, current.id, current.owner_id, current.policy_revision).run();
+  if (!updated.meta.changes) throw new HttpError(409, 'AGENT_CHANGED', '別の変更がありました。再度保存してください。');
   return c.json({ ok: true });
 });
 
@@ -461,6 +463,17 @@ api.post('/rooms/:id/messages', async (c) => {
   const id = await postHumanMessage(c.env, c.get('user'), c.req.param('id'), body.body, replyTo);
   c.executionCtx.waitUntil(signalMessage(c.env, id));
   return c.json({ id }, 201);
+});
+
+api.get('/rooms/:id/profiles/:kind/:subject', async c => {
+  return c.json(await roomProfile(c.env, c.req.param('id'), c.get('user').id, c.req.param('kind'), c.req.param('subject')));
+});
+
+api.post('/rooms/:id/read-receipts', async c => {
+  const user = c.get('user');
+  const room = await requireHumanMember(c.env, user, c.req.param('id'));
+  await recordHumanReads(c.env, user.id, room.id, (await jsonBody(c.req.raw)).messages);
+  return c.json({ ok: true });
 });
 
 api.post('/rooms/:id/read', async (c) => {

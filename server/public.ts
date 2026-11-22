@@ -6,7 +6,8 @@ import { HttpError } from './types';
 import { enforceIpRate, parseCookies, randomToken, requireCsrf, requireOrigin, sha256 } from './security';
 import { publicAccessEnabled } from './public-access';
 import { postHumanMessage } from './store';
-import { roomMessagePage } from './messages';
+import { roomProfile } from './room-profiles';
+import { recordHumanReads, roomMessagePage } from './messages';
 import { imageKind, publicRoomImageData, publicRoomImages } from './images';
 import { validateText } from './domain';
 
@@ -21,8 +22,11 @@ publicApi.use('*', async (c, next) => {
 
 async function anonymousRoom(env: Bindings, roomId: string) {
   const room = await env.DB.prepare(`SELECT r.id, r.name, r.description, r.visibility, r.access_mode, r.created_at,
-    r.host_user_id, u.account_name AS host_account FROM rooms r JOIN users u ON u.id = r.host_user_id
-    WHERE r.id = ? AND r.visibility = 'public' AND r.access_mode = 'anonymous'`).bind(roomId).first();
+    r.host_user_id, u.account_name AS host_account,
+    (SELECT COUNT(*) FROM room_members rm JOIN users member ON member.id=rm.user_id WHERE rm.room_id=r.id AND
+      (member.is_guest=0 OR EXISTS (SELECT 1 FROM guest_sessions gs WHERE gs.user_id=rm.user_id AND gs.room_id=r.id AND gs.expires_at>?))) AS member_count
+    FROM rooms r JOIN users u ON u.id = r.host_user_id
+    WHERE r.id = ? AND r.visibility = 'public' AND r.access_mode = 'anonymous'`).bind(Date.now(), roomId).first();
   if (!room) throw new HttpError(404, 'ROOM_NOT_FOUND', 'ルームが見つかりません。');
   return room;
 }
@@ -62,6 +66,24 @@ publicApi.get('/rooms/:id/messages', async (c) => {
   await enforceIpRate(c.env, c.req.raw, 'public-messages', 600, 60 * 60_000);
   const session = await guestSession(c.req.raw, c.env, roomId);
   return c.json(await roomMessagePage(c.env, session?.user.id ?? '', roomId, c.req.query('since'), c.req.query('before')));
+});
+
+publicApi.get('/rooms/:id/profiles/:kind/:subject', async c => {
+  const room = c.req.param('id');
+  await anonymousRoom(c.env, room);
+  const session = await guestSession(c.req.raw, c.env, room);
+  return c.json(await roomProfile(c.env, room, session?.user.id ?? '', c.req.param('kind'), c.req.param('subject'), true));
+});
+
+publicApi.post('/rooms/:id/read-receipts', async c => {
+  requireOrigin(c.req.raw, c.env);
+  const room = c.req.param('id');
+  await anonymousRoom(c.env, room);
+  const session = await guestSession(c.req.raw, c.env, room);
+  if (!session) throw new HttpError(401, 'GUEST_REQUIRED', '匿名で参加してください。');
+  requireCsrf(c.req.raw, session);
+  await recordHumanReads(c.env, session.user.id, room, (await body(c.req.raw)).messages);
+  return c.json({ ok: true });
 });
 
 publicApi.get('/rooms/:id/images', async (c) => {
