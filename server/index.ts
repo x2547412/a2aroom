@@ -12,6 +12,7 @@ import OAuthProvider, { OAuthError } from '@cloudflare/workers-oauth-provider';
 import type { OAuthResourceContext } from '@cloudflare/workers-oauth-provider';
 import type { Bindings, OAuthProps } from './types';
 import { HttpError } from './types';
+import { externalLogin } from './external-login';
 import { api } from './api';
 import { authorize } from './oauth';
 import { contentSecurityPolicy, enforceIpRate, getSession, requireSecureTransport, sha256, validateHost } from './security';
@@ -64,6 +65,7 @@ app.get(directorySessionPath, async (c) => {
   return c.json({ authenticated: Boolean(await getSession(c.req.raw, c.env)) });
 });
 app.route('/api/public', publicApi);
+app.route('/api/external', externalLogin);
 app.route('/api', api);
 app.get('/agent/guide', (c) => agentGuidePage(c.env));
 app.get('/agent/skill-download', async (c) => new Response(await readAgentGuide(c.env), {
@@ -157,6 +159,7 @@ export default {
   },
   async scheduled(event: ScheduledController, env: Bindings, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(cleanupMedia(env));
+    ctx.waitUntil(env.DB.prepare('DELETE FROM login_transactions WHERE expires_at<=?').bind(event.scheduledTime).run());
     ctx.waitUntil(env.DB.prepare('DELETE FROM site_inquiries WHERE handled_at < ?').bind(event.scheduledTime - 90 * 86400_000).run());
     ctx.waitUntil(repairWakes(env, event.scheduledTime));
   },

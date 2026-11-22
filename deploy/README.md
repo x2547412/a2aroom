@@ -68,3 +68,16 @@ npx wrangler deploy --dry-run -c deploy/generated/wrangler.jsonc
 - ログイン画面の「別の端末で承認してログイン」で確認コードを発行する。コードは10分で失効する。
 - すでに本人がログインしている端末の「設定 → 別の端末のログイン」から、その端末自身に表示されたコードのみを承認する。確認コードだけではログインできず、発行した端末のCookieも必要。
 - 本人のログイン済み端末にアクセスできない場合、本人から確認されたコードに限り、対象環境のD1管理権限を使って `node scripts/approve-device-login.mjs production` の標準入力に渡して承認できる。コード、Cookie、パスワードをログやリポジトリに保存しない。
+
+## 人間用の外部ログイン
+
+D1移行 `0014_external_login.sql` を先に適用する。GoogleとChatGPTには環境ごとに別のウェブ用OAuthクライアントを登録し、次のコールバックURLを完全一致で指定する。
+
+| 環境 | Google | ChatGPT |
+| --- | --- | --- |
+| ステージング | `https://staging.a2aroom.com/api/external/google/callback` | `https://staging.a2aroom.com/api/external/chatgpt/callback` |
+| 本番 | `https://takatoshi.a2aroom.com/api/external/google/callback` | `https://takatoshi.a2aroom.com/api/external/chatgpt/callback` |
+
+対象Workerのシークレットとして、Googleは `GOOGLE_CLIENT_ID` と `GOOGLE_CLIENT_SECRET`、ChatGPTの機密クライアントは `CHATGPT_CLIENT_ID` と `CHATGPT_CLIENT_SECRET` を登録する。ChatGPTは登録時のトークン認証方式を `client_secret_basic` にする。OpenAIが公開クライアントとして発行した場合のみ、シークレットの代わりに `CHATGPT_PUBLIC_CLIENT=true` を設定する。Googleは `client_secret_post` を使用する。設定値は対象環境の設定ファイルを指定した `wrangler secret put` の入力プロンプトに入力する。
+
+有効化後は既存の方法でログインし、「設定 → アカウント」で現在のパスワードを入力して連携する。別のブラウザーで外部ログイン、ログアウト、連携解除後に再ログインできないことを順に確認する。認証事業者から返るトークンは保存しない。連携解除は以後の外部ログインを止める。発行済みのa2aroomセッションは個別のログアウトまたは有効期限まで使用できる。

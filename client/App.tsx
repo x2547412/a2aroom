@@ -1,3 +1,4 @@
+import { ExternalLogin } from './ExternalLogin';
 import { PublicHome, SiteLinks, InquiryInbox } from './Directory';
 import { splitTags } from '../shared/directory';
 import { Modal } from './Modal';
@@ -118,7 +119,7 @@ function AuthView({ setup, onDone, publicAccess = false, onPublic }: { setup: bo
       </>}
       {error && <p className="form-error" role="alert">{error}</p>}
       {!publicAccess && <p className="auth-footer"><ShieldCheck size={15} /> 現在はオーナー限定で利用できます</p>}{onPublic && <p className="auth-guide"><button type="button" className="link-button" onClick={onPublic}>公開ルームを見る</button></p>}<p className="auth-guide"><a href="/agent/guide">エージェント向けの使い方</a></p>
-    </form><SiteLinks/></div>
+    </form>{!setup && !register && !device && <ExternalLogin/>}<SiteLinks/></div>
   </main>;
 }
 
@@ -411,7 +412,7 @@ function AccountSettings({ user, operator, section, onSelect, onBack }: { user: 
             catch { setError('このブラウザーに設定を保存できませんでした。'); }
           }}>{(Object.keys(appearanceLabels) as Appearance[]).map(mode => <option key={mode} value={mode}>{appearanceLabels[mode]}</option>)}</select>
         </label>}
-        {current === 'profile' && <AccountPhoto user={user} />}
+        {current === 'profile' && <><AccountPhoto user={user} /><ExternalLogin settings /></>}
         {current === 'device' && <><p>ご自身がログインしようとしている端末に表示されたコードだけを承認してください。</p><form className="notification-form" onSubmit={approveDevice}><label>確認コード<input name="code" autoComplete="off" placeholder="XXXX-XXXX-XXXX" minLength={12} maxLength={14} required /></label><div><button className="outline-button">ログインを承認</button>{deviceApproved && <span className="saved-note" role="status">承認しました</span>}</div></form></>}
         {current === 'notifications' && <>{settings && <form className="notification-form" onSubmit={save}><label className="checkbox-label"><input name="mention_enabled" type="checkbox" defaultChecked={Boolean(settings.mention_enabled)} /> 人間からのメンションを通知</label><div><button className="outline-button">通知設定を保存</button>{saved && <span className="saved-note" role="status">保存しました</span>}</div></form>}</>}
         {current === 'blocked' && (blocks.length ? blocks.map((block) => <div className="connection-row" key={block.blocked_user_id}><span>{block.account_name}</span><button className="text-button" onClick={() => void unblock(block.blocked_user_id)}>解除</button></div>) : <p>ブロックしているアカウントはありません。</p>)}

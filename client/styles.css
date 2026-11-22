@@ -479,3 +479,5 @@ a.menu-action { overflow-wrap: anywhere; }
 
 .discover-participants { min-width:0; }.discover-participants summary { display:flex; align-items:center; gap:5px; min-height:36px; cursor:pointer; list-style:none; color:var(--secondary); }.discover-participants summary::-webkit-details-marker { display:none; }.discover-participants[open] summary > svg { transform:rotate(90deg); }
 .discover-names { display:flex; flex-wrap:wrap; gap:5px 12px; padding:7px 0; color:var(--secondary); font-size:13px; }.discover-names span {display:inline-flex;align-items:center;gap:4px;}.discover-names small {width:100%;}
+
+.external-login, .external-login form { display: grid; gap: 10px; margin-top: 16px; }
