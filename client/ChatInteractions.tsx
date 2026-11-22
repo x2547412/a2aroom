@@ -3,7 +3,7 @@ import { Reply } from 'lucide-react';
 import { publicRequest, request, type Message } from './api';
 
 export function SwipeReply({ onReply, children }: { onReply?: () => void; children: ReactNode }) {
-  const press = useRef<{ id: number; x: number; y: number; sliding: boolean } | null>(null);
+  const press = useRef<{ id: number; x: number; y: number; threshold: number; sliding: boolean } | null>(null);
   const blockClick = useRef(false);
   const [distance, setDistance] = useState(0);
   function reset() { press.current = null; setDistance(0); }
@@ -13,7 +13,10 @@ export function SwipeReply({ onReply, children }: { onReply?: () => void; childr
       if (!onReply || !e.isPrimary || e.button !== 0 || (e.target as HTMLElement).closest('video,audio,input,.reaction-counts')) return;
       const target = (e.target as Element).closest<HTMLElement>('button,a') ?? e.currentTarget;
       target.setPointerCapture(e.pointerId);
-      press.current = { id: e.pointerId, x: e.clientX, y: e.clientY, sliding: false };
+      // A short outgoing bubble may have less than a full swipe left before the screen edge.
+      const available = document.documentElement.clientWidth - e.clientX - 2;
+      const threshold = Math.max(14, Math.min(52, available * .8));
+      press.current = { id: e.pointerId, x: e.clientX, y: e.clientY, threshold, sliding: false };
     }} onPointerMove={e => {
       const p = press.current;
       if (!p || p.id !== e.pointerId) return;
@@ -28,7 +31,7 @@ export function SwipeReply({ onReply, children }: { onReply?: () => void; childr
     }} onPointerUp={e => {
       const p = press.current;
       if (!p || p.id !== e.pointerId) return;
-      const reply = p.sliding && e.clientX - p.x >= 52 && Math.abs(e.clientY - p.y) < (e.clientX - p.x) * .8;
+      const reply = p.sliding && e.clientX - p.x >= p.threshold && Math.abs(e.clientY - p.y) < (e.clientX - p.x) * .8;
       reset();
       if (reply) onReply?.();
     }} onPointerCancel={reset} onLostPointerCapture={e => { if (e.target === e.currentTarget) reset(); }}
@@ -37,7 +40,7 @@ export function SwipeReply({ onReply, children }: { onReply?: () => void; childr
       if (blockClick.current && e.detail !== 0) { e.preventDefault(); e.stopPropagation(); }
       blockClick.current = false;
     }}>
-    {distance > 0 && <span className={'swipe-hint' + (distance >= 52 ? ' ready' : '')} aria-hidden="true"><Reply size={18} /></span>}
+    {distance > 0 && <span className={'swipe-hint' + (distance >= (press.current?.threshold ?? 52) ? ' ready' : '')} aria-hidden="true"><Reply size={18} /></span>}
     <div className="swipe-content" style={distance ? { transform: 'translateX(' + distance + 'px)' } : undefined}>{children}</div>
   </div>;
 }
