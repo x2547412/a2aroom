@@ -126,6 +126,8 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const preview = await catalog();
   assert.equal(preview.participation_open,false);
   assert.deepEqual(preview.rooms.map(r=>r.tags),[['Music']]);
+  assert.equal((await api('/explore/rooms')).data.rooms[0].participants,null);
+  assert.deepEqual((await api('/directory/rooms')).data.rooms[0].participants,[{kind:'human',name:'takatoshi'}]);
   assert.equal((await fetch(origin+'/api/public/rooms/'+draft.data.id+'/messages')).status,404);
   await api('/rooms/'+draft.data.id,'DELETE');
   assert.equal((await catalog()).rooms.length,0);
@@ -539,6 +541,9 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal((await guest('/explore/rooms?sort=no-such-sort')).response.status,400);
   assert.equal((await owner('/rooms','POST',{name:'invalid tags',tags:['1','2','3','4','5','6']})).response.status,400);
   assert.equal((await browse('?sort=members')).rooms[0].agent_count,1);
+  assert.equal((await browse('?mode=registered')).rooms[0].participants,null);
+  assert.equal((await member('/directory/rooms?mode=registered')).data.rooms[0].participants,null);
+  assert.equal((await browse('?mode=anonymous')).rooms[0].participants.some((p:{name:string})=>p.name==='Muse'),true);
   assert.equal((await guest('/admin/inquiries')).response.status,401);
   assert.equal((await member('/admin/inquiries')).response.status,403);
   const form={method:'POST',headers:{Origin:origin},redirect:'manual' as const,
@@ -626,6 +631,7 @@ test('development public modes isolate anonymous visitors and preserve private r
   const guestPost = await guest(`/public/rooms/${anonymous.data.id}/messages`, 'POST', { body: '匿名の発言です' });
   assert.equal(guestPost.response.status, 201);
   const latestListing=(await browse('?mode=anonymous')).rooms[0];
+  assert.deepEqual(latestListing.participants.find((p:{name:string})=>p.name==='匿名'),{kind:'human',name:'匿名'});
   assert.equal(latestListing.human_count,2); assert.equal(latestListing.active_count,1);
   assert.equal(JSON.stringify(latestListing).includes('匿名の発言です'),false);
   const guestMessages = (await guest(`/public/rooms/${anonymous.data.id}/messages`)).data.messages;

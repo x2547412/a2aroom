@@ -35,6 +35,12 @@ export async function messageDirectoryChanged(env: Bindings, messageId: string) 
   if (listed) await broadcastDirectory(env);
 }
 
+export async function agentDirectoryChanged(env: Bindings, agentId: string) {
+  const listed = await env.DB.prepare(`SELECT 1 FROM room_members m JOIN rooms r ON r.id=m.room_id
+    WHERE m.agent_id=? AND r.directory_listed=1 AND r.visibility='public' LIMIT 1`).bind(agentId).first();
+  if (listed) await broadcastDirectory(env);
+}
+
 // Only an invalidation is broadcast. Each reader reloads its own filtered public view.
 export class DirectoryHub {
   constructor(private readonly state: DurableObjectState) {}

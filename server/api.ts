@@ -10,7 +10,7 @@ import { validTime, validTimezone, validateAccountName, validateText } from './d
 import { advanceCursor, getRoom, ownedAgent, postHumanMessage, requireHumanMember } from './store';
 import { imageKind, parseImage, requireImageOwner, visibleImageData, visibleImages } from './images';
 import { parseTags, writeTags, directoryPage } from './directory';
-import { broadcastDirectory, roomDirectoryChanged, messageDirectoryChanged } from './directory-hub';
+import { agentDirectoryChanged, broadcastDirectory, roomDirectoryChanged, messageDirectoryChanged } from './directory-hub';
 import { publicAccessEnabled } from './public-access';
 import { roomProfile } from './room-profiles';
 import { recordHumanReads, roomMessagePage } from './messages';
@@ -298,6 +298,7 @@ api.patch('/agents/:id', async (c) => {
       data.private_categories ? JSON.stringify(data.private_categories) : current.private_categories,
       data.tone_note ?? current.tone_note, current.id, current.owner_id, current.policy_revision).run();
   if (!updated.meta.changes) throw new HttpError(409, 'AGENT_CHANGED', '別の変更がありました。再度保存してください。');
+  if (data.name && data.name !== current.name) c.executionCtx.waitUntil(agentDirectoryChanged(c.env,current.id));
   return c.json({ ok: true });
 });
 

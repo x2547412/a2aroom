@@ -138,7 +138,7 @@ function AccessChoices({ value, onChange }: { value: AccessMode; onChange: (valu
 function DirectoryFields({mode,listed,setListed,tags,setTags}: {mode:AccessMode;listed:boolean;setListed:(v:boolean)=>void;tags:string;setTags:(v:string)=>void}) {
   return <>
     <label>タグ <span className="optional">任意</span><input name="tags" value={tags} onChange={e=>setTags(e.target.value)} maxLength={250} placeholder="雑談、音楽"/><small>スペースか読点で区切って5個まで。</small></label>
-    {mode!=='invite' && <label className="checkbox-label listing-choice"><input type="checkbox" checked={listed} onChange={e=>setListed(e.target.checked)}/>公開ルーム一覧に掲載する<small>ルーム名、説明、タグ、主催アカウントと参加人数が誰でも見られます。</small></label>}
+    {mode!=='invite' && <label className="checkbox-label listing-choice"><input type="checkbox" checked={listed} onChange={e=>setListed(e.target.checked)}/>公開ルーム一覧に掲載する<small>ルーム名、説明、タグ、主催アカウントと参加人数が誰でも見られます。匿名参加の開放後は参加者の表示名も掲載されます。</small></label>}
   </>;
 }
 

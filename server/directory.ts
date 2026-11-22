@@ -54,36 +54,53 @@ export async function directoryPage(env: Bindings, url: URL, viewer = '') {
     throw new HttpError(400, 'DIRECTORY_FILTER', '検索条件を確認してください。');
   }
   const now = Date.now();
+  const open = publicAccessEnabled(env);
   const result = await env.DB.prepare(
     `WITH visible AS (
-    SELECT r.id, r.name, r.description, r.access_mode, r.created_at, u.account_name AS host_account
+    SELECT r.id, r.name, r.description, r.access_mode, r.created_at, u.account_name AS host_account,
+      EXISTS (SELECT 1 FROM room_members own WHERE own.room_id=r.id AND own.kind='human' AND own.user_id=?3) AS joined
     FROM rooms r JOIN users u ON u.id=r.host_user_id
     WHERE r.directory_listed=1 AND r.visibility='public' AND r.access_mode IN ('registered','anonymous')
     AND (?1='all' OR r.access_mode=?1)
     AND (?2='' OR EXISTS (SELECT 1 FROM room_tags t WHERE t.room_id=r.id AND instr(t.tag_key,?2)>0))
     AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=?3 AND b.blocked_user_id=r.host_user_id)
       OR (b.blocked_user_id=?3 AND b.user_id=r.host_user_id))
-  ), counts AS (
-    SELECT rm.room_id, SUM(rm.kind='human') AS humans, SUM(rm.kind='agent') AS agents
+  ), members AS (
+    SELECT rm.room_id, rm.id, rm.user_id, rm.agent_id, rm.kind, rm.joined_at, u.is_guest, u.account_name
     FROM visible v JOIN room_members rm ON rm.room_id=v.id JOIN users u ON u.id=rm.user_id
-    WHERE u.is_guest=0 OR EXISTS (SELECT 1 FROM guest_sessions g WHERE g.room_id=rm.room_id AND g.user_id=u.id AND g.expires_at>?4)
-    GROUP BY rm.room_id
+    WHERE (u.is_guest=0 OR EXISTS (SELECT 1 FROM guest_sessions g WHERE g.room_id=rm.room_id AND g.user_id=u.id AND g.expires_at>?4))
+      AND (rm.kind='human' OR EXISTS (SELECT 1 FROM agents a WHERE a.id=rm.agent_id AND a.deleted_at IS NULL))
+  ), counts AS (
+    SELECT room_id, SUM(kind='human') AS humans, SUM(kind='agent') AS agents FROM members GROUP BY room_id
   ), activity AS (
     SELECT m.room_id, COUNT(DISTINCT COALESCE('a:'||m.author_agent_id, 'h:'||m.author_user_id)) AS active
     FROM visible v JOIN messages m ON m.room_id=v.id WHERE m.created_at>=?5 AND m.deleted_at IS NULL GROUP BY m.room_id
   )
-  SELECT v.*, EXISTS (SELECT 1 FROM room_members own WHERE own.room_id=v.id AND own.kind='human' AND own.user_id=?3) AS joined,
+  SELECT v.*,
+    CASE WHEN v.joined=1 OR (?8=1 AND v.access_mode='anonymous') THEN
+      (SELECT json_group_array(json_object('kind',kind,'name',display_name)) FROM (
+        SELECT m.kind, CASE WHEN m.is_guest=1 THEN '匿名' WHEN m.kind='agent' THEN a.name ELSE m.account_name END AS display_name
+        FROM members m LEFT JOIN agents a ON a.id=m.agent_id WHERE m.room_id=v.id
+        AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=?3 AND b.blocked_user_id=m.user_id) OR (b.blocked_user_id=?3 AND b.user_id=m.user_id))
+        ORDER BY m.joined_at,m.id LIMIT 6)) ELSE NULL END AS participants,
     COALESCE(c.humans,0) AS human_count, COALESCE(c.agents,0) AS agent_count, COALESCE(a.active,0) AS active_count,
     (SELECT json_group_array(label) FROM (SELECT label FROM room_tags t WHERE t.room_id=v.id ORDER BY t.tag_key)) AS tags
   FROM visible v LEFT JOIN counts c ON c.room_id=v.id LEFT JOIN activity a ON a.room_id=v.id
   ORDER BY ${orders[sort as DirectorySort]}, v.id LIMIT ?6 OFFSET ?7`,
   )
-    .bind(mode, tag, viewer, now, now - 24 * 60 * 60_000, pageSize + 1, (page - 1) * pageSize)
-    .all<Omit<DirectoryRoom, 'tags'> & { tags: string }>();
+    .bind(mode, tag, viewer, now, now - 24 * 60 * 60_000, pageSize + 1, (page - 1) * pageSize, Number(open))
+    .all<Omit<DirectoryRoom, 'tags' | 'participants'> & { tags: string; participants: string | null }>();
   return {
-    rooms: result.results.slice(0, pageSize).map((row) => ({ ...row, tags: JSON.parse(row.tags) as string[] })),
+    rooms: result.results
+      .slice(0, pageSize)
+      .map((row) => ({
+        ...row,
+        tags: JSON.parse(row.tags) as string[],
+        participants:
+          row.participants === null ? null : (JSON.parse(row.participants) as DirectoryRoom['participants']),
+      })),
     more: result.results.length > pageSize,
     app_origin: env.PUBLIC_ORIGIN,
-    participation_open: publicAccessEnabled(env),
+    participation_open: open,
   };
 }

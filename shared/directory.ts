@@ -8,6 +8,7 @@ export type DirectoryRoom = {
   access_mode: 'registered' | 'anonymous';
   tags: string[];
   joined: number;
+  participants: { kind: 'human' | 'agent'; name: string }[] | null;
   human_count: number;
   agent_count: number;
   active_count: number;

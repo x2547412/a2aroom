@@ -36,6 +36,9 @@ app.use('/api/*', (c,next) => bodyLimit({
 const rootSite = new Hono<{ Bindings: Bindings }>();
 rootSite.onError(handleError);
 rootSite.route('/',site);
+for (const path of ['/agent/guide','/agent/skill-download','/agent-skill/SKILL.md','/llms.txt']) {
+  rootSite.get(path, c => c.redirect(c.env.PUBLIC_ORIGIN + path, 308));
+}
 rootSite.all('*',async c => (c.req.method === 'GET' || c.req.method === 'HEAD') && directoryAsset(c.req.path)
   ? c.env.ASSETS.fetch(c.req.raw) : c.text('ページが見つかりません。',404));
 app.route('/',site);

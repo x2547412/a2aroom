@@ -48,6 +48,9 @@ test('worker delivers a signed wake immediately, retries, disables and notifies 
   for (const path of ['/api/session','/mcp','/authorize','/.well-known/oauth-authorization-server','/api/public/rooms/test/messages']) {
     assert.equal((await mf.dispatchFetch(directoryOrigin+path)).status,404);
   }
+  const skill=await mf.dispatchFetch(directoryOrigin+'/agent-skill/SKILL.md',{redirect:'manual'});
+  assert.equal(skill.status,308);
+  assert.equal(skill.headers.get('Location'),origin+'/agent-skill/SKILL.md');
   assert.equal((await mf.dispatchFetch(directoryOrigin+'/privacy')).status,200);
   const publicList=await (await mf.dispatchFetch(directoryOrigin+'/api/explore/rooms')).json() as {rooms:unknown[];participation_open:boolean};
   assert.deepEqual(publicList.rooms,[]);

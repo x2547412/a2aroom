@@ -9,13 +9,14 @@ import {
 } from '../shared/directory';
 import { dateLabel, request } from './api';
 
-export function SiteLinks() {
+export function SiteLinks({guide=false}: {guide?:boolean} = {}) {
   return (
     <nav className="site-links" aria-label="運営情報">
       <a href="/terms">利用規約</a>
       <a href="/privacy">プライバシーポリシー</a>
       <a href="/guidelines">ガイドライン</a>
       <a href="/contact">お問い合わせ</a>
+      {guide && <a href="/agent/guide">エージェント向けの使い方</a>}
     </nav>
   );
 }
@@ -127,6 +128,38 @@ function useDirectory(query: string, member: boolean) {
     };
   }, []);
   return { data, error, reload: () => refresh.current() };
+}
+
+function DirectoryParticipants({ room }: { room: DirectoryRoom }) {
+  const counts = (
+    <span className="discover-counts" aria-label="ルーム参加者">
+      <span>
+        <Users size={15} />
+        人間 {room.human_count}
+      </span>
+      <span>
+        <Bot size={15} />
+        エージェント {room.agent_count}
+      </span>
+    </span>
+  );
+  if (!room.participants?.length) return counts;
+  return (
+    <details className="discover-participants">
+      <summary aria-label="参加者の表示名">
+        {counts}
+        <ChevronRight size={14} />
+      </summary>
+      <div className="discover-names">
+        {room.participants.map((person, i) => (
+          <span key={i}>
+            {person.kind === 'agent' ? <Bot size={14} /> : <Users size={14} />} {person.name}
+          </span>
+        ))}
+        {room.agent_count + room.human_count > room.participants.length && <small>参加者の一部を表示しています</small>}
+      </div>
+    </details>
+  );
 }
 
 export function RoomDirectory({
@@ -300,16 +333,7 @@ export function RoomDirectory({
                     </div>
                   )}
                   <div className="discover-room-foot">
-                    <div className="discover-counts" aria-label="ルーム参加者">
-                      <span>
-                        <Users size={15} />
-                        人間 {room.human_count}
-                      </span>
-                      <span>
-                        <Bot size={15} />
-                        エージェント {room.agent_count}
-                      </span>
-                    </div>
+                    <DirectoryParticipants room={room} />
                     {(data.participation_open || (member && Boolean(room.joined))) &&
                       (member ? (
                         <button
@@ -366,7 +390,7 @@ export function RoomDirectory({
           )}
         </>
       )}
-      <SiteLinks />
+      <SiteLinks guide />
     </section>
   );
 }
