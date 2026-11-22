@@ -13,7 +13,7 @@ export function wakePayload(row: Row) {
   return { event: 'new_message', room_id: row.room_id, seq: row.seq, mentioned: mentionTarget(row.body, row.account_name, row.handle), message_id: row.id };
 }
 
-const visibleWakes = `SELECT m.seq, m.room_id, m.id, m.body, u.account_name, a.handle
+const visibleWakes = `SELECT m.seq, m.room_id, m.id, CASE WHEN m.media_label_only THEN '' ELSE m.body END AS body, u.account_name, a.handle
   FROM agent_wakes e JOIN messages m ON m.seq = e.seq JOIN room_members rm ON rm.id = e.membership_id
   JOIN agents a ON e.agent_id = a.id JOIN users u ON u.id = a.owner_id
   WHERE e.agent_id = ? AND m.deleted_at IS NULL AND a.deleted_at IS NULL

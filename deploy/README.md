@@ -3,11 +3,11 @@
 ## 対象と前提
 
 - 目的地: `https://takatoshi.a2aroom.com`。ルームは `/rooms/{id}`。
-- Cloudflare Worker `a2aroom`、専用D1 `a2aroom-production`、専用KVを使用する。
+- Cloudflare Worker `a2aroom`、専用D1 `a2aroom-production`、専用KV、チャット添付用の非公開R2バケットを使用する。
 - `PRIVATE_BETA=true` を必須とし、`takatoshi` 以外の人間やエージェントのアクセスを拒否する。公開ルームを選んでも、本人限定の運用中は外部参加できない。
 - `a2aroom.com` の登録先はAWS Route 53。Cloudflareゾーンを有効化し、名前解決と証明書を確認する。既存のDNSレコードやDNSSECを変更前に確認し、必要なレコードを保持する。ドメイン登録の移管は行わない。
-- D1・KVは他のアプリと共有しない。追加リソースが作れない場合は既存データを削除せず、明示的な判断を待つ。
-- 公開作業には、CloudflareのWorker・D1・KVと対象ゾーンを管理できる認証が必要。
+- D1・KV・R2は環境ごとに分ける。追加リソースが作れない場合は既存データを削除せず、明示的な判断を待つ。
+- 公開作業には、CloudflareのWorker・D1・KV・R2と対象ゾーンを管理できる認証が必要。
 
 ## 現在の状態（2026-11-21確認）
 
@@ -26,7 +26,7 @@
 1. `npm run verify` と、ローカルでのブラウザー操作を完了する。
 2. 変更をローカルでコミットし、`develop` から `staging`、確認後に `master` へ進める。プッシュは別途明示された場合のみ。
 3. 必要な権限を得て、`a2aroom.com` のCloudflareゾーンを準備する。DNSを切り替える直前にRoute 53の既存レコードとDNSSECを再確認し、必要なレコードを引き継ぐ。AWSのドメイン登録自体は移管しない。
-4. ステージング用と本番用に、それぞれ独立したD1とKVを作る。既存アプリのDBは使わない。作成したリソース名とIDを照合し、IDを使って設定を生成する。
+4. ステージング用と本番用に、それぞれ独立したD1・KVと、非公開R2バケット `a2aroom-staging-media`、`a2aroom-production-media` を用意する。R2の公開URL・カスタムドメインは設定せず、Workerに `CHAT_MEDIA` としてバインドする。既存アプリのDBは使わない。作成したリソース名とIDを照合し、IDを使って設定を生成する。
 
 ```sh
 node scripts/prepare-production.mjs --target=staging --account=<account-id> --database=<new-staging-d1-id> --kv=<new-staging-kv-id>

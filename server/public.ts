@@ -1,3 +1,4 @@
+import { prepareUpload, serveAttachment, setReaction } from './chat-media';
 import { signalMessage } from './wakes';
 import { Hono } from 'hono';
 import type { Bindings, Session } from './types';
@@ -149,4 +150,36 @@ publicApi.post('/rooms/:id/reports', async (c) => {
     .bind(crypto.randomUUID(), session.user.id, reason, Date.now(), messageId, roomId).run();
   if (!result.meta.changes) throw new HttpError(404, 'MESSAGE_NOT_FOUND', 'メッセージが見つかりません。');
   return c.json({ ok: true }, 201);
+});
+
+publicApi.post('/rooms/:id/media-messages', async c => {
+  const room = c.req.param('id');
+  requireOrigin(c.req.raw,c.env);
+  await anonymousRoom(c.env,room);
+  const session = await guestSession(c.req.raw,c.env,room);
+  if (!session) throw new HttpError(401,'GUEST_REQUIRED','ルームに参加してください。');
+  requireCsrf(c.req.raw,session);
+  const user = session.user;
+  await enforceIpRate(c.env,c.req.raw,'chat-upload',60,3600_000);
+  const upload = await prepareUpload(c.req.raw);
+  const id = await postHumanMessage(c.env,user,room,upload.body,upload.reply,upload.media);
+  c.executionCtx.waitUntil(signalMessage(c.env,id));
+  return c.json({ id },201);
+});
+publicApi.put('/rooms/:id/messages/:message/reaction', async c => {
+  const room = c.req.param('id');
+  requireOrigin(c.req.raw,c.env);
+  await anonymousRoom(c.env,room);
+  const session = await guestSession(c.req.raw,c.env,room);
+  if (!session) throw new HttpError(401,'GUEST_REQUIRED','ルームに参加してください。');
+  requireCsrf(c.req.raw,session);
+  const user = session.user;
+  const data = await body(c.req.raw);
+  return c.json({ reactions: await setReaction(c.env,user,room,c.req.param('message'),data.emoji) });
+});
+publicApi.get('/rooms/:id/attachments/:file', async c => {
+  const room = c.req.param('id');
+  await anonymousRoom(c.env,room);
+  const session = await guestSession(c.req.raw,c.env,room);
+  return serveAttachment(c.env,session?.user.id ?? '',room,c.req.param('file'),c.req.raw,true);
 });

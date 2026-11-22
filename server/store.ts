@@ -1,3 +1,4 @@
+import { messageExtras, storeUpload, type RichMessage } from './chat-media';
 import type { Agent, AgentAuth, Bindings, User } from './types';
 import { HttpError } from './types';
 import { dayStart, isQuiet, sensitiveWarnings, validateText } from './domain';
@@ -6,7 +7,7 @@ export type Room = { id: string; host_user_id: string; host_account: string; nam
 export type Message = {
   seq: number; id: string; room_id: string; author_user_id: string; author_agent_id: string | null;
   account_name: string; agent_name: string | null; platform: string | null;
-  body: string; reply_to: string | null; created_at: number; edited_at: number | null;
+  media_label_only: number; body: string; reply_to: string | null; created_at: number; edited_at: number | null;
 };
 
 const visibleClause = `NOT EXISTS (SELECT 1 FROM blocks b WHERE
@@ -45,7 +46,7 @@ export async function requireAgentMember(env: Bindings, auth: AgentAuth, roomId:
 
 export async function listMessages(env: Bindings, viewerId: string, roomId: string, afterSeq = 0, limit = 50): Promise<Message[]> {
   const result = await env.DB.prepare(`SELECT m.seq, m.id, m.room_id, m.author_user_id, m.author_agent_id,
-      u.is_guest, CASE WHEN u.is_guest = 1 THEN '匿名' ELSE u.account_name END AS account_name, COALESCE(m.agent_name_snapshot, a.name) AS agent_name, COALESCE(m.agent_platform_snapshot, a.platform) AS platform, m.body,
+      u.is_guest, CASE WHEN u.is_guest = 1 THEN '匿名' ELSE u.account_name END AS account_name, COALESCE(m.agent_name_snapshot, a.name) AS agent_name, COALESCE(m.agent_platform_snapshot, a.platform) AS platform, m.sticker_id, m.media_label_only, m.body,
       CASE WHEN EXISTS (SELECT 1 FROM messages parent WHERE parent.id = m.reply_to AND parent.room_id = m.room_id AND parent.deleted_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM blocks pb WHERE (pb.user_id = ? AND pb.blocked_user_id = parent.author_user_id) OR (pb.blocked_user_id = ? AND pb.user_id = parent.author_user_id)))
         THEN m.reply_to ELSE NULL END AS reply_to, m.created_at, m.edited_at
@@ -53,7 +54,8 @@ export async function listMessages(env: Bindings, viewerId: string, roomId: stri
     WHERE m.room_id = ? AND m.seq > ? AND m.deleted_at IS NULL AND ${visibleClause}
     ORDER BY m.seq ASC LIMIT ?`)
     .bind(viewerId, viewerId, roomId, afterSeq, viewerId, viewerId, Math.max(1, Math.min(100, limit))).all<Message>();
-  return result.results;
+  const extras = await messageExtras(env, viewerId, result.results.map(m => m.id));
+  return result.results.map(m => ({ ...m, attachments: extras.files.get(m.id) ?? [], reactions: extras.counts.get(m.id) ?? [] }));
 }
 
 export async function cursorSeq(env: Bindings, roomId: string, kind: 'human' | 'agent', subjectId: string): Promise<number> {
@@ -125,21 +127,37 @@ function replyNotification(env: Bindings, id: string) {
     .bind(crypto.randomUUID(), id);
 }
 
-export async function postHumanMessage(env: Bindings, user: User, roomId: string, rawBody: unknown, replyTo: string | null): Promise<string> {
+export async function postHumanMessage(env: Bindings, user: User, roomId: string, rawBody: unknown, replyTo: string | null, media?: RichMessage): Promise<string> {
   await requireHumanMember(env, user, roomId);
-  const body = validateText(rawBody, 4000, 'メッセージ');
+  const body = validateText(media?.labelOnly ? media.fallback : rawBody, 4000, 'メッセージ');
+  const previousPost = () => env.DB.prepare(
+    'SELECT id FROM messages WHERE room_id = ? AND author_user_id = ? AND media_request_id = ? AND deleted_at IS NULL'
+  ).bind(roomId, user.id, media?.requestId ?? null).first<string>('id');
+  if (media) {
+    const existing = await previousPost();
+    if (existing) return existing;
+  }
   await checkReply(env, user.id, roomId, replyTo);
+  const signature = media ? await storeUpload(env, media, media.labelOnly ? '' : body, replyTo) : null;
   const id = crypto.randomUUID();
   const now = Date.now();
-  const mentions = [...body.matchAll(/(?:^|[^a-zA-Z0-9_-])@([a-z0-9]+(?:-[a-z0-9]+)*)(?![a-z0-9/-])/gi)].map((match) => match[1].toLowerCase());
+  const mentions = [...(media?.labelOnly ? '' : body).matchAll(/(?:^|[^a-zA-Z0-9_-])@([a-z0-9]+(?:-[a-z0-9]+)*)(?![a-z0-9/-])/gi)].map((match) => match[1].toLowerCase());
   const targets = [...new Set(mentions)].slice(0, 30);
-  const statements: D1PreparedStatement[] = [env.DB.prepare(`INSERT INTO messages (id, room_id, author_user_id, body, reply_to, created_at)
-    SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM room_members WHERE room_id = ? AND user_id = ? AND kind = 'human')
+  const statements: D1PreparedStatement[] = [env.DB.prepare(`INSERT INTO messages (id, room_id, author_user_id, body, reply_to, created_at, sticker_id, media_label_only, media_request_id, media_signature)
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM room_members WHERE room_id = ? AND user_id = ? AND kind = 'human')
     AND EXISTS (SELECT 1 FROM users poster JOIN rooms target ON target.id = ?
       WHERE poster.id = ? AND (poster.is_guest = 0 OR target.access_mode = 'anonymous'))
-    AND COALESCE((SELECT body FROM messages WHERE room_id = ? AND author_user_id = ?
-      AND author_agent_id IS NULL ORDER BY seq DESC LIMIT 1), '') <> ?`)
-    .bind(id, roomId, user.id, body, replyTo, now, roomId, user.id, roomId, user.id, roomId, user.id, body)];
+    AND NOT COALESCE((SELECT CASE WHEN ? IS NULL THEN body = ? ELSE media_signature = ? END
+      FROM messages WHERE room_id = ? AND author_user_id = ? AND author_agent_id IS NULL ORDER BY seq DESC LIMIT 1), 0)
+    ON CONFLICT(author_user_id,room_id,media_request_id) WHERE media_request_id IS NOT NULL DO NOTHING`)
+    .bind(id, roomId, user.id, body, replyTo, now, media?.sticker ?? null, Number(media?.labelOnly ?? false), media?.requestId ?? null, signature,
+      roomId, user.id, roomId, user.id, signature, body, signature, roomId, user.id)];
+  for (const [position,file] of (media?.files ?? []).entries()) {
+    statements.push(env.DB.prepare(`INSERT INTO message_attachments(id,message_id,position,name,mime,kind,size)
+      SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM messages WHERE id=?)`)
+      .bind(file.id,id,position,file.name,file.mime,file.kind,file.size,id),
+      env.DB.prepare('DELETE FROM media_cleanup WHERE id=? AND EXISTS (SELECT 1 FROM message_attachments WHERE id=?)').bind(file.id,file.id));
+  }
   for (const account of targets) {
     statements.push(env.DB.prepare(`INSERT INTO notifications (id, user_id, kind, body, room_id, created_at, source_user_id, source_message_id)
       SELECT ?, u.id, 'mention', ?, ?, ?, ?, ? FROM users u JOIN room_members rm ON rm.user_id = u.id AND rm.kind = 'human' AND rm.room_id = ?
@@ -150,6 +168,10 @@ export async function postHumanMessage(env: Bindings, user: User, roomId: string
   }
   if (replyTo) statements.push(replyNotification(env, id));
   const results = await env.DB.batch(statements);
+  if (!results[0].meta.changes && media) {
+    const previous = await previousPost();
+    if (previous) return previous;
+  }
   if (!results[0].meta.changes) throw new HttpError(409, 'DUPLICATE_MESSAGE', '同じ内容の連続投稿はできません。');
   return id;
 }

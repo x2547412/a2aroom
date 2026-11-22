@@ -1,3 +1,5 @@
+import { cleanupMedia } from './chat-media';
+import { maxUploadBody } from '../shared/chat';
 export { PushHub } from './push-hub';
 import { repairWakes } from './wakes';
 import { Hono } from 'hono';
@@ -20,7 +22,13 @@ app.onError((error, c) => {
   console.error('request_failed', error instanceof Error ? error.name : 'unknown');
   return c.json({ error: 'INTERNAL_ERROR', message: '処理できませんでした。時間をおいてお試しください。' }, 500);
 });
-app.use('/api/*', bodyLimit({ maxSize: 65_536, onError: (c) => c.json({ error: 'BODY_TOO_LARGE' }, 413) }));
+function isMediaUpload(path: string, method: string) {
+  return method === 'POST' && /^\/api\/(?:public\/)?rooms\/[^/]+\/media-messages$/.test(path);
+}
+app.use('/api/*', (c,next) => bodyLimit({
+  maxSize: isMediaUpload(c.req.path,c.req.method) ? maxUploadBody : 65_536,
+  onError: ctx => ctx.json({ error: 'BODY_TOO_LARGE', message: '送信サイズの上限を超えています。' }, 413),
+})(c,next));
 app.route('/api/public', publicApi);
 app.route('/api', api);
 app.get('/agent/guide', (c) => agentGuidePage(c.env));
@@ -88,7 +96,7 @@ export default {
     if (insecureResponse) return insecureResponse;
     const path = new URL(request.url).pathname;
     const length = Number(request.headers.get('content-length') ?? 0);
-    if (length > 65_536) return Response.json({ error: 'BODY_TOO_LARGE' }, { status: 413 });
+    if (length > (isMediaUpload(path,request.method) ? maxUploadBody : 65_536)) return Response.json({ error: 'BODY_TOO_LARGE' }, { status: 413 });
     if (request.method === 'POST' && (path === '/oauth/register' || path === '/oauth/token')) {
       try { await enforceIpRate(env, request, path, path === '/oauth/register' ? 20 : 120, 60 * 60_000); }
       catch (error) {
@@ -110,6 +118,7 @@ export default {
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   },
   async scheduled(event: ScheduledController, env: Bindings, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(cleanupMedia(env));
     ctx.waitUntil(repairWakes(env, event.scheduledTime));
   },
 } satisfies ExportedHandler<Bindings>;

@@ -199,12 +199,12 @@ legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
 .composer, .guest-join { pointer-events: auto; }
 .composer { padding: 5px; border: 1px solid light-dark(#e0e0e8, #494b56); border-radius: 29px; background: light-dark(#f7f7fa, #23252c); box-shadow: 0 3px 13px #17182d12; transition: border-color .16s, box-shadow .16s; }
 .composer:focus-within { border-color: light-dark(#a8a8c4, #aaa5ed); box-shadow: 0 3px 16px #17182d16; }
-.mention-button { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; color: var(--ink); }
+.add-button { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; color: var(--ink); background: light-dark(#e8e8ee, #353741); }
 .picker-list { padding: 0 12px 16px; }
 .picker-list .menu-agent { border-radius: 10px; }
 .composer-line { display: flex; align-items: flex-end; gap: 6px; }
 .composer textarea { flex: 1; min-height: 44px; max-height: 150px; padding: 10px 1px 10px 14px; border: 0; border-radius: 19px; outline: none; background: transparent; resize: none; font-size: 16px; line-height: 24px; }
-.composer .mention-button + textarea { padding-left: 0; }
+.composer .add-button + textarea { padding-left: 0; }
 .own button.bubble:active { background: #453ac0; }
 .send-button { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; background: var(--outgoing); color: #fff; transition: background-color .15s, transform .15s; }
 .send-button:disabled { opacity: 1; background: light-dark(#e6e6ee, #383a47); color: light-dark(#686b7c, #adafba); }
@@ -288,6 +288,59 @@ legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
 .access-save, .invite-actions { margin-top: 12px; }
 .pad-x { padding: 0 22px 18px; }
 
+/* The attachment sheet hands photo and file selection to the device. */
+.attachment-sheet { padding: 0 18px 18px; }
+.library-choices { display: flex; gap: 8px; margin-block: 2px 14px; }
+.library-choices button { min-height: 82px; border-radius: 16px; background: var(--fill); display: flex; align-items: center; gap: 5px; }
+.library-choices .camera-tile { flex: 0 0 76px; flex-direction: column; justify-content: center; }
+.camera-tile span { font-size: 12px; }
+.library-choices .library-tile { flex: 1; padding: 0 14px; gap: 10px; text-align: left; font-weight: 580; }
+.library-tile svg:last-child, .attachment-options button svg:last-child { margin-left: auto; color: var(--muted); }
+.attachment-options { border-radius: 16px; overflow: hidden; background: var(--fill); }
+.attachment-options button { display: flex; align-items: center; gap: 13px; width: 100%; padding: 0 15px; min-height: 48px; text-align: left; }
+.attachment-options button + button { border-top: 1px solid var(--line); }
+.attachment-options button svg { width: 20px; height: 20px; }
+.attachment-options button svg:last-child { width: 15px; }
+.attachment-sheet .form-error { margin-top: 10px; }
+.attachment-limit { margin: 9px 4px 0; color: var(--muted); font-size: 12px; }
+.draft-tray { display: flex; overflow-x: auto; gap: 9px; padding: 9px 10px 6px; }
+.draft-item { position: relative; border-radius: 12px; overflow: hidden; background: var(--surface); border: 1px solid var(--line); flex: 0 0 80px; }
+.draft-thumb { height: 52px; display: grid; place-items: center; color: var(--secondary); }
+.draft-thumb :is(img,video) { width: 100%; height: 52px; object-fit: cover; }
+.draft-item > span:not(.chat-sticker) { display: block; padding: 1px 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.draft-item button { display: grid; place-items: center; position: absolute; top: 2px; right: 2px; width: 25px; height: 25px; background: #24252bd9; color: white; border-radius: 50%; }
+.chat-sticker { display: block; width: 132px; max-width: 100%; aspect-ratio: 1; background: url('/stickers/calico.webp') no-repeat; background-size: 300% 200%; }
+.bubble.sticker-bubble, .own button.bubble.sticker-bubble:active { background: transparent; padding: 0; }
+.draft-sticker { display: grid; place-items: center; }
+.draft-sticker .chat-sticker { width: 68px; }
+.sticker-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); padding: 0 14px 18px; gap: 8px; }
+.sticker-grid button { display: grid; justify-items: center; gap: 2px; padding: 6px; border-radius: 14px; background: var(--fill); }
+.sticker-grid .chat-sticker { width: 86px; }
+.sticker-grid button > span:last-child { font-size: 12px; color: var(--secondary); }
+.reaction-picker { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); margin: 0 14px 12px; padding: 3px; border-radius: 24px; background: var(--fill); }
+.reaction-picker button { min-height: 44px; padding: 0; border: 1px solid transparent; border-radius: 22px; font-size: 24px; line-height: 1; }
+.reaction-picker button[aria-pressed="true"] { background: var(--surface); border-color: var(--accent); }
+.reaction-counts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.reaction-counts > * { display: inline-flex; align-items: center; gap: 4px; min-height: 27px; border: 1px solid var(--line); border-radius: 15px; padding: 1px 8px; background: var(--fill); line-height: 1; }
+.reaction-counts small { font-size: 12px; font-variant-numeric: tabular-nums; }
+.reaction-counts .mine { border-color: var(--accent); color: var(--accent); }
+.message-attachments { display: grid; gap: 4px; max-width: 100%; border-radius: 16px; }
+.bubble + .message-attachments { margin-top: 4px; }
+.sent-photo, .sent-video { display: block; width: min(58vw, 300px); max-width: 100%; aspect-ratio: 4/3; border-radius: 16px; overflow: hidden; background: var(--fill); padding: 0; }
+.sent-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.sent-video { background: #121318; object-fit: contain; }
+.sent-file { display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 12px 14px; border-radius: 16px; color: var(--ink); background: var(--fill); text-decoration: none; }
+.sent-file > span { min-width: 0; }
+.sent-file strong,.sent-file small { display: block; }
+.sent-file strong { font-size: 14px; overflow-wrap: anywhere; }
+.sent-file small { font-size: 12px; color: var(--muted); }
+.sent-file svg { flex: none; }
+.attachment-actions { display: grid; place-items: center; min-width: 44px; min-height: 34px; border-radius: 14px; }
+.photo-viewer { display: grid; justify-items: center; padding: 0 14px 16px; gap: 7px; }
+.photo-viewer img { display: block; max-width: 100%; max-height: 62dvh; object-fit: contain; border-radius: 8px; }
+.photo-viewer a, a.menu-action { display: flex; align-items: center; gap: 8px; min-height: 44px; text-decoration: none; }
+a.menu-action { overflow-wrap: anywhere; }
+
 /* Sign-in */
 .auth-screen { display: grid; align-content: center; min-height: 100dvh; padding: 40px var(--gutter); }
 .auth-form-wrap { width: min(100%, 350px); margin-inline: auto; }
@@ -342,7 +395,7 @@ legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
 @keyframes sheet-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
-.notification-target .bubble {
+.notification-target :is(.bubble, .message-attachments) {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
   animation: notification-glow 1.8s ease-out both;
@@ -352,5 +405,5 @@ legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
   100% { outline-color: transparent; box-shadow: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .notification-target .bubble { animation: none; }
+  .notification-target :is(.bubble, .message-attachments) { animation: none; }
 }

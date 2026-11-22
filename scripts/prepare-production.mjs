@@ -34,6 +34,7 @@ const config = {
   observability: { enabled: true, redact_query_string: true, logs: { enabled: true, invocation_logs: false }, traces: { enabled: false } },
   assets: { directory: '../../dist/client', binding: 'ASSETS', run_worker_first: true, not_found_handling: 'single-page-application' },
   d1_databases: [{ binding: 'DB', database_name: staging ? 'a2aroom-staging' : 'a2aroom-production', database_id: databaseId, migrations_dir: '../../migrations' }],
+  r2_buckets: [{ binding: 'CHAT_MEDIA', bucket_name: `a2aroom-${target}-media` }],
   kv_namespaces: [{ binding: 'OAUTH_KV', id: kvId }],
   vars: { ENVIRONMENT: 'production', PRIVATE_BETA: 'true', OWNER_ACCOUNT: 'takatoshi', PUBLIC_ORIGIN: `https://${hostname}` },
 };

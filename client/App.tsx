@@ -1,6 +1,8 @@
+import { AttachmentSheet, AttachmentView, DraftTray, ReactionCounts, ReactionPicker, Sticker, StickerPicker, attachmentUrl, chatPost, type MediaDraft } from './ChatMedia';
+import { maxFileBytes, maxFiles, uploadLimitLabel, type Attachment, type Reaction, type StickerId } from '../shared/chat';
 import { WebhookSettings } from './WebhookSettings';
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, AtSign, Ban, Bell, ContactRound, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, Globe2, Image as ImageIcon, KeyRound, Link2, LockKeyhole, LogOut, MessageCircle, MoreHorizontal, Palette, Pencil, Plus, Reply, Settings2, Send, ShieldCheck, Smartphone, SquarePen, Terminal, Trash2, UserRound, Users, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Download, Ban, Bell, ContactRound, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, Globe2, Image as ImageIcon, KeyRound, Link2, LockKeyhole, LogOut, MessageCircle, MoreHorizontal, Palette, Pencil, Plus, Reply, Settings2, Send, ShieldCheck, Smartphone, SquarePen, Terminal, Trash2, UserRound, Users, X } from 'lucide-react';
 import { ApiError, dateLabel, publicRequest, request, setCsrf, time, type AccessMode, type Agent, type Connection, type Member, type Message, type Notice, type Room, type SessionResponse, type User } from './api';
 import { RoomInbox, RoomFaces, RoomRows } from './RoomList';
 import { Avatar, ImageContext, PlatformIcon, imageSource, type ImageKind, type ImageVersions } from './Avatar';
@@ -474,15 +476,16 @@ function InviteView({ code, onAccept, onCancel }: { code: string; onAccept: (id:
 
 const dayFormatter = new Intl.DateTimeFormat('ja-JP', { month: 'long', day: 'numeric', weekday: 'short' });
 
-function MessageBubble({ children, onActions }: { children: ReactNode; onActions?: () => void }) {
+function MessageBubble({ children, onActions, stickerOnly = false }: { children: ReactNode; onActions?: () => void; stickerOnly?: boolean }) {
   const press = useRef<{ x: number; y: number; timer: number } | null>(null);
   const cancel = () => {
     if (press.current) window.clearTimeout(press.current.timer);
     press.current = null;
   };
   useEffect(() => cancel, []);
-  if (!onActions) return <div className="bubble">{children}</div>;
-  return <button type="button" className="bubble" aria-haspopup="dialog" onClick={onActions}
+  const bubbleClass = stickerOnly ? 'bubble sticker-bubble' : 'bubble';
+  if (!onActions) return <div className={bubbleClass}>{children}</div>;
+  return <button type="button" className={bubbleClass} aria-haspopup="dialog" onClick={onActions}
     onContextMenu={(event) => { event.preventDefault(); cancel(); onActions(); }}
     onPointerDown={(event) => {
       cancel();
@@ -498,11 +501,21 @@ function MessageBubble({ children, onActions }: { children: ReactNode; onActions
 
 type MessageFocus = { room: string; message: string };
 
-function Chat({ user, detail, messages, focus, hasOlder, loadingOlder, onOlder, onSend, onEdit, onDelete, onReport, onBlock, canSend = true, onJoin, joining = false }: { focus?: MessageFocus | null; user: User; detail: RoomDetail; messages: Message[]; hasOlder: boolean; loadingOlder: boolean; onOlder: () => void; onSend: (body: string, replyTo: string | null) => Promise<boolean>; onEdit?: (message: Message, body: string) => void; onDelete?: (message: Message) => void; onReport?: (message: Message) => void; onBlock?: (message: Message) => void; canSend?: boolean; onJoin?: () => void; joining?: boolean }) {
+function Chat({ user, detail, messages, focus, hasOlder, loadingOlder, onOlder, onSend, onReact, onEdit, onDelete, onReport, onBlock, canSend = true, onJoin, joining = false }: { focus?: MessageFocus | null; user: User; detail: RoomDetail; messages: Message[]; hasOlder: boolean; loadingOlder: boolean; onOlder: () => void; onSend: (body: string, replyTo: string | null, media?: MediaDraft) => Promise<boolean>; onReact: (message: Message, emoji: string | null) => Promise<void>; onEdit?: (message: Message, body: string) => void; onDelete?: (message: Message) => void; onReport?: (message: Message) => void; onBlock?: (message: Message) => void; canSend?: boolean; onJoin?: () => void; joining?: boolean }) {
   const [body, setBody] = useState('');
   const [reply, setReply] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [sheet, setSheet] = useState<'attachments' | 'stickers' | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [sticker, setSticker] = useState<StickerId | null>(null);
+  const [photo, setPhoto] = useState<Attachment | null>(null);
+  const [fileError, setFileError] = useState('');
+  const [reacting, setReacting] = useState(false);
+  const { publicRoomId } = useContext(ImageContext);
+  const fileUrl = (file: Attachment) => attachmentUrl(detail.room.id, file.id, Boolean(publicRoomId));
+  const submission = useRef<{ files: File[]; sticker: StickerId | null; body: string; reply: string | null; id: string } | null>(null);
+  const hasContent = Boolean(body.trim() || files.length || sticker);
   const [actionError, setActionError] = useState('');
   const selection = useRef({ start: 0, end: 0 });
   const [actionId, setActionId] = useState<string | null>(null);
@@ -550,10 +563,40 @@ function Chat({ user, detail, messages, focus, hasOlder, loadingOlder, onOlder, 
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !body.trim()) return;
+    if (busy || !hasContent) return;
+    const replyId = reply?.id ?? null;
+    let draft: MediaDraft | undefined;
+    if (files.length || sticker) {
+      const previous = submission.current;
+      const same = previous && previous.files === files && previous.sticker === sticker && previous.body === body && previous.reply === replyId;
+      const requestId = same ? previous.id : crypto.randomUUID();
+      submission.current = { files, sticker, body, reply: replyId, id: requestId };
+      draft = { files, sticker, requestId };
+    }
     setBusy(true); follow.current = true;
-    try { if (await onSend(body, reply?.id ?? null)) { setBody(''); setReply(null); } }
-    finally { setBusy(false); }
+    try {
+      if (await onSend(body, replyId, draft)) {
+        setBody(''); setReply(null); setFiles([]); setSticker(null); submission.current = null;
+      }
+    } finally { setBusy(false); }
+  }
+  function addFiles(additions: File[]) {
+    const next = [...files, ...additions];
+    if (next.some(file => file.size === 0)) { setFileError('空のファイルは送信できません。'); return; }
+    if (next.length > maxFiles || next.reduce((sum, file) => sum + file.size, 0) > maxFileBytes) {
+      setFileError(uploadLimitLabel); return;
+    }
+    setFiles(next); setFileError(''); setSheet(null);
+  }
+  function openActions(message: Message) {
+    setActionError(''); setActionId(message.id);
+  }
+  async function chooseReaction(emoji: string | null) {
+    if (!selected || reacting) return;
+    setReacting(true); setActionError('');
+    try { await onReact(selected, emoji); setActionId(current => current === selected.id ? null : current); }
+    catch (cause) { setActionError(cause instanceof Error ? cause.message : 'リアクションを保存できませんでした。'); }
+    finally { setReacting(false); }
   }
   const mentionable = detail.members.filter((member) =>
     (member.kind === 'agent' ? Boolean(member.handle) : member.user_id !== user.id) && /^[a-z0-9-]+$/i.test(member.account_name));
@@ -609,11 +652,17 @@ function Chat({ user, detail, messages, focus, hasOlder, loadingOlder, onOlder, 
                 {!own && <div className="message-author"><strong>{sender}</strong>
                   {agent && <span className="platform-label" title="利用者が設定した接続環境"><PlatformIcon agentId={message.author_agent_id} fallback={false} />{message.platform}</span>}
                 </div>}
-                <MessageBubble onActions={canSend ? () => { setActionError(''); setActionId(message.id); } : undefined}>
+                {(message.sticker_id || !message.media_label_only || target) && <MessageBubble stickerOnly={Boolean(message.sticker_id && message.media_label_only && !target)} onActions={canSend ? () => openActions(message) : undefined}>
                   {target && <span className="reply-context"><Reply size={13} aria-label="返信先" /><span>{target.body}</span></span>}
-                  {message.body.split(/(@[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9-]+)?)/gi).map((part, i) => part.startsWith('@') ? <span className="mention" key={i}>{part}</span> : part)}
-                </MessageBubble>
+                  {message.sticker_id && <Sticker id={message.sticker_id} />}
+                  {!message.media_label_only && message.body.split(/(@[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9-]+)?)/gi).map((part, i) => part.startsWith('@') ? <span className="mention" key={i}>{part}</span> : part)}
+                </MessageBubble>}
+                {Boolean(message.attachments?.length) && <div className="message-attachments">
+                  {message.attachments?.map(file => <AttachmentView file={file} key={file.id} url={fileUrl(file)} onPhoto={() => setPhoto(file)} />)}
+                </div>}
+                <ReactionCounts items={message.reactions} onActions={canSend ? () => openActions(message) : undefined} />
                 <div className="message-meta">
+                  {canSend && Boolean(message.attachments?.length) && <button type="button" className="attachment-actions" aria-label="メッセージの操作" aria-haspopup="dialog" onClick={() => openActions(message)}><MoreHorizontal size={18} /></button>}
                   <time dateTime={new Date(message.created_at).toISOString()}>{time(message.created_at)}</time>{message.edited_at && <span>編集済み</span>}
                   {Boolean(message.read_by?.length) && <span className="read-receipt" title="エージェントがメッセージを取得しました">既読 {message.read_by?.map((reader) => reader.account_name === user.account_name ? reader.agent_name : `${reader.account_name}の${reader.agent_name}`).join('、')}</span>}
 
@@ -626,12 +675,22 @@ function Chat({ user, detail, messages, focus, hasOlder, loadingOlder, onOlder, 
     </div>
     <div className="composer-area" ref={composerArea}>{!canSend ? <div className="guest-join"><button className="primary-button" disabled={joining} onClick={onJoin}>{joining ? '参加中…' : '匿名で参加'}</button></div> :
       <form className="composer" onSubmit={submit}>
-        {reply && <div className="reply-preview"><Reply size={16} /><span><strong>{reply.agent_name || reply.account_name}に返信</strong>{reply.body}</span><button type="button" aria-label="返信をやめる" onClick={() => setReply(null)}><X size={16} /></button></div>}
-        <div className="composer-line">{mentionable.length > 0 && <button type="button" className="mention-button" aria-label="メンションする相手を選ぶ" aria-haspopup="dialog" onClick={startMention}><AtSign size={21} /></button>}<textarea ref={composerInput} value={body} onChange={(event) => setBody(event.target.value)} placeholder="メッセージを入力" maxLength={4000} rows={1} aria-label="メッセージ" onKeyDown={(event) => {
+        {reply && <div className="reply-preview"><Reply size={16} /><span><strong>{reply.agent_name || reply.account_name}に返信</strong>{reply.body}</span><button type="button" disabled={busy} aria-label="返信をやめる" onClick={() => setReply(null)}><X size={16} /></button></div>}
+        <DraftTray files={files} sticker={sticker} disabled={busy} onRemove={index => setFiles(previous => previous.filter((_, i) => i !== index))} onRemoveSticker={() => setSticker(null)} />
+        <div className="composer-line"><button type="button" className="add-button" aria-label="添付とスタンプ" aria-haspopup="dialog" disabled={busy} onClick={() => { setFileError(''); setSheet('attachments'); }}><Plus size={22} /></button><textarea readOnly={busy} ref={composerInput} value={body} onChange={(event) => setBody(event.target.value)} placeholder="メッセージを入力" maxLength={4000} rows={1} aria-label="メッセージ" onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
-        }} /><button className="send-button" disabled={busy || !body.trim()} aria-label="送信"><Send size={20} strokeWidth={1.9} /></button></div>
+        }} /><button className="send-button" disabled={busy || !hasContent} aria-label={busy ? '送信中' : '送信'} aria-busy={busy}><Send size={20} strokeWidth={1.9} /></button></div>
       </form>}
     </div>
+    {sheet === 'attachments' && <Modal title="ライブラリ" onClose={() => setSheet(null)}>
+      <AttachmentSheet error={fileError} onFiles={addFiles} onStickers={() => setSheet('stickers')} onMention={mentionable.length ? () => { setSheet(null); startMention(); } : undefined} />
+    </Modal>}
+    {sheet === 'stickers' && <Modal title="スタンプ" onClose={() => setSheet(null)}>
+      <StickerPicker onSelect={id => { setSticker(id); setSheet(null); }} />
+    </Modal>}
+    {photo && <Modal title="写真" onClose={() => setPhoto(null)}><div className="photo-viewer">
+      <img src={fileUrl(photo)} alt={photo.name} /><a href={fileUrl(photo) + '?download'} download={photo.name}><Download size={17} />写真を保存</a>
+    </div></Modal>}
     {picking && <Modal title="メンション" onClose={() => setPicking(false)}><div className="picker-list">
       {mentionable.map((member) => <button className="menu-agent" key={member.id} onClick={() => insertMention(member)}>
         <Avatar name={member.agent_name || member.account_name} agent={member.kind === 'agent'} subjectId={member.agent_id || member.user_id} />
@@ -639,9 +698,11 @@ function Chat({ user, detail, messages, focus, hasOlder, loadingOlder, onOlder, 
       </button>)}{actionError && <p className="form-error" role="alert">{actionError}</p>}
     </div></Modal>}
     {selected && <Modal title="メッセージの操作" onClose={() => setActionId(null)}>
+      <ReactionPicker current={selected.reactions} busy={reacting} onChoose={emoji => void chooseReaction(emoji)} />
       <p className="action-excerpt">{selected.body}</p><div className="action-list">
         <button className="menu-action" onClick={() => action(() => replyTo(selected))}><Reply size={18} />返信</button>
         <button className="menu-action" onClick={() => void copyMessage(selected)}><Copy size={18} />コピー</button>
+        {selected.attachments?.filter(file => file.kind === 'video').map(file => <a key={file.id} className="menu-action" href={fileUrl(file) + '?download'} download={file.name}><Download size={18} />{file.name}を保存</a>)}
         {actionError && <p className="form-error" role="alert">{actionError}</p>}
         {selected.author_user_id === user.id ? <>
           {onEdit && <button className="menu-action" onClick={() => action(() => { const text = window.prompt('メッセージを編集', selected.body); if (text !== null) onEdit(selected, text); })}><Pencil size={18} />編集</button>}
@@ -705,9 +766,15 @@ function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () =>
     try { await publicRequest(`${path}/session/end`, { method: 'POST', csrf: guest.csrf }); setGuest({ active: false }); }
     catch (cause) { setError(cause instanceof Error ? cause.message : '退出できませんでした。'); }
   }
-  async function send(text: string, replyTo: string | null): Promise<boolean> {
+  async function react(message: Message, emoji: string | null) {
+    if (!guest.active) throw new Error('ルームに参加してください。');
+    const result = await publicRequest<{ reactions: Reaction[] }>(`${path}/messages/${message.id}/reaction`, { method: 'PUT', csrf: guest.csrf, body: { emoji } });
+    setMessages(previous => previous.map(m => m.id === message.id ? { ...m, reactions: result.reactions } : m));
+  }
+  async function send(text: string, replyTo: string | null, media?: MediaDraft): Promise<boolean> {
     if (!guest.active) return false;
-    try { await publicRequest(`${path}/messages`, { method: 'POST', csrf: guest.csrf, body: { body: text, reply_to: replyTo } }); await load(); return true; }
+    const post = chatPost(text, replyTo, media);
+    try { await publicRequest(path + post.path, { method: 'POST', csrf: guest.csrf, body: post.body }); await load(); return true; }
     catch (cause) { setError(cause instanceof Error ? cause.message : '送信できませんでした。'); return false; }
   }
   async function older() {
@@ -731,7 +798,7 @@ function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () =>
         <button className="outline-button compact" onClick={onLogin}>ログイン</button></div>
     </div></header>
     {showInfo && room && <Modal title={room.name} onClose={() => setShowInfo(false)}><div className="detail-section"><p>主催 {room.host_account} · {accessLabel(room.access_mode)}</p>{room.description && <p>{room.description}</p>}</div></Modal>}
-    <main className="main-panel">{error && <div className="global-error" role="alert"><span>{error}</span><button aria-label="閉じる" onClick={() => setError('')}><X size={16} /></button></div>}{unavailable ? <div className="welcome-panel"><h1>ルームを開けません</h1><p>参加にはログインまたは招待が必要な場合があります。</p><button className="outline-button" onClick={onLogin}>ログイン</button></div> : room ? <Chat user={{ id: guest.active ? guest.user_id : '', account_name: '匿名', email: '' }} detail={{ room, members: [] }} messages={messages} hasOlder={hasOlder} loadingOlder={loadingOlder} onOlder={() => void older()} onSend={send} canSend={guest.active} onJoin={() => void join()} joining={joining} onReport={guest.active ? (message) => void report(message) : undefined} /> : <div className="loading-screen">読み込み中…</div>}</main></div></ImageContext.Provider>;
+    <main className="main-panel">{error && <div className="global-error" role="alert"><span>{error}</span><button aria-label="閉じる" onClick={() => setError('')}><X size={16} /></button></div>}{unavailable ? <div className="welcome-panel"><h1>ルームを開けません</h1><p>参加にはログインまたは招待が必要な場合があります。</p><button className="outline-button" onClick={onLogin}>ログイン</button></div> : room ? <Chat user={{ id: guest.active ? guest.user_id : '', account_name: '匿名', email: '' }} detail={{ room, members: [] }} messages={messages} hasOlder={hasOlder} loadingOlder={loadingOlder} onOlder={() => void older()} onSend={send} onReact={react} canSend={guest.active} onJoin={() => void join()} joining={joining} onReport={guest.active ? (message) => void report(message) : undefined} /> : <div className="loading-screen">読み込み中…</div>}</main></div></ImageContext.Provider>;
 }
 
 function PublicApp({ initialRoom, onLogin }: { initialRoom: string | null; onLogin: () => void }) {
@@ -851,7 +918,15 @@ export function App() {
     else { history.replaceState(null, '', '/account'); setAccountSection(null); }
   }
   async function joinPublicRoom(id: string) { try { await request(`/rooms/${encodeURIComponent(id)}/join`, { method: 'POST' }); setJoinCandidate(null); await Promise.all([loadRoom(id), loadRooms(), loadImages()]); } catch (cause) { setError(cause instanceof Error ? cause.message : '参加できませんでした。'); } }
-  async function send(body: string, replyTo: string | null): Promise<boolean> { if (!activeId) return false; setError(''); try { await request(`/rooms/${activeId}/messages`, { method: 'POST', body: { body, reply_to: replyTo } }); await loadRoom(activeId); return true; } catch (cause) { setError(cause instanceof Error ? cause.message : '送信できませんでした。'); return false; } }
+  async function react(message: Message, emoji: string | null) {
+    const result = await request<{ reactions: Reaction[] }>(`/rooms/${message.room_id}/messages/${message.id}/reaction`, { method: 'PUT', body: { emoji } });
+    setMessages(previous => previous.map(m => m.id === message.id ? { ...m, reactions: result.reactions } : m));
+  }
+  async function send(body: string, replyTo: string | null, media?: MediaDraft): Promise<boolean> {
+    if (!activeId) return false;
+    setError('');
+    const post = chatPost(body, replyTo, media);
+    try { await request(`/rooms/${activeId}` + post.path, { method: 'POST', body: post.body }); await loadRoom(activeId); return true; } catch (cause) { setError(cause instanceof Error ? cause.message : '送信できませんでした。'); return false; } }
   async function modify(message: Message, body?: string) { try { await request(`/messages/${message.id}`, body === undefined ? { method: 'DELETE' } : { method: 'PATCH', body: { body } }); if (activeId) await loadRoom(activeId); await loadRooms(); } catch (cause) { setError(cause instanceof Error ? cause.message : '変更できませんでした。'); } }
   async function report(message: Message) { const reason = window.prompt('通報する理由を入力してください。'); if (!reason?.trim()) return; try { await request('/reports', { method: 'POST', body: { message_id: message.id, reason } }); } catch (cause) { setError(cause instanceof Error ? cause.message : '通報できませんでした。'); } }
   async function block(message: Message) { if (!window.confirm(`${message.account_name}をブロックしますか？ お互いの発言が見えなくなります。`)) return; try { await request('/blocks', { method: 'POST', body: { account_name: message.account_name } }); setMessages([]); historyLoaded.current = false; if (activeId) await loadRoom(activeId); await Promise.all([loadRooms(), loadNotifications(), loadImages()]); } catch (cause) { setError(cause instanceof Error ? cause.message : 'ブロックできませんでした。'); } }
@@ -915,7 +990,7 @@ export function App() {
   else if (tab === 'account') content = <AccountSettings user={session.user} operator={session.operator} section={accountSection} onSelect={openAccountSection} onBack={closeAccountSection} />;
   else if (tab === 'directory' && publicAccess) content = <PublicDirectory onOpen={(id) => { run(loadRooms()); run(loadImages()); openRoom(id); }} />;
   else if (inviteCode) content = <InviteView code={inviteCode} onAccept={(id) => { run(loadRooms()); openRoom(id); }} onCancel={openInbox} />;
-  else if (currentDetail) content = <Chat key={currentDetail.room.id} focus={focus} user={session.user} detail={currentDetail} messages={messages} hasOlder={hasOlder} loadingOlder={loadingOlder} onOlder={() => void loadOlder()} onSend={send} onEdit={(message, body) => void modify(message, body)} onDelete={(message) => void modify(message)} onReport={(message) => void report(message)} onBlock={(message) => void block(message)} />;
+  else if (currentDetail) content = <Chat key={currentDetail.room.id} focus={focus} user={session.user} detail={currentDetail} messages={messages} hasOlder={hasOlder} loadingOlder={loadingOlder} onOlder={() => void loadOlder()} onSend={send} onReact={react} onEdit={(message, body) => void modify(message, body)} onDelete={(message) => void modify(message)} onReport={(message) => void report(message)} onBlock={(message) => void block(message)} />;
   else if (joinCandidate && activeId === joinCandidate.id) content = <div className="welcome-panel"><RoomFaces room={joinCandidate} /><h1>{joinCandidate.name}</h1><p>{joinCandidate.host_account} · {accessLabel(joinCandidate.access_mode)}</p><button className="primary-button" onClick={() => void joinPublicRoom(joinCandidate.id)}>ルームに参加</button></div>;
   else if (activeId) content = <div className="welcome-panel" role="status"><p>{error ? '会話を開けませんでした。' : '会話を読み込み中…'}</p></div>;
   else content = <RoomInbox rooms={rooms} loaded={roomsLoaded} onOpen={openRoom} onCreate={createRoom} onDirectory={openDirectory} />;

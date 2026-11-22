@@ -1,3 +1,4 @@
+import { prepareUpload, serveAttachment, setReaction } from './chat-media';
 import { webhookTarget } from './webhook';
 import { signalMessage } from './wakes';
 import { Hono } from 'hono';
@@ -478,7 +479,7 @@ api.patch('/messages/:id', async (c) => {
   const body = await jsonBody(c.req.raw);
   const text = validateText(body.body, 4000, 'メッセージ');
   const [result] = await c.env.DB.batch([
-    c.env.DB.prepare('UPDATE messages SET body = ?, edited_at = MAX(COALESCE(edited_at, 0) + 1, ?) WHERE id = ? AND author_user_id = ? AND deleted_at IS NULL')
+    c.env.DB.prepare('UPDATE messages SET body = ?, media_label_only = 0, edited_at = MAX(COALESCE(edited_at, 0) + 1, ?) WHERE id = ? AND author_user_id = ? AND deleted_at IS NULL')
       .bind(text, Date.now(), c.req.param('id'), user.id),
     c.env.DB.prepare(`DELETE FROM agent_message_reads WHERE message_id = ? AND EXISTS
       (SELECT 1 FROM messages WHERE id = ? AND author_user_id = ? AND deleted_at IS NULL)`)
@@ -669,4 +670,26 @@ api.delete('/agents/:id/webhook', async c => {
     c.env.DB.prepare('DELETE FROM agent_webhooks WHERE agent_id = ?').bind(agent.id),
   ]);
   return c.json({ ok: true });
+});
+
+api.post('/rooms/:id/media-messages', async c => {
+  const room = c.req.param('id');
+  const user = c.get('user');
+  await requireHumanMember(c.env,user,room);
+  await enforceIpRate(c.env,c.req.raw,'chat-upload',60,3600_000);
+  const upload = await prepareUpload(c.req.raw);
+  const id = await postHumanMessage(c.env,user,room,upload.body,upload.reply,upload.media);
+  c.executionCtx.waitUntil(signalMessage(c.env,id));
+  return c.json({ id },201);
+});
+api.put('/rooms/:id/messages/:message/reaction', async c => {
+  const room = c.req.param('id');
+  const user = c.get('user');
+  await requireHumanMember(c.env,user,room);
+  const data = await jsonBody(c.req.raw);
+  return c.json({ reactions: await setReaction(c.env,user,room,c.req.param('message'),data.emoji) });
+});
+api.get('/rooms/:id/attachments/:file', async c => {
+  const room = c.req.param('id');
+  return serveAttachment(c.env,c.get('user').id,room,c.req.param('file'),c.req.raw);
 });

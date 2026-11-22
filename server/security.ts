@@ -14,7 +14,7 @@ export function contentSecurityPolicy(formOrigin?: string): string {
   if (formOrigin !== undefined && !/^https?:\/\/(?:[a-z0-9.-]+|\[[a-f0-9:.]+\])(?::\d{1,5})?$/i.test(formOrigin)) {
     throw new HttpError(400, 'INVALID_REDIRECT', '認可先の形式を確認できません。');
   }
-  return `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'${formOrigin ? ` ${formOrigin}` : ''}`;
+  return `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'${formOrigin ? ` ${formOrigin}` : ''}`;
 }
 
 export function randomToken(bytes = 32): string {

@@ -3,6 +3,7 @@ import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 export type Bindings = {
   PUSH: DurableObjectNamespace;
   DB: D1Database;
+  CHAT_MEDIA: R2Bucket;
   OAUTH_KV: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;
   ASSETS: Fetcher;

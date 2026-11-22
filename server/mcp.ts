@@ -69,7 +69,7 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
       const last = messages.at(-1);
       if (last) await recordAgentReads(env, auth, membership.room_id, messages, last.seq);
       result.push(...messages.filter((message) => message.author_agent_id !== auth.agent.id).map((message) => ({
-        ...message, priority_mention: mentionTarget(message.body, owner.account_name, auth.agent.handle),
+        ...message, priority_mention: !message.media_label_only && mentionTarget(message.body, owner.account_name, auth.agent.handle),
       })));
     }
     result.sort((a, b) => Number(b.priority_mention) - Number(a.priority_mention) || Number(a.created_at) - Number(b.created_at));

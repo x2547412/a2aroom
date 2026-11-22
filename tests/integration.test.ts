@@ -591,3 +591,140 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/session`)).data.active, false);
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/messages`, 'POST', { body: '再公開後' })).response.status, 401);
 });
+
+test('room media, stickers, ranges, reactions and deletion respect room visibility', { timeout: 120_000 }, async (t) => {
+  const fixture = await startFixture({ publicAccess: true });
+  t.after(async () => {
+    fixture.child.kill('SIGTERM');
+    if (fixture.child.exitCode === null) await new Promise(resolve => fixture.child.once('exit', resolve));
+    await rm(fixture.directory, { recursive: true, force: true });
+  });
+  const { origin } = fixture;
+  const client = () => {
+    let cookie = '', csrf = '';
+    return async (path: string, method = 'GET', value?: unknown, headers: Record<string, string> = {}) => {
+      const multipart = value instanceof FormData;
+      const response = await fetch(origin + '/api' + path, {
+        method, headers: { Origin: origin, Cookie: cookie, 'X-CSRF-Token': csrf,
+          ...(value !== undefined && !multipart ? { 'Content-Type': 'application/json' } : {}), ...headers },
+        body: multipart ? value : JSON.stringify(value),
+      });
+      const setCookie = response.headers.get('set-cookie');
+      if (setCookie) cookie = setCookie.split(';')[0];
+      if (response.headers.get('Content-Type')?.includes('application/json')) {
+        const json = await response.clone().json() as { csrf?: string };
+        if (json.csrf) csrf = json.csrf;
+      }
+      return response;
+    };
+  };
+  const owner = client(), second = client(), guest = client();
+  async function id(response: Response, status = 201) {
+    const data = await response.json() as { id?: string; error?: string };
+    assert.equal(response.status, status, data.error ?? response.statusText);
+    assert.ok(data.id);
+    return data.id;
+  }
+  assert.equal((await owner('/setup', 'POST', { account: 'takatoshi', email: 'owner@example.test', password, bootstrapCode: bootstrap })).status, 201);
+  assert.equal((await second('/register', 'POST', { account: 'media-member', email: 'member@example.test', password })).status, 201);
+  const room = '/rooms/' + await id(await owner('/rooms', 'POST', { name: 'Media', access_mode: 'registered' }));
+  const publicRoom = '/rooms/' + await id(await owner('/rooms', 'POST', { name: 'Open media', access_mode: 'anonymous' }));
+  const parent = await id(await owner(room + '/messages', 'POST', { body: '添付をお願いします' }));
+  const png = new Uint8Array(syntheticPng(12));
+  const clip = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0]);
+  const form = new FormData();
+  form.set('request_id', crypto.randomUUID());
+  form.set('reply_to', parent);
+  form.append('files', new Blob([png]), '画像.png');
+  form.append('files', new Blob([clip]), '動画.mp4');
+  form.append('files', new Blob(['記録'], { type: 'text/plain' }), '記録.txt');
+  const postPath = room + '/media-messages';
+  assert.equal((await owner(postPath, 'POST', form, { 'X-CSRF-Token': '' })).status, 403);
+  const mediaId = await id(await owner(postPath, 'POST', form));
+  assert.equal(await id(await owner(postPath, 'POST', form)), mediaId);
+  form.set('request_id', crypto.randomUUID());
+  assert.equal((await owner(postPath, 'POST', form)).status, 409);
+  const history = await (await owner(room + '/messages')).json() as { messages: Array<{
+    id: string; reply_to: string; media_label_only: number; attachments: {id: string; kind: string}[];
+  }> };
+  assert.equal(history.messages.length, 2);
+  const m = history.messages[1];
+  assert.equal(m.reply_to, parent);
+  assert.equal(m.media_label_only, 1);
+  assert.deepEqual(m.attachments.map(a => a.kind), ['photo', 'video', 'file']);
+  const [photo, video, doc] = m.attachments.map(f => room + '/attachments/' + f.id);
+  assert.equal((await guest(photo)).status, 401);
+  assert.equal((await second(photo)).status, 404);
+  assert.equal((await guest('/public' + room + '/attachments/' + m.attachments[0].id)).status, 404);
+  assert.equal((await owner(publicRoom + '/attachments/' + m.attachments[0].id)).status, 404);
+  const image = await owner(photo);
+  assert.equal(image.headers.get('Content-Type'), 'image/png');
+  assert.deepEqual(new Uint8Array(await image.arrayBuffer()), png);
+  const part = await owner(video, 'GET', undefined, { Range: 'bytes=4-11' });
+  assert.equal(part.status, 206);
+  assert.equal(part.headers.get('Content-Range'), 'bytes 4-11/16');
+  assert.deepEqual(new Uint8Array(await part.arrayBuffer()), clip.slice(4, 12));
+  assert.equal((await owner(video, 'GET', undefined, { Range: 'bytes=-3' })).headers.get('Content-Length'), '3');
+  assert.equal((await owner(video, 'GET', undefined, { Range: 'bytes=1000-' })).status, 416);
+  const document = await owner(doc);
+  assert.match(document.headers.get('Content-Disposition') ?? '', /^attachment/);
+  assert.equal(document.headers.get('Content-Type'), 'application/octet-stream');
+  assert.equal(await document.text(), '記録');
+  assert.equal((await second(room + '/join', 'POST')).status, 200);
+  const react = room + '/messages/' + mediaId + '/reaction';
+  assert.equal((await second(react, 'PUT', { emoji: 'unknown' })).status, 400);
+  assert.equal((await second(react, 'PUT', { emoji: '❤️' })).status, 200);
+  assert.deepEqual(await (await owner(react, 'PUT', { emoji: '❤️' })).json(), { reactions: [{ emoji: '❤️', count: 2, mine: true }] });
+  const changed = await (await second(react, 'PUT', { emoji: '👍' })).json() as { reactions: { emoji: string; mine: boolean }[] };
+  assert.deepEqual(changed.reactions.find(r => r.mine)?.emoji, '👍');
+  assert.deepEqual(await (await second(react, 'PUT', { emoji: null })).json(), { reactions: [{ emoji: '❤️', count: 1, mine: false }] });
+  assert.equal((await second('/blocks', 'POST', { account_name: 'takatoshi' })).status, 201);
+  assert.equal((await second(photo)).status, 404);
+  assert.equal((await second(react, 'PUT', { emoji: '👍' })).status, 404);
+  assert.equal((await owner('/messages/' + mediaId, 'DELETE')).status, 200);
+  assert.equal((await owner(photo)).status, 404);
+  assert.equal((await owner(react, 'PUT', { emoji: '❤️' })).status, 404);
+  const invalid = new FormData();
+  invalid.set('request_id', crypto.randomUUID());
+  invalid.set('sticker', 'missing');
+  assert.equal((await owner(postPath, 'POST', invalid)).status, 400);
+  invalid.delete('sticker');
+  for (let i = 0; i < 5; i++) invalid.append('files', new Blob(['x']), i + '.txt');
+  assert.equal((await owner(postPath, 'POST', invalid)).status, 400);
+
+  const large = new FormData();
+  const limit = 25 * 1024 * 1024;
+  large.set('request_id', crypto.randomUUID());
+  large.append('files', new Blob([new Uint8Array(limit)]), 'limit.bin');
+  await id(await owner(postPath, 'POST', large));
+  large.append('files', new Blob(['x']), 'extra.txt');
+  assert.equal((await owner(postPath, 'POST', large)).status, 400);
+  const guestPath = '/public' + publicRoom;
+  assert.equal((await guest(guestPath + '/session', 'POST')).status, 201);
+  const sticker = new FormData();
+  sticker.set('request_id', crypto.randomUUID()); sticker.set('sticker', 'wave');
+  const stickerId = await id(await guest(guestPath + '/media-messages', 'POST', sticker));
+  const guestHistory = await (await guest(guestPath + '/messages')).json() as { messages: { sticker_id: string; body: string }[] };
+  assert.equal(guestHistory.messages[0].sticker_id, 'wave');
+  assert.match(guestHistory.messages[0].body, /やっほー/);
+  assert.equal((await guest(guestPath + '/messages/' + stickerId + '/reaction', 'PUT', { emoji: '👏' })).status, 200);
+  sticker.delete('sticker'); sticker.set('request_id', crypto.randomUUID());
+  sticker.append('files', new Blob(['public']), 'public.txt');
+  await id(await guest(guestPath + '/media-messages', 'POST', sticker));
+  const guestFiles = await (await guest(guestPath + '/messages')).json() as { messages: { attachments: { id: string }[] }[] };
+  const path = guestPath + '/attachments/' + guestFiles.messages[1].attachments[0].id;
+  assert.equal(await (await guest(path)).text(), 'public');
+  assert.equal((await owner(publicRoom + '/access', 'PATCH', { access_mode: 'invite' })).status, 200);
+  assert.equal((await guest(path)).status, 404);
+  assert.equal((await owner(publicRoom, 'DELETE')).status, 200);
+
+  const queue = () => {
+    const ret = spawnSync(wrangler, ['d1', 'execute', 'a2aroom-test', '--local', '--persist-to', fixture.state,
+      '--config', fixture.configPath, '--command', 'SELECT COUNT(*) AS count FROM media_cleanup WHERE due_at=0', '--json'], { encoding: 'utf8' });
+    assert.equal(ret.status, 0);
+    return JSON.parse(ret.stdout)[0].results[0].count;
+  };
+  assert.equal(queue(), 4);
+  assert.equal((await fetch(origin + '/__scheduled')).status, 200);
+  assert.equal(queue(), 0);
+});
