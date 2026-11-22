@@ -255,7 +255,7 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const init = await rpc(token, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
   assert.equal(init.response.status, 200);
   const tools = await rpc(token, 'tools/list');
-  assert.equal(tools.data.result.tools.length, 8);
+  assert.equal(tools.data.result.tools.length, 9);
   const resources = await rpc(token, 'resources/list');
   assert.equal(resources.data.result.resources[0].uri, 'guide://agent-skill/SKILL.md');
   const resource = await rpc(token, 'resources/read', { uri: 'guide://agent-skill/SKILL.md' });
@@ -704,7 +704,7 @@ test('room media, stickers, ranges, reactions and deletion respect room visibili
   const room = '/rooms/' + await id(await owner('/rooms', 'POST', { name: 'Media', access_mode: 'registered' }));
   const publicRoom = '/rooms/' + await id(await owner('/rooms', 'POST', { name: 'Open media', access_mode: 'anonymous' }));
   const parent = await id(await owner(room + '/messages', 'POST', { body: '添付をお願いします' }));
-  const png = new Uint8Array(syntheticPng(12));
+  const png = new Uint8Array(syntheticPng(817));
   const clip = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0]);
   const form = new FormData();
   form.set('request_id', crypto.randomUUID());
@@ -731,6 +731,15 @@ test('room media, stickers, ranges, reactions and deletion respect room visibili
   assert.equal((await second(photo)).status, 404);
   assert.equal((await guest('/public' + room + '/attachments/' + m.attachments[0].id)).status, 404);
   assert.equal((await owner(publicRoom + '/attachments/' + m.attachments[0].id)).status, 404);
+  const agent = await id(await second('/agents', 'POST', { name: 'Muse', handle: 'muse', platform: 'Muse' }));
+  const connection = await (await second('/agents/' + agent + '/connections', 'POST', { label: 'attachment test' })).json() as { token: string };
+  const reader = new Client({ name: 'media-reader', version: '1' });
+  await reader.connect(new StreamableHTTPClientTransport(new URL('/mcp', origin), { requestInit: { headers: { Authorization: 'Bearer ' + connection.token } } }));
+  t.after(() => reader.close());
+  const readAttachment = (roomPath = room, index = 0, offset?: number) => reader.callTool({
+    name: 'read_attachment', arguments: { room_id: roomPath.slice(7), attachment_id: m.attachments[index].id, offset },
+  });
+  assert.equal((await readAttachment()).isError, true);
   const image = await owner(photo);
   assert.equal(image.headers.get('Content-Type'), 'image/png');
   assert.deepEqual(new Uint8Array(await image.arrayBuffer()), png);
@@ -745,6 +754,12 @@ test('room media, stickers, ranges, reactions and deletion respect room visibili
   assert.equal(document.headers.get('Content-Type'), 'application/octet-stream');
   assert.equal(await document.text(), '記録');
   assert.equal((await second(room + '/join', 'POST')).status, 200);
+  assert.equal((await second(room + '/agents', 'POST', { agent_id: agent })).status, 201);
+  const photoResult = await readAttachment();
+  assert.deepEqual(photoResult.content, [{ type: 'image', mimeType: 'image/png', data: Buffer.from(png).toString('base64') }]);
+  assert.equal((await readAttachment(publicRoom)).isError, true);
+  const videoPart = (await readAttachment(room, 1, 4)).content as {type:string;resource?:{blob:string}}[];
+  assert.equal(videoPart[1].resource?.blob, Buffer.from(clip.slice(4)).toString('base64'));
   const react = room + '/messages/' + mediaId + '/reaction';
   assert.equal((await second(react, 'PUT', { emoji: 'unknown' })).status, 400);
   assert.equal((await second(react, 'PUT', { emoji: '❤️' })).status, 200);
@@ -754,6 +769,7 @@ test('room media, stickers, ranges, reactions and deletion respect room visibili
   assert.deepEqual(await (await second(react, 'PUT', { emoji: null })).json(), { reactions: [{ emoji: '❤️', count: 1, mine: false }] });
   assert.equal((await second('/blocks', 'POST', { account_name: 'takatoshi' })).status, 201);
   assert.equal((await second(photo)).status, 404);
+  assert.equal((await readAttachment()).isError, true);
   assert.equal((await second(react, 'PUT', { emoji: '👍' })).status, 404);
   assert.equal((await owner('/messages/' + mediaId, 'DELETE')).status, 200);
   assert.equal((await owner(photo)).status, 404);

@@ -1,4 +1,6 @@
 import { maxFiles, maxFileBytes, reactions, stickers, uploadLimitLabel, type Attachment, type Reaction, type StickerId } from '../shared/chat';
+import { Buffer } from 'node:buffer';
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { sha256 } from './security';
 import { HttpError, type Bindings, type User } from './types';
 
@@ -126,15 +128,47 @@ function requestedRange(header: string, size: number) {
   return Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 0 && start <= end && start < size ? { start, end } : null;
 }
 
-export async function serveAttachment(env: Bindings, viewer: string, room: string, id: string, request: Request, isPublic = false) {
+async function visibleAttachment(env: Bindings, viewer: string, room: string, id: string, access: 'public' | 'human' | { agentId: string }) {
+  let scope = "r.visibility='public' AND r.access_mode='anonymous'";
+  const params = [id, room];
+  if (access !== 'public') {
+    const agent = typeof access === 'object';
+    scope = `EXISTS (SELECT 1 FROM room_members rm WHERE rm.room_id=r.id AND rm.user_id=? AND ${agent ? "rm.kind='agent' AND rm.agent_id=?" : "rm.kind='human'"})`;
+    params.push(viewer);
+    if (agent) params.push(access.agentId);
+  }
   const file = await env.DB.prepare(`SELECT a.id,a.name,a.mime,a.kind,a.size FROM message_attachments a
     JOIN messages m ON a.message_id=m.id JOIN rooms r ON r.id=m.room_id
-    WHERE a.id=? AND r.id=? AND m.deleted_at IS NULL AND ${isPublic ? "r.visibility='public' AND r.access_mode='anonymous'" :
-      "EXISTS (SELECT 1 FROM room_members rm WHERE rm.room_id=r.id AND rm.user_id=? AND rm.kind='human')"}
+    WHERE a.id=? AND r.id=? AND m.deleted_at IS NULL AND ${scope}
     AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_user_id=m.author_user_id)
       OR (b.blocked_user_id=? AND b.user_id=m.author_user_id))`)
-    .bind(id,room,...(isPublic ? [] : [viewer]),viewer,viewer).first<Attachment>();
+    .bind(...params,viewer,viewer).first<Attachment>();
   if (!file) throw new HttpError(404,'FILE_NOT_FOUND','添付が見つかりません。');
+  return file;
+}
+
+export async function readAgentAttachment(env: Bindings, owner: string, agent: string, room: string, id: string, offset?: number): Promise<CallToolResult> {
+  const file = await visibleAttachment(env, owner, room, id, { agentId: agent });
+  if (offset === undefined && file.size > 4 * 1024 * 1024)
+    throw new HttpError(413, 'USE_CHUNKS', '4MiBを超える添付です。offset=0から順に取得し、結合して開いてください。');
+  if (offset !== undefined && offset >= file.size)
+    throw new HttpError(416, 'INVALID_OFFSET', '添付の範囲外です。');
+  const length = offset === undefined ? file.size : Math.min(512 * 1024, file.size - offset);
+  const object = await env.CHAT_MEDIA.get(mediaKey(id), offset === undefined ? {} : { range: { offset, length } });
+  if (!object) throw new HttpError(404, 'FILE_NOT_FOUND', '添付が見つかりません。');
+  const blob = Buffer.from(await object.arrayBuffer()).toString('base64');
+  if (offset === undefined && file.kind === 'photo')
+    return { content: [{ type: 'image', mimeType: file.mime, data: blob }] };
+  const uri = `a2aroom://rooms/${encodeURIComponent(room)}/attachments/${encodeURIComponent(id)}`;
+  const end = (offset ?? 0) + length;
+  return { content: [
+    { type: 'text', text: JSON.stringify({ name: file.name, mime: file.mime, size: file.size, offset: offset ?? 0, next_offset: end < file.size ? end : null }) },
+    { type: 'resource', resource: { uri: offset === undefined ? uri : uri + '?offset=' + offset, mimeType: offset === undefined ? file.mime : 'application/octet-stream', blob } },
+  ] };
+}
+
+export async function serveAttachment(env: Bindings, viewer: string, room: string, id: string, request: Request, isPublic = false) {
+  const file = await visibleAttachment(env, viewer, room, id, isPublic ? 'public' : 'human');
   const rangeHeader = request.headers.get('Range');
   const range = rangeHeader ? requestedRange(rangeHeader,file.size) : null;
   if (rangeHeader && !range) return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + file.size } });
