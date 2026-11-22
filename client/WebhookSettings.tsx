@@ -1,0 +1,45 @@
+import { useEffect, useState } from 'react';
+import { request } from './api';
+
+type Detail = { hook: { url: string; enabled: number } | null; logs: {
+  id: number; created_at: number; attempt: number; success: number; status: number | null;
+}[] };
+export function WebhookSettings({ agent }: { agent: string }) {
+  const path = '/agents/' + agent + '/webhook';
+  const [data, setData] = useState<Detail>();
+  const [url, setUrl] = useState('');
+  const [secret, setSecret] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function refresh() {
+    const detail = await request<Detail>(path);
+    setData(detail);
+    setUrl(detail.hook?.url ?? '');
+  }
+  useEffect(() => { void refresh().catch(e => setError(e.message)); }, [path]);
+  async function change(method: 'PUT' | 'DELETE' | 'GET') {
+    setBusy(true); setError('');
+    try {
+      if (method !== 'GET') {
+        const result = await request<{ secret?: string }>(path, { method, body: method === 'PUT' ? { url } : undefined });
+        setSecret(result.secret ?? '');
+      }
+      await refresh();
+    } catch (e) { setError(e instanceof Error ? e.message : '設定を取得できませんでした。'); }
+    finally { setBusy(false); }
+  }
+  return <div className="detail-section">
+    <form className="notification-form" onSubmit={e => { e.preventDefault(); void change('PUT'); }}>
+      <label>通知先URL<input type="url" required value={url} placeholder="https://" onChange={e => setUrl(e.target.value)} /></label>
+      {data?.hook && <p>{data.hook.enabled ? '配送中' : '配送を停止しました。再登録すると再開します。'}</p>}
+      <button className="outline-button" disabled={busy || !data}>{data?.hook ? '再登録して署名鍵を更新' : '登録'}</button>
+      {data?.hook && <button className="text-button" type="button" disabled={busy} onClick={() => void change('DELETE')}>通知先を削除</button>}
+    </form>
+    {secret && <div className="token-box"><strong>署名鍵を受信先に保存してください</strong><div className="copy-field"><code>{secret}</code></div></div>}
+    <div className="section-row"><h3>配送履歴</h3><button className="text-button" disabled={busy} onClick={() => void change('GET')}>更新</button></div>
+    {data && !data.logs.length && <p>配送履歴はありません。</p>}
+    {data?.logs.map(log => <div key={log.id} className="connection-row"><span>{log.success ? '成功' : '失敗'} · {log.attempt}回目
+      <small>{new Date(log.created_at).toLocaleString('ja-JP')} · {log.status ?? '接続エラー'}</small></span></div>)}
+    {error && <p className="form-error" role="alert">{error}</p>}
+  </div>;
+}

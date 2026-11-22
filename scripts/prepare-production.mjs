@@ -26,6 +26,8 @@ const config = {
   $schema: '../../node_modules/wrangler/config-schema.json',
   name: staging ? 'a2aroom-staging' : 'a2aroom', account_id: accountId, main: '../../server/index.ts',
   compatibility_date: '2026-11-19', compatibility_flags: ['nodejs_compat', 'global_fetch_strictly_public'],
+  durable_objects: { bindings: [{ name: 'PUSH', class_name: 'PushHub' }] },
+  migrations: [{ tag: 'v1-push', new_sqlite_classes: ['PushHub'] }],
   workers_dev: false, preview_urls: false,
   routes: [{ pattern: hostname, custom_domain: true }],
   triggers: { crons: ['*/15 * * * *'] },

@@ -280,8 +280,45 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   assert.equal(JSON.parse((await tool(token, 'remove_my_image', { kind: 'platform' })).content[0].text).removed, false);
   assert.equal((await tool(token, 'remove_my_image', { kind: 'agent', agent_id: secondAgent.data.id })).isError, true);
 
+  async function stream(last?: string) {
+    const abort = new AbortController();
+    const response = await fetch(origin + '/mcp', { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(5000)]),
+      headers: { Authorization: 'Bearer ' + token, Accept: 'text/event-stream', ...(last ? { 'Last-Event-ID': last } : {}) } });
+    assert.equal(response.status, 200);
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    async function frame() {
+      while (!buffer.includes('\n\n')) {
+        const part = await reader.read();
+        assert.equal(part.done, false);
+        buffer += part.value;
+      }
+      const end = buffer.indexOf('\n\n');
+      const frame = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      return frame;
+    }
+    return { abort, frame };
+  }
+  const hookPath = '/agents/' + firstAgent.data.id + '/webhook';
+  assert.equal((await api(hookPath, 'PUT', { url: 'https://127.0.0.1/private' })).response.status, 400);
+  assert.equal((await fetch(origin + '/api' + hookPath, { method: 'DELETE', headers: { Authorization: 'Bearer ' + token } })).status, 403);
+  const live = await stream();
+  const priming = await live.frame();
+  const last = /^id: (.+)$/m.exec(priming)![1];
   const humanMessage = await api(`/rooms/${room.data.id}/messages`, 'POST', { body: '@takatoshi/muse こんにちは' });
   assert.equal(humanMessage.response.status, 201);
+  const frame = await live.frame();
+  const notification = JSON.parse(/^data: (.+)$/m.exec(frame)![1]);
+  assert.equal(notification.method, 'notifications/a2aroom/new_message');
+  assert.ok(Number.isSafeInteger(notification.params.seq));
+  assert.deepEqual(notification.params, { event: 'new_message', room_id: room.data.id, seq: notification.params.seq,
+    mentioned: true, message_id: humanMessage.data.id });
+  live.abort.abort();
+  const replay = await stream(last);
+  await replay.frame();
+  assert.equal(await replay.frame(), frame);
+  replay.abort.abort();
   assert.deepEqual((await api(`/rooms/${room.data.id}/messages`)).data.messages[0].read_by, []);
   assert.equal((await api(`/rooms/${room.data.id}/messages`, 'POST', { body: '@takatoshi/muse こんにちは' })).response.status, 409);
   const unread = await tool(token, 'get_unread', { room_id: room.data.id });

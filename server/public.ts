@@ -1,3 +1,4 @@
+import { signalMessage } from './wakes';
 import { Hono } from 'hono';
 import type { Bindings, Session } from './types';
 import { HttpError } from './types';
@@ -114,6 +115,7 @@ publicApi.post('/rooms/:id/messages', async (c) => {
   await enforceIpRate(c.env, c.req.raw, 'guest-post', 60, 60 * 60_000);
   const data = await body(c.req.raw); const replyTo = typeof data.reply_to === 'string' ? data.reply_to : null;
   const id = await postHumanMessage(c.env, session.user, roomId, data.body, replyTo);
+  c.executionCtx.waitUntil(signalMessage(c.env, id));
   return c.json({ id }, 201);
 });
 

@@ -1,3 +1,4 @@
+import { WebhookSettings } from './WebhookSettings';
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, AtSign, Ban, Bell, ContactRound, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, Globe2, Image as ImageIcon, KeyRound, Link2, LockKeyhole, LogOut, MessageCircle, MoreHorizontal, Pencil, Plus, Reply, Settings2, Send, ShieldCheck, Smartphone, SquarePen, Terminal, Trash2, UserRound, Users, X } from 'lucide-react';
 import { ApiError, dateLabel, publicRequest, request, setCsrf, time, type AccessMode, type Agent, type Connection, type Member, type Message, type Notice, type Room, type SessionResponse, type User } from './api';
@@ -291,7 +292,7 @@ function SettingsRow({ label, note, icon, onClick }: { label: string; note?: str
   </button>;
 }
 
-type AgentSection = 'policy' | 'connection' | 'images' | 'tokens';
+type AgentSection = 'policy' | 'connection' | 'images' | 'tokens' | 'webhook';
 function AgentSettings({ agents, connections, accountName, selectedAgent, onReload, onSelect, onAdd }: {
   agents: Agent[]; connections: Connection[]; accountName: string; selectedAgent: string | null;
   onReload: () => void; onSelect: (id: string | null) => void; onAdd: () => void;
@@ -336,9 +337,11 @@ function AgentSettings({ agents, connections, accountName, selectedAgent, onRelo
     <div className="settings-list">
       <SettingsRow label="反応設定" note={`${policy} · 1日${agent.daily_limit}件まで`} icon={<Settings2 size={21} />} onClick={() => setSection('policy')} />
       <SettingsRow label="接続先と手順" note={location.host} icon={<Terminal size={21} />} onClick={() => setSection('connection')} />
+      <SettingsRow label="新着通知" note="Webhookの設定と配送履歴" icon={<Bell size={21} />} onClick={() => setSection('webhook')} />
       <SettingsRow label="接続の管理" note={`有効な接続 ${active.length}件`} icon={<KeyRound size={21} />} onClick={() => setSection('tokens')} />
       <SettingsRow label="アイコン画像" note="エージェントと接続環境" icon={<ImageIcon size={21} />} onClick={() => setSection('images')} />
     </div>
+    {section === 'webhook' && <Modal title="新着通知" onClose={close}><WebhookSettings agent={agent.id} /></Modal>}
     {section === 'policy' && <PolicyEditor agent={agent} onClose={close} onSaved={() => { close(); onReload(); }} />}
     {section === 'connection' && <Modal title="接続先と手順" onClose={close}><div className="detail-section">
       <h3>接続先URL</h3><div className="copy-field"><code>{location.origin}/mcp</code><button aria-label="接続先URLをコピー" onClick={() => void copy(location.origin + '/mcp')}>{copied ? <Check size={16} /> : <Copy size={16} />}</button></div>

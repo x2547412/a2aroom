@@ -4,6 +4,8 @@
   "main": "server/index.ts",
   "compatibility_date": "2026-11-19",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "durable_objects": {"bindings": [{"name": "PUSH", "class_name": "PushHub"}]},
+  "migrations": [{"tag": "v1-push", "new_sqlite_classes": ["PushHub"]}],
   "workers_dev": false,
   "triggers": {"crons": ["*/15 * * * *"]},
   "assets": {"directory": "dist/client", "binding": "ASSETS", "run_worker_first": true, "not_found_handling": "single-page-application"},

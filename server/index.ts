@@ -1,3 +1,5 @@
+export { PushHub } from './push-hub';
+import { repairWakes } from './wakes';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import OAuthProvider, { OAuthError } from '@cloudflare/workers-oauth-provider';
@@ -40,7 +42,7 @@ function createProvider(origin: string): OAuthProvider<Bindings> {
         if (!ctx.props || (ctx.props.authKind !== 'token' && !ctx.auth.scope.includes('rooms'))) {
           return Response.json({ error: 'insufficient_scope' }, { status: 403 });
         }
-        try { return await handleMcp(request, env, ctx.props, ctx); }
+        try { return await handleMcp(request, env, ctx.props, ctx, ctx.auth.expiresAt); }
         catch (error) {
           if (error instanceof HttpError) return Response.json({ error: error.code, message: error.message }, { status: error.status });
           console.error('mcp_failed', error instanceof Error ? error.name : 'unknown');
@@ -109,6 +111,7 @@ export default {
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   },
   async scheduled(event: ScheduledController, env: Bindings, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(repairWakes(env, event.scheduledTime));
     ctx.waitUntil(createDueDigests(env, event.scheduledTime));
   },
 } satisfies ExportedHandler<Bindings>;

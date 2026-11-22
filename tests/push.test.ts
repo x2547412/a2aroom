@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import { createHmac, createHash } from 'node:crypto';
+import { readdir, readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { build } from 'esbuild';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { unstable_splitSqlQuery } from 'wrangler';
+import { webhookTarget } from '../server/webhook';
+
+test('webhook admission rejects nonpublic destinations and mixed DNS answers', async () => {
+  for (const url of ['http://example.com', 'https://localhost', 'https://127.1', 'https://10.1.2.3',
+    'https://[::1]', 'https://[fd00::1]', 'https://[::ffff:127.0.0.1]', 'https://169.254.169.254']) {
+    await assert.rejects(webhookTarget(url));
+  }
+  await assert.rejects(webhookTarget('https://receiver.example', async (_, type) => type === 'A' ? ['8.8.8.8'] : ['fc00::1']));
+});
+
+test('worker delivers a signed wake immediately, retries, disables and notifies the owner', { timeout: 45_000 }, async t => {
+  const bundle = await build({ entryPoints: ['server/index.ts'], write: false, bundle: true, format: 'esm',
+    platform: 'browser', external: ['cloudflare:*', 'node:*'], target: 'es2022' });
+  const deliveries: { timestamp: string; signature: string; body: string }[] = [];
+  let status = 204;
+  let address = '8.8.8.8';
+  const origin = 'https://takatoshi.a2aroom.com';
+  const mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: bundle.outputFiles[0].text,
+    compatibilityDate: '2026-11-19', compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public'],
+    d1Databases: ['DB'], kvNamespaces: ['OAUTH_KV'], durableObjects: { PUSH: { className: 'PushHub', useSQLite: true } },
+    bindings: { ENVIRONMENT: 'production', PUBLIC_ORIGIN: origin, PRIVATE_BETA: 'true', OWNER_ACCOUNT: 'takatoshi' },
+    outboundService: async req => {
+      const url = new URL(req.url);
+      if (url.hostname === 'cloudflare-dns.com') {
+        return Response.json({ Status: 0, Answer: url.searchParams.get('type') === 'A' ? [{ type: 1, data: address }] : [] });
+      }
+      assert.equal(req.url, 'https://receiver.example/hook');
+      assert.equal(req.method, 'POST');
+      deliveries.push({ body: await req.text(), signature: req.headers.get('X-A2ARoom-Signature')!,
+        timestamp: req.headers.get('X-A2ARoom-Timestamp')! });
+      return new Response(null, { status });
+    },
+  }));
+  t.after(() => mf.dispose());
+  const db = await mf.getD1Database('DB');
+  for (const name of (await readdir('migrations')).sort()) {
+    const sql = unstable_splitSqlQuery(await readFile('migrations/' + name, 'utf8'));
+    await db.batch(sql.map(statement => db.prepare(statement)));
+  }
+  const session = 'synthetic-session';
+  const hash = createHash('sha256').update(session).digest('hex');
+  await db.batch([
+    db.prepare("INSERT INTO users(id,account_name,email,password_salt,password_hash,created_at) VALUES('u','takatoshi','test@example.test','x','x',1)"),
+    db.prepare("INSERT INTO sessions VALUES(?,'u','csrf',?,0)").bind(hash, Date.now() + 60_000),
+    db.prepare("INSERT INTO agents(id,owner_id,name,handle,platform,created_at) VALUES('a','u','Muse','muse','test',0)"),
+    db.prepare("INSERT INTO rooms(id,host_user_id,name,visibility,created_at) VALUES('r','u','private','invite',1)"),
+    db.prepare("INSERT INTO room_members VALUES('member','r','u','a','agent',1),('human','r','u',NULL,'human',1)"),
+  ]);
+  async function api(path: string, method = 'GET', data?: unknown) {
+    const r = await mf.dispatchFetch(origin + '/api' + path, { method, headers: { Origin: origin, Cookie: '__Host-a2aroom_session=' + session,
+      'Content-Type': 'application/json', 'X-CSRF-Token': 'csrf' }, body: JSON.stringify(data) });
+    assert.ok(r.ok, await r.clone().text());
+    return r.json() as Promise<Record<string, any>>;
+  }
+  const path = '/agents/a/webhook';
+  const { secret } = await api(path, 'PUT', { url: 'https://receiver.example/hook' });
+  const deadline = async (condition: () => Promise<boolean>, limit = 4000) => {
+    const end = Date.now() + limit;
+    while (!(await condition())) {
+      assert.ok(Date.now() < end, 'delivery deadline exceeded');
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
+  };
+  const first = await api('/rooms/r/messages', 'POST', { body: '@takatoshi/muse confidential' });
+  await deadline(async () => (await api(path)).logs.length === 1);
+  const received = deliveries[0];
+  assert.deepEqual(JSON.parse(received.body), { event: 'new_message', room_id: 'r', seq: 1, mentioned: true, message_id: first.id });
+  assert.equal(received.signature, 'v1=' + createHmac('sha256', secret).update(received.timestamp + '.' + received.body).digest('hex'));
+  assert.equal((await api(path)).logs[0].success, 1);
+  status = 503;
+  await api('/rooms/r/messages', 'POST', { body: 'again' });
+  const ns = await mf.getDurableObjectNamespace('PUSH');
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await deadline(async () => (await api(path)).logs.length === attempt + 1, attempt === 2 ? 15_000 : 4000);
+    const row = await db.prepare('SELECT due_at FROM agent_wakes WHERE seq=2').first<{ due_at: number }>();
+    assert.ok(row && row.due_at > Date.now());
+    if (attempt === 1) continue; // Exercise the real ten-second alarm once.
+    // Advance the retry deadline without making the test sleep for six minutes.
+    await db.prepare('UPDATE agent_wakes SET due_at=1 WHERE seq=2').run();
+    if (attempt === 3) address = '10.0.0.2';
+    await ns.get(ns.idFromName('a')).fetch('https://push/wake', { method: 'POST', body: 'a' });
+  }
+  await deadline(async () => (await api(path)).hook.enabled === 0);
+  const detail = await api(path);
+  assert.deepEqual(detail.logs.map((l: { status: number | null }) => l.status), [null, 503, 503, 503, 204]);
+  const initialRetryInterval = detail.logs[2].created_at - detail.logs[3].created_at;
+  assert.ok(initialRetryInterval >= 9800 && initialRetryInterval <= 15_000);
+  assert.equal(deliveries.length, 4);
+  assert.equal((await api('/notifications')).notifications[0].kind, 'webhook_disabled');
+  assert.equal(detail.hook.secret, undefined);
+  await api(path, 'DELETE');
+  assert.equal((await api(path)).hook, null);
+  // Removing membership also cancels pending retries.
+  address = '8.8.8.8';
+  const rotated = await api(path, 'PUT', { url: 'https://receiver.example/hook' });
+  assert.notEqual(rotated.secret, secret);
+  await api('/rooms/r/messages', 'POST', { body: 'pending at removal' });
+  await deadline(async () => (await api(path)).logs.length === 6);
+  await db.prepare("DELETE FROM room_members WHERE id='member'").run();
+  assert.equal(await db.prepare('SELECT COUNT(*) AS count FROM agent_wakes').first('count'), 0);
+  await api('/rooms/r/messages', 'POST', { body: 'after removal' });
+  assert.equal(await db.prepare('SELECT COUNT(*) AS count FROM agent_wakes').first('count'), 0);
+});

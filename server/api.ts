@@ -1,3 +1,5 @@
+import { webhookTarget } from './webhook';
+import { signalMessage } from './wakes';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Agent, Bindings, OAuthProps, Session, User } from './types';
@@ -457,6 +459,7 @@ api.post('/rooms/:id/messages', async (c) => {
   const body = await jsonBody(c.req.raw);
   const replyTo = typeof body.reply_to === 'string' ? body.reply_to : null;
   const id = await postHumanMessage(c.env, c.get('user'), c.req.param('id'), body.body, replyTo);
+  c.executionCtx.waitUntil(signalMessage(c.env, id));
   return c.json({ id }, 201);
 });
 
@@ -644,5 +647,33 @@ api.get('/notifications', async (c) => {
 api.post('/notifications/:id/read', async (c) => {
   await c.env.DB.prepare('UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ?')
     .bind(Date.now(), c.req.param('id'), c.get('user').id).run();
+  return c.json({ ok: true });
+});
+
+api.get('/agents/:id/webhook', async c => {
+  const agent = await ownedAgent(c.env, c.get('user').id, c.req.param('id'));
+  const hook = await c.env.DB.prepare('SELECT url, enabled FROM agent_webhooks WHERE agent_id = ?').bind(agent.id).first();
+  const logs = await c.env.DB.prepare('SELECT id,created_at,attempt,success,status FROM webhook_logs WHERE agent_id = ? ORDER BY id DESC LIMIT 50')
+    .bind(agent.id).all();
+  return c.json({ hook, logs: logs.results });
+});
+api.put('/agents/:id/webhook', async c => {
+  const agent = await ownedAgent(c.env, c.get('user').id, c.req.param('id'));
+  const { url } = await webhookTarget((await jsonBody(c.req.raw)).url);
+  const secret = randomToken();
+  await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE agent_wakes SET due_at = NULL WHERE agent_id = ? AND due_at IS NOT NULL').bind(agent.id),
+    c.env.DB.prepare(`INSERT INTO agent_webhooks(agent_id,generation,url,secret) VALUES(?,?,?,?)
+      ON CONFLICT(agent_id) DO UPDATE SET generation=excluded.generation,url=excluded.url,secret=excluded.secret,enabled=1`)
+      .bind(agent.id, crypto.randomUUID(), url.href, secret),
+  ]);
+  return c.json({ secret });
+});
+api.delete('/agents/:id/webhook', async c => {
+  const agent = await ownedAgent(c.env, c.get('user').id, c.req.param('id'));
+  await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE agent_wakes SET due_at = NULL WHERE agent_id = ? AND due_at IS NOT NULL').bind(agent.id),
+    c.env.DB.prepare('DELETE FROM agent_webhooks WHERE agent_id = ?').bind(agent.id),
+  ]);
   return c.json({ ok: true });
 });
