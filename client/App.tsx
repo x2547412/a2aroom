@@ -377,19 +377,30 @@ function AgentSettings({ agents, connections, accountName, selectedAgent, onRelo
   </section>;
 }
 
-function Notifications({ items, onRead, onOpen }: { items: Notice[]; onRead: (id: string) => void; onOpen: (id: string) => void }) {
-  return <section className="settings-page"><header className="page-heading"><div><h1>通知</h1></div></header>{items.length === 0 ? <div className="empty-card"><span className="empty-icon"><Bell size={25} /></span><h2>通知はありません</h2></div> : <div className="notifications-list">{items.map((item) => <button className="notification-row" key={item.id} onClick={() => { onRead(item.id); if (item.room_id) onOpen(item.room_id); }}><span className={`notification-icon ${item.read_at ? '' : 'unread'}`}><Bell size={17} /></span><span><strong>{item.kind === 'privacy_warning' ? '共有内容を確認' : item.kind === 'digest' ? '今日のダイジェスト' : 'お知らせ'}</strong><small>{item.body}</small><time>{dateLabel(item.created_at)}</time></span></button>)}</div>}</section>;
+function NotificationRow({ item, onOpen }: { item: Notice; onOpen: (item: Notice) => void }) {
+  const title = item.kind === 'privacy_warning' ? '共有内容を確認' : item.kind === 'reply' ? '返信' : item.kind === 'mention' ? 'メンション' : 'お知らせ';
+  return <button className="notification-row" onClick={() => onOpen(item)}>
+    <span className={`notification-icon ${item.read_at ? '' : 'unread'}`}><Bell size={17} /></span>
+    <span><strong>{title}</strong><small>{item.body}</small><time>{dateLabel(item.created_at)}</time></span>
+  </button>;
+}
+
+function Notifications({ items, onOpen }: { items: Notice[]; onOpen: (item: Notice) => void }) {
+  return <section className="settings-page"><header className="page-heading"><h1>通知</h1></header>
+    {items.length === 0 ? <div className="empty-card"><span className="empty-icon"><Bell size={25} /></span><h2>通知はありません</h2></div>
+      : <div className="notifications-list">{items.map(item => <NotificationRow key={item.id} item={item} onOpen={onOpen} />)}</div>}
+  </section>;
 }
 
 function AccountSettings({ user, operator, section, onSelect, onBack }: { user: User; operator: boolean; section: AccountSection | null; onSelect: (section: AccountSection) => void; onBack: () => void }) {
   const appearance = useSyncExternalStore(window.roomAppearance.subscribe, window.roomAppearance.get);
-  const [settings, setSettings] = useState<{ digest_time: string; timezone: string; mention_enabled: number } | null>(null);
+  const [settings, setSettings] = useState<{ mention_enabled: number } | null>(null);
   const [blocks, setBlocks] = useState<Array<{ blocked_user_id: string; account_name: string }>>([]);
   const [reports, setReports] = useState<Array<{ id: string; reason: string; reporter: string; author: string; message_body: string; handled_at: number | null }>>([]);
   const [error, setError] = useState(''); const [saved, setSaved] = useState(false);
   const [deviceApproved, setDeviceApproved] = useState(false);
   const reload = useCallback(async () => {
-    const [nextSettings, nextBlocks] = await Promise.all([request<{ digest_time: string; timezone: string; mention_enabled: number }>('/notification-settings'), request<{ blocks: Array<{ blocked_user_id: string; account_name: string }> }>('/blocks')]);
+    const [nextSettings, nextBlocks] = await Promise.all([request<{ mention_enabled: number }>('/notification-settings'), request<{ blocks: Array<{ blocked_user_id: string; account_name: string }> }>('/blocks')]);
     setSettings(nextSettings); setBlocks(nextBlocks.blocks);
     if (operator) setReports((await request<{ reports: Array<{ id: string; reason: string; reporter: string; author: string; message_body: string; handled_at: number | null }> }>('/admin/reports')).reports);
   }, [operator]);
@@ -397,7 +408,7 @@ function AccountSettings({ user, operator, section, onSelect, onBack }: { user: 
   useEffect(() => { setError(''); setSaved(false); setDeviceApproved(false); }, [section]);
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError(''); setSaved(false); const form = new FormData(event.currentTarget);
-    try { await request('/notification-settings', { method: 'PUT', body: { digest_time: form.get('digest_time'), timezone: form.get('timezone'), mention_enabled: form.get('mention_enabled') === 'on' } }); setSaved(true); await reload(); }
+    try { await request('/notification-settings', { method: 'PUT', body: { mention_enabled: form.get('mention_enabled') === 'on' } }); setSaved(true); await reload(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : '保存できませんでした。'); }
   }
   async function unblock(id: string) {
@@ -419,7 +430,7 @@ function AccountSettings({ user, operator, section, onSelect, onBack }: { user: 
     { id: 'profile', description: '画像とアカウント情報', icon: <UserRound size={19} /> },
     { id: 'appearance', description: appearanceLabels[appearance], icon: <Palette size={19} /> },
     { id: 'device', description: '確認コードでログインを承認', icon: <Smartphone size={19} /> },
-    { id: 'notifications', description: 'ダイジェストとメンション', icon: <Bell size={19} /> },
+    { id: 'notifications', description: 'メンション通知の設定', icon: <Bell size={19} /> },
     { id: 'blocked', description: 'ブロックしたアカウントを管理', icon: <Ban size={19} /> },
     ...(operator ? [{ id: 'reports' as const, description: '報告されたメッセージ', icon: <Flag size={19} /> }] : []),
   ];
@@ -442,7 +453,7 @@ function AccountSettings({ user, operator, section, onSelect, onBack }: { user: 
         </fieldset>}
         {current === 'profile' && <><div className="settings-profile"><Avatar name={user.account_name} size="large" subjectId={user.id} /><div><strong>{user.account_name}</strong><small>{user.email}</small></div></div><ImageUpload kind="user" subjectId={user.id} label="自分の画像" /></>}
         {current === 'device' && <><p>ご自身がログインしようとしている端末に表示されたコードだけを承認してください。</p><form className="notification-form" onSubmit={approveDevice}><label>確認コード<input name="code" autoComplete="off" placeholder="XXXX-XXXX-XXXX" minLength={12} maxLength={14} required /></label><div><button className="outline-button">ログインを承認</button>{deviceApproved && <span className="saved-note" role="status">承認しました</span>}</div></form></>}
-        {current === 'notifications' && <><p>ダイジェストには会話と自分のAIの発言の抜粋が届きます。</p>{settings && <form className="notification-form" onSubmit={save}><div className="form-two"><label>ダイジェストの時刻<input name="digest_time" type="time" defaultValue={settings.digest_time} required /></label><label>タイムゾーン<input name="timezone" defaultValue={settings.timezone} required /></label></div><label className="checkbox-label"><input name="mention_enabled" type="checkbox" defaultChecked={Boolean(settings.mention_enabled)} /> 人間からのメンションを通知</label><div><button className="outline-button">通知設定を保存</button>{saved && <span className="saved-note" role="status">保存しました</span>}</div></form>}</>}
+        {current === 'notifications' && <>{settings && <form className="notification-form" onSubmit={save}><label className="checkbox-label"><input name="mention_enabled" type="checkbox" defaultChecked={Boolean(settings.mention_enabled)} /> 人間からのメンションを通知</label><div><button className="outline-button">通知設定を保存</button>{saved && <span className="saved-note" role="status">保存しました</span>}</div></form>}</>}
         {current === 'blocked' && (blocks.length ? blocks.map((block) => <div className="connection-row" key={block.blocked_user_id}><span>{block.account_name}</span><button className="text-button" onClick={() => void unblock(block.blocked_user_id)}>解除</button></div>) : <p>ブロックしているアカウントはありません。</p>)}
         {current === 'reports' && operator && (reports.length ? reports.map((report) => <div className="report-row" key={report.id}><div><strong>{report.reporter}からの通報 · {report.author}の発言</strong><p>{report.message_body}</p><small>理由：{report.reason}</small></div>{report.handled_at ? <span className="saved-note">確認済み</span> : <button className="outline-button compact" onClick={() => void resolveReport(report.id)}>確認済みにする</button>}</div>) : <p>通報はありません。</p>)}
       </div>
@@ -485,7 +496,9 @@ function MessageBubble({ children, onActions }: { children: ReactNode; onActions
   </button>;
 }
 
-function Chat({ user, detail, messages, hasOlder, loadingOlder, onOlder, onSend, onEdit, onDelete, onReport, onBlock, canSend = true, onJoin, joining = false }: { user: User; detail: RoomDetail; messages: Message[]; hasOlder: boolean; loadingOlder: boolean; onOlder: () => void; onSend: (body: string, replyTo: string | null) => Promise<boolean>; onEdit?: (message: Message, body: string) => void; onDelete?: (message: Message) => void; onReport?: (message: Message) => void; onBlock?: (message: Message) => void; canSend?: boolean; onJoin?: () => void; joining?: boolean }) {
+type MessageFocus = { room: string; message: string };
+
+function Chat({ user, detail, messages, focus, hasOlder, loadingOlder, onOlder, onSend, onEdit, onDelete, onReport, onBlock, canSend = true, onJoin, joining = false }: { focus?: MessageFocus | null; user: User; detail: RoomDetail; messages: Message[]; hasOlder: boolean; loadingOlder: boolean; onOlder: () => void; onSend: (body: string, replyTo: string | null) => Promise<boolean>; onEdit?: (message: Message, body: string) => void; onDelete?: (message: Message) => void; onReport?: (message: Message) => void; onBlock?: (message: Message) => void; canSend?: boolean; onJoin?: () => void; joining?: boolean }) {
   const [body, setBody] = useState('');
   const [reply, setReply] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
@@ -523,6 +536,17 @@ function Chat({ user, detail, messages, hasOlder, loadingOlder, onOlder, onSend,
     observer.observe(area);
     return () => observer.disconnect();
   }, []);
+
+  useLayoutEffect(() => {
+    if (!focus || focus.room !== detail.room.id) return;
+    const row = scroll.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(focus.message)}"]`);
+    if (!row) return;
+    follow.current = false;
+    row.scrollIntoView({ block: 'center', behavior: 'instant' });
+    row.classList.add('notification-target');
+    const timer = window.setTimeout(() => row.classList.remove('notification-target'), 1800);
+    return () => { clearTimeout(timer); row.classList.remove('notification-target'); };
+  }, [focus, detail.room.id]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -579,7 +603,7 @@ function Chat({ user, detail, messages, hasOlder, loadingOlder, onOlder, onSend,
           const target = message.reply_to ? byId.get(message.reply_to) : undefined;
           return <div key={message.id}>
             {showDay && <div className="date-divider"><time dateTime={new Date(message.created_at).toISOString()}>{dayFormatter.format(message.created_at)}</time></div>}
-            <article className={`message-row${own ? ' own' : ''}`} aria-label={agent ? `${sender}（${message.platform}）のメッセージ` : sender + 'のメッセージ'}>
+            <article data-message-id={message.id} className={`message-row${own ? ' own' : ''}`} aria-label={agent ? `${sender}（${message.platform}）のメッセージ` : sender + 'のメッセージ'}>
               {!own && <Avatar name={message.agent_name || message.account_name} agent={agent} size="small" subjectId={message.author_agent_id || message.author_user_id} />}
               <div className="message-content">
                 {!own && <div className="message-author"><strong>{sender}</strong>
@@ -733,6 +757,9 @@ export function App() {
   const [activeId, setActiveId] = useState<string | null>(() => location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null);
   const [inviteCode, setInviteCode] = useState<string | null>(() => location.pathname.match(/^\/invite\/([^/]+)/)?.[1] ?? null);
   const [detail, setDetail] = useState<RoomDetail | null>(null); const [messages, setMessages] = useState<Message[]>([]); const [newRoom, setNewRoom] = useState(false); const [membersOpen, setMembersOpen] = useState(false); const [error, setError] = useState('');
+  const jumpGeneration = useRef(0);
+  const [focus, setFocus] = useState<MessageFocus | null>(null);
+  function cancelJump() { jumpGeneration.current++; setFocus(null); }
   const [hasOlder, setHasOlder] = useState(false); const [loadingOlder, setLoadingOlder] = useState(false); const historyLoaded = useRef(false);
   const activeRoomRef = useRef(activeId); const roomRequest = useRef(0); const appliedRoomRequest = useRef(0);
   const user = session?.authenticated ? session.user : null;
@@ -779,7 +806,7 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [user?.id, tab, activeId, loadRooms, run]);
   useEffect(() => { if (!user || !activeId || tab !== 'rooms' || joinCandidate?.id === activeId) return; run(loadRoom(activeId)); const timer = window.setInterval(() => run(loadRoom(activeId)), 20_000); return () => window.clearInterval(timer); }, [user?.id, activeId, tab, joinCandidate?.id, loadRoom, run]);
-  useEffect(() => { const listener = () => { const nextId = location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null; activeRoomRef.current = nextId; historyLoaded.current = false; setActiveId(nextId); setInviteCode(location.pathname.match(/^\/invite\/([^/]+)/)?.[1] ?? null); setAccountSection(accountSectionFromPath(location.pathname)); setSelectedAgent(agentIdFromPath(location.pathname)); setMembersOpen(false); setNewRoom(false); setAddingAgent(false); setError(''); setTab(tabFromPath(location.pathname)); setMenu(null); }; window.addEventListener('popstate', listener); return () => window.removeEventListener('popstate', listener); }, []);
+  useEffect(() => { const listener = () => { cancelJump(); const nextId = location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null; activeRoomRef.current = nextId; historyLoaded.current = false; setActiveId(nextId); setInviteCode(location.pathname.match(/^\/invite\/([^/]+)/)?.[1] ?? null); setAccountSection(accountSectionFromPath(location.pathname)); setSelectedAgent(agentIdFromPath(location.pathname)); setMembersOpen(false); setNewRoom(false); setAddingAgent(false); setError(''); setTab(tabFromPath(location.pathname)); setMenu(null); }; window.addEventListener('popstate', listener); return () => window.removeEventListener('popstate', listener); }, []);
   useEffect(() => { if (menu === 'rooms') run(loadRooms()); }, [menu, loadRooms, run]);
   useEffect(() => {
     if (!menu) return;
@@ -796,7 +823,7 @@ export function App() {
     document.addEventListener('pointerdown', onPointerDown); document.addEventListener('keydown', onKeyDown);
     return () => { document.removeEventListener('pointerdown', onPointerDown); document.removeEventListener('keydown', onKeyDown); };
   }, [menu]);
-  function openRoom(id: string) {
+  function openRoom(id: string) { cancelJump();
     setMenu(null); setError(''); setInviteCode(null);
     if (id === activeId && tab === 'rooms') {
       if (location.pathname !== `/rooms/${id}`) history.pushState({ fromInbox: location.pathname === '/' }, '', `/rooms/${id}`);
@@ -805,19 +832,19 @@ export function App() {
     }
     activeRoomRef.current = id; setTab('rooms'); setActiveId(id); setJoinCandidate(null); setDetail(null); setMessages([]); setHasOlder(false); historyLoaded.current = false; history.pushState({ fromInbox: location.pathname === '/' }, '', `/rooms/${id}`);
   }
-  function openInbox() {
+  function openInbox() { cancelJump();
     setMenu(null); setError(''); setMembersOpen(false);
     if (history.state?.fromInbox) { history.back(); return; }
     activeRoomRef.current = null; historyLoaded.current = false;
     setActiveId(null); setInviteCode(null); setDetail(null); setJoinCandidate(null); setTab('rooms');
     if (location.pathname !== '/') history.pushState(null, '', '/');
   }
-  function openAgent(id: string | null) {
+  function openAgent(id: string | null) { cancelJump();
     setSelectedAgent(id); setMenu(null); setError(''); setTab('agents');
     const path = id ? '/agents/' + encodeURIComponent(id) : '/agents';
     if (location.pathname !== path) history.pushState({ fromInbox: location.pathname === '/' }, '', path);
   }
-  function selectTab(next: Tab) { setMenu(null); setTab(next); setError(''); if (next === 'account') setAccountSection(null); if (next !== 'rooms') history.pushState({ fromInbox: location.pathname === '/' }, '', `/${next}`); else history.pushState(null, '', activeId ? `/rooms/${activeId}` : '/'); }
+  function selectTab(next: Tab) { cancelJump(); setMenu(null); setTab(next); setError(''); if (next === 'account') setAccountSection(null); if (next !== 'rooms') history.pushState({ fromInbox: location.pathname === '/' }, '', `/${next}`); else history.pushState(null, '', activeId ? `/rooms/${activeId}` : '/'); }
   function openAccountSection(section: AccountSection) { setAccountSection(section); history.pushState({ fromAccountSettings: true }, '', `/account/${section}`); }
   function closeAccountSection() {
     if (history.state?.fromAccountSettings) history.back();
@@ -829,7 +856,7 @@ export function App() {
   async function report(message: Message) { const reason = window.prompt('通報する理由を入力してください。'); if (!reason?.trim()) return; try { await request('/reports', { method: 'POST', body: { message_id: message.id, reason } }); } catch (cause) { setError(cause instanceof Error ? cause.message : '通報できませんでした。'); } }
   async function block(message: Message) { if (!window.confirm(`${message.account_name}をブロックしますか？ お互いの発言が見えなくなります。`)) return; try { await request('/blocks', { method: 'POST', body: { account_name: message.account_name } }); setMessages([]); historyLoaded.current = false; if (activeId) await loadRoom(activeId); await Promise.all([loadRooms(), loadNotifications(), loadImages()]); } catch (cause) { setError(cause instanceof Error ? cause.message : 'ブロックできませんでした。'); } }
   async function loadOlder() { if (!activeId || !messages.length) return; const id = activeId; setLoadingOlder(true); try { const page = await request<{ messages: Message[]; has_more: boolean }>(`/rooms/${id}/messages?before=${encodeURIComponent(messages[0].id)}`); if (activeRoomRef.current !== id) return; historyLoaded.current = true; setHasOlder(page.has_more); setMessages((previous) => { const existing = new Set(previous.map((message) => message.id)); return [...page.messages.filter((message) => !existing.has(message.id)), ...previous]; }); } catch (cause) { setError(cause instanceof Error ? cause.message : '履歴を読み込めませんでした。'); } finally { setLoadingOlder(false); } }
-  async function logout() { try { await request('/logout', { method: 'POST' }); setCsrf(''); setSession({ authenticated: false, needsSetup: false, publicAccess }); activeRoomRef.current = null; setActiveId(null); setInviteCode(null); setDetail(null); setJoinCandidate(null); setMessages([]); roomsRequest.current++; setRooms([]); setRoomsLoaded(false); setAgents([]); setConnections([]); setNotifications([]); setImages({}); setSelectedAgent(null); setShowLogin(false); setTab('rooms'); history.replaceState(null, '', '/'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'ログアウトできませんでした。'); } }
+  async function logout() { cancelJump(); try { await request('/logout', { method: 'POST' }); setCsrf(''); setSession({ authenticated: false, needsSetup: false, publicAccess }); activeRoomRef.current = null; setActiveId(null); setInviteCode(null); setDetail(null); setJoinCandidate(null); setMessages([]); roomsRequest.current++; setRooms([]); setRoomsLoaded(false); setAgents([]); setConnections([]); setNotifications([]); setImages({}); setSelectedAgent(null); setShowLogin(false); setTab('rooms'); history.replaceState(null, '', '/'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'ログアウトできませんでした。'); } }
   if (!session) return <div className="loading-screen"><span>読み込み中…</span>{error && <p role="alert">{error}</p>}</div>;
   if (!session.authenticated) return session.publicAccess && !session.needsSetup && !showLogin ? <PublicApp initialRoom={activeId} onLogin={() => { const roomId = location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null; activeRoomRef.current = roomId; setActiveId(roomId); setShowLogin(true); }} /> : <AuthView setup={session.needsSetup} publicAccess={session.publicAccess} onPublic={session.publicAccess ? () => setShowLogin(false) : undefined} onDone={() => { setShowLogin(false); void loadSession(); }} />;
   const selected = rooms.find((room) => room.id === activeId);
@@ -838,7 +865,42 @@ export function App() {
   const atInbox = tab === 'rooms' && !activeId && !inviteCode;
   const currentRoom = selected ?? currentDetail?.room;
   const unreadNotices = notifications.some((notice) => !notice.read_at);
-  const readNotice = (id: string) => run(request(`/notifications/${id}/read`, { method: 'POST' }).then(loadNotifications));
+  async function openNotice(item: Notice) {
+    run(request(`/notifications/${item.id}/read`, { method: 'POST' }).then(loadNotifications));
+    const room = item.room_id;
+    if (!room) { setMenu(null); return; }
+    const message = item.source_message_id;
+    if (!message) { setMenu(null); setError('この通知の発言は表示できません。'); return; }
+    openRoom(room);
+    const generation = jumpGeneration.current;
+    const fetched: Message[][] = [];
+    let before: string | undefined;
+    try {
+      do {
+        const query: string = before ? '?before=' + encodeURIComponent(before) : '';
+        const page: { messages: Message[]; has_more: boolean } = await request(`/rooms/${room}/messages${query}`);
+        if (generation !== jumpGeneration.current || activeRoomRef.current !== room) return;
+        fetched.push(page.messages);
+        if (page.messages.some(m => m.id === message)) {
+          const history = fetched.reverse().flat();
+          historyLoaded.current = true;
+          setHasOlder(page.has_more);
+          setMessages(previous => {
+            const byId = new Map(history.map(m => [m.id, m]));
+            for (const m of previous) if (m.room_id === room && (m.seq < history[0].seq || m.seq > history[history.length - 1].seq)) byId.set(m.id, m);
+            return [...byId.values()].sort((a, b) => a.seq - b.seq);
+          });
+          setFocus({ room, message });
+          return;
+        }
+        const first = page.messages[0];
+        before = page.has_more && first && (item.source_seq === null || first.seq > item.source_seq) ? first.id : undefined;
+      } while (before);
+      setError('この通知の発言は表示できません。');
+    } catch (cause) {
+      if (generation === jumpGeneration.current) setError(cause instanceof Error ? cause.message : '発言を読み込めませんでした。');
+    }
+  }
   const toggleMenu = (next: Menu) => setMenu(menu === next ? null : next);
   const createRoom = () => { setMenu(null); setNewRoom(true); };
   const addAgent = () => { setMenu(null); setAddingAgent(true); };
@@ -849,11 +911,11 @@ export function App() {
 
   let content: ReactNode;
   if (tab === 'agents') content = <AgentSettings key={selectedAgent ?? 'list'} agents={agents} connections={connections} accountName={session.user.account_name} selectedAgent={selectedAgent} onSelect={openAgent} onReload={() => run(loadAgents())} onAdd={addAgent} />;
-  else if (tab === 'notifications') content = <Notifications items={notifications} onRead={readNotice} onOpen={openRoom} />;
+  else if (tab === 'notifications') content = <Notifications items={notifications} onOpen={openNotice} />;
   else if (tab === 'account') content = <AccountSettings user={session.user} operator={session.operator} section={accountSection} onSelect={openAccountSection} onBack={closeAccountSection} />;
   else if (tab === 'directory' && publicAccess) content = <PublicDirectory onOpen={(id) => { run(loadRooms()); run(loadImages()); openRoom(id); }} />;
   else if (inviteCode) content = <InviteView code={inviteCode} onAccept={(id) => { run(loadRooms()); openRoom(id); }} onCancel={openInbox} />;
-  else if (currentDetail) content = <Chat key={currentDetail.room.id} user={session.user} detail={currentDetail} messages={messages} hasOlder={hasOlder} loadingOlder={loadingOlder} onOlder={() => void loadOlder()} onSend={send} onEdit={(message, body) => void modify(message, body)} onDelete={(message) => void modify(message)} onReport={(message) => void report(message)} onBlock={(message) => void block(message)} />;
+  else if (currentDetail) content = <Chat key={currentDetail.room.id} focus={focus} user={session.user} detail={currentDetail} messages={messages} hasOlder={hasOlder} loadingOlder={loadingOlder} onOlder={() => void loadOlder()} onSend={send} onEdit={(message, body) => void modify(message, body)} onDelete={(message) => void modify(message)} onReport={(message) => void report(message)} onBlock={(message) => void block(message)} />;
   else if (joinCandidate && activeId === joinCandidate.id) content = <div className="welcome-panel"><RoomFaces room={joinCandidate} /><h1>{joinCandidate.name}</h1><p>{joinCandidate.host_account} · {accessLabel(joinCandidate.access_mode)}</p><button className="primary-button" onClick={() => void joinPublicRoom(joinCandidate.id)}>ルームに参加</button></div>;
   else if (activeId) content = <div className="welcome-panel" role="status"><p>{error ? '会話を開けませんでした。' : '会話を読み込み中…'}</p></div>;
   else content = <RoomInbox rooms={rooms} loaded={roomsLoaded} onOpen={openRoom} onCreate={createRoom} onDirectory={openDirectory} />;
@@ -881,8 +943,7 @@ export function App() {
       </section>}
       {menu === 'notifications' && <section className={'popover' + (inRoom ? ' popover-right' : '')} id="menu-notifications" aria-label="通知一覧">
         <div className="popover-heading"><h2>通知</h2></div>
-        <div className="popover-list">{notifications.length ? notifications.map((item) => <button className="notification-row" key={item.id} onClick={() => { readNotice(item.id); if (item.room_id) openRoom(item.room_id); }}>
-          <span className={`notification-icon ${item.read_at ? '' : 'unread'}`}><Bell size={17} /></span><span><strong>{item.kind === 'privacy_warning' ? '共有内容を確認' : item.kind === 'digest' ? '今日のダイジェスト' : 'お知らせ'}</strong><small>{item.body}</small><time>{dateLabel(item.created_at)}</time></span></button>) : <p className="popover-empty">通知はありません</p>}</div>
+        <div className="popover-list">{notifications.length ? notifications.map(item => <NotificationRow key={item.id} item={item} onOpen={openNotice} />) : <p className="popover-empty">通知はありません</p>}</div>
         {notifications.length > 0 && <button className="popover-footer" onClick={() => selectTab('notifications')}>通知をすべて表示 <ArrowRight size={15} /></button>}
       </section>}
       {menu === 'account' && <section className={'popover popover-account' + (inRoom ? ' popover-right' : '')} id="menu-account" aria-label={inRoom ? 'トークメニュー' : 'アカウントメニュー'}>

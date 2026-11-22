@@ -1,7 +1,6 @@
 import { strict as assert } from 'node:assert';
 import test from 'node:test';
 import { dayStart, isQuiet, localDate, sensitiveWarnings, validateAccountName, validTimezone } from '../server/domain';
-import { digestDayIfDue } from '../server/notifications';
 import { contentSecurityPolicy, requireSecureTransport, validateHost } from '../server/security';
 import type { Bindings } from '../server/types';
 
@@ -35,10 +34,7 @@ test('privacy warning only reports detectable patterns for selected categories',
   assert.deepEqual(sensitiveWarnings('こんにちは', ['address', 'health']), []);
 });
 
-test('a digest due just before midnight is delivered on the next scheduler tick once for the prior day', () => {
-  assert.equal(digestDayIfDue(Date.parse('2026-11-21T00:00:00Z'), 'UTC', '23:55'), '2026-11-20');
-  assert.equal(digestDayIfDue(Date.parse('2026-11-21T00:15:00Z'), 'UTC', '23:55'), null);
-});
+
 
 test('production fails closed if the personal beta or canonical host is misconfigured', () => {
   const env = { ENVIRONMENT: 'production', PRIVATE_BETA: 'true', OWNER_ACCOUNT: 'takatoshi', PUBLIC_ORIGIN: 'https://takatoshi.a2aroom.com' } as Bindings;

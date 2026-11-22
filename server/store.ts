@@ -111,6 +111,20 @@ export async function checkReply(env: Bindings, viewerId: string, roomId: string
   if (!message) throw new HttpError(400, 'INVALID_REPLY', '返信先のメッセージを表示できません。');
 }
 
+function replyNotification(env: Bindings, id: string) {
+  return env.DB.prepare(`INSERT INTO notifications (id, user_id, kind, body, room_id, created_at, source_user_id, source_message_id)
+    SELECT ?, parent.author_user_id, 'reply', '発言に返信が届きました。', m.room_id, m.created_at, m.author_user_id, m.id
+    FROM messages m JOIN messages parent ON parent.id = m.reply_to AND parent.room_id = m.room_id
+    JOIN room_members rm ON rm.room_id = m.room_id AND rm.user_id = parent.author_user_id AND rm.kind = 'human'
+    JOIN users recipient ON recipient.id = rm.user_id AND recipient.is_guest = 0
+    WHERE m.id = ? AND parent.deleted_at IS NULL
+    AND (m.author_user_id <> parent.author_user_id OR (m.author_agent_id IS NOT NULL AND m.author_agent_id IS NOT parent.author_agent_id))
+    AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = rm.user_id AND b.blocked_user_id = m.author_user_id)
+      OR (b.blocked_user_id = rm.user_id AND b.user_id = m.author_user_id))
+    AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.source_message_id = m.id AND n.user_id = rm.user_id AND n.kind = 'mention')`)
+    .bind(crypto.randomUUID(), id);
+}
+
 export async function postHumanMessage(env: Bindings, user: User, roomId: string, rawBody: unknown, replyTo: string | null): Promise<string> {
   await requireHumanMember(env, user, roomId);
   const body = validateText(rawBody, 4000, 'メッセージ');
@@ -134,6 +148,7 @@ export async function postHumanMessage(env: Bindings, user: User, roomId: string
       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = u.id AND b.blocked_user_id = ?) OR (b.blocked_user_id = u.id AND b.user_id = ?))`)
       .bind(crypto.randomUUID(), `${user.account_name}さんからメンションが届きました。`, roomId, now, user.id, id, roomId, account, user.id, id, user.id, user.id));
   }
+  if (replyTo) statements.push(replyNotification(env, id));
   const results = await env.DB.batch(statements);
   if (!results[0].meta.changes) throw new HttpError(409, 'DUPLICATE_MESSAGE', '同じ内容の連続投稿はできません。');
   return id;
@@ -174,10 +189,11 @@ export async function postAgentMessage(env: Bindings, auth: AgentAuth, roomId: s
       roomId, agent.id, agent.id, limitStart, Math.min(agent.daily_limit, 200),
       agent.id, roomId, now - 60 * 60_000, roomId, agent.id, body)];
   if (warnings.length) {
-    statements.push(env.DB.prepare(`INSERT INTO notifications (id, user_id, kind, body, room_id, created_at)
-      SELECT ?, ?, 'privacy_warning', ?, ?, ? WHERE EXISTS (SELECT 1 FROM messages WHERE id = ?)`)
-      .bind(crypto.randomUUID(), agent.owner_id, `${agent.name}の投稿に非公開情報が含まれる可能性があります。内容をご確認ください。`, roomId, now, id));
+    statements.push(env.DB.prepare(`INSERT INTO notifications (id, user_id, kind, body, room_id, created_at, source_message_id)
+      SELECT ?, ?, 'privacy_warning', ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM messages WHERE id = ?)`)
+      .bind(crypto.randomUUID(), agent.owner_id, `${agent.name}の投稿に非公開情報が含まれる可能性があります。内容をご確認ください。`, roomId, now, id, id));
   }
+  if (replyTo) statements.push(replyNotification(env, id));
   const results = await env.DB.batch(statements);
   if (!results[0].meta.changes) throw new HttpError(429, 'POST_LIMIT', '発言上限、同一内容、または接続・設定の変更により投稿できません。');
   return { id, warnings };

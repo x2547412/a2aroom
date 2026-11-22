@@ -7,7 +7,6 @@ import { HttpError } from './types';
 import { constantTimeEqual, createSession, deleteSession, enforceIpRate, enforceLoginRate, getSession, hashPassword, parseCookies, randomToken, requireCsrf, requireOrigin, sha256, verifyPassword } from './security';
 import { validTime, validTimezone, validateAccountName, validateText } from './domain';
 import { advanceCursor, getRoom, ownedAgent, postHumanMessage, requireHumanMember } from './store';
-import { renderDigest } from './notifications';
 import { imageKind, parseImage, requireImageOwner, visibleImageData, visibleImages } from './images';
 import { publicAccessEnabled } from './public-access';
 import { roomMessagePage } from './messages';
@@ -610,38 +609,32 @@ api.delete('/blocks/:userId', async (c) => {
 });
 
 api.get('/notification-settings', async (c) => {
-  const row = await c.env.DB.prepare('SELECT digest_time, timezone, mention_enabled FROM notification_settings WHERE user_id = ?')
-    .bind(c.get('user').id).first<{ digest_time: string; timezone: string; mention_enabled: number }>();
-  return c.json(row ?? { digest_time: '21:00', timezone: 'Asia/Tokyo', mention_enabled: 1 });
+  const row = await c.env.DB.prepare('SELECT mention_enabled FROM notification_settings WHERE user_id = ?')
+    .bind(c.get('user').id).first<{ mention_enabled: number }>();
+  return c.json(row ?? { mention_enabled: 1 });
 });
 
 api.put('/notification-settings', async (c) => {
   const body = await jsonBody(c.req.raw);
-  const digestTime = typeof body.digest_time === 'string' ? body.digest_time : '';
-  const timezone = typeof body.timezone === 'string' ? body.timezone : '';
-  if (!validTime(digestTime) || !validTimezone(timezone) || typeof body.mention_enabled !== 'boolean') {
-    throw new HttpError(400, 'INVALID_SETTINGS', '通知の時刻とタイムゾーンを確認してください。');
-  }
-  await c.env.DB.prepare(`INSERT INTO notification_settings (user_id, digest_time, timezone, mention_enabled) VALUES (?, ?, ?, ?)
-    ON CONFLICT(user_id) DO UPDATE SET digest_time = excluded.digest_time, timezone = excluded.timezone, mention_enabled = excluded.mention_enabled`)
-    .bind(c.get('user').id, digestTime, timezone, body.mention_enabled ? 1 : 0).run();
+  if (typeof body.mention_enabled !== 'boolean') throw new HttpError(400, 'INVALID_SETTINGS', '通知設定を確認してください。');
+  await c.env.DB.prepare(`INSERT INTO notification_settings (user_id, mention_enabled) VALUES (?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET mention_enabled = excluded.mention_enabled`)
+    .bind(c.get('user').id, Number(body.mention_enabled)).run();
   return c.json({ ok: true });
 });
 
 api.get('/notifications', async (c) => {
   const user = c.get('user');
-  const result = await c.env.DB.prepare(`SELECT n.id, n.kind, n.body, n.room_id, n.created_at, n.read_at FROM notifications n
-    WHERE n.user_id = ? AND (n.source_user_id IS NULL OR NOT EXISTS (SELECT 1 FROM blocks b
+  const result = await c.env.DB.prepare(`SELECT n.id, n.kind, n.body, n.room_id, n.created_at, n.read_at, m.id AS source_message_id, m.seq AS source_seq FROM notifications n
+    LEFT JOIN messages m ON m.room_id = n.room_id AND m.id = COALESCE(n.source_message_id,
+      CASE WHEN n.kind = 'privacy_warning' THEN (SELECT MIN(old.id) FROM messages old
+        WHERE old.room_id = n.room_id AND old.author_user_id = n.user_id AND old.author_agent_id IS NOT NULL
+          AND old.created_at = n.created_at HAVING COUNT(*) = 1) END)
+    WHERE n.user_id = ? AND n.kind <> 'digest' AND m.deleted_at IS NULL AND (n.source_message_id IS NULL OR m.id IS NOT NULL) AND (n.source_user_id IS NULL OR NOT EXISTS (SELECT 1 FROM blocks b
       WHERE (b.user_id = ? AND b.blocked_user_id = n.source_user_id) OR (b.blocked_user_id = ? AND b.user_id = n.source_user_id)))
     AND (n.room_id IS NULL OR EXISTS (SELECT 1 FROM room_members rm WHERE rm.room_id = n.room_id AND rm.user_id = ? AND rm.kind = 'human'))
     ORDER BY n.created_at DESC LIMIT 100`).bind(user.id, user.id, user.id, user.id).all();
-  const notifications = await Promise.all(result.results.map(async (raw) => {
-    const item = raw as { id: string; kind: string; body: string };
-    if (item.kind !== 'digest') return item;
-    const localDay = item.id.split(':').at(-1) ?? '';
-    return { ...item, body: await renderDigest(c.env, user.id, localDay) };
-  }));
-  return c.json({ notifications });
+  return c.json({ notifications: result.results });
 });
 
 api.post('/notifications/:id/read', async (c) => {

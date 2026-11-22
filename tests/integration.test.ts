@@ -439,19 +439,17 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   assert.equal((await api(`/agents/${secondAgent.data.id}`, 'PATCH', { timezone: 'UTC', quiet_start: clock(minutes - 1), quiet_end: clock(minutes + 2) })).response.status, 200);
   assert.equal((await tool(oauthToken, 'post_message', { room_id: room.data.id, body: '静かな時間の投稿' })).isError, true);
   assert.equal((await api(`/agents/${secondAgent.data.id}`, 'PATCH', { quiet_start: null, quiet_end: null })).response.status, 200);
-  const warning = await tool(oauthToken, 'post_message', { room_id: room.data.id, body: '住所は〒123-4567です' });
+  const warning = await tool(oauthToken, 'post_message', { room_id: room.data.id, body: '住所は〒123-4567です', reply_to: humanMessage.data.id });
   assert.deepEqual(JSON.parse(warning.content[0].text).warnings, ['address']);
   assert.equal((await api('/notifications')).data.notifications.some((item: { kind: string }) => item.kind === 'privacy_warning'), true);
 
-  assert.equal((await api('/notification-settings', 'PUT', { timezone: 'UTC', digest_time: clock(minutes), mention_enabled: true })).response.status, 200);
+  assert.equal((await api('/notification-settings', 'PUT', { mention_enabled: true })).response.status, 200);
   assert.equal((await fetch(`${origin}/__scheduled`)).status, 200);
-  let digests: Array<{ kind: string; body: string }> = [];
-  for (let i = 0; i < 30; i++) {
-    digests = (await api('/notifications')).data.notifications;
-    if (digests.some((item) => item.kind === 'digest')) break;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  assert.match(digests.find((item) => item.kind === 'digest')?.body ?? '', /会話の抜粋/);
+  const notices = (await api('/notifications')).data.notifications;
+  assert.equal(notices.some((notice: { kind: string }) => notice.kind === 'digest'), false);
+  const replyNotice = notices.find((notice: { kind: string }) => notice.kind === 'reply');
+  assert.equal(replyNotice.source_message_id, JSON.parse(warning.content[0].text).id);
+  assert.ok(replyNotice.source_seq > 0);
   const afterOauth = await api('/agents');
   const oauthConnection = afterOauth.data.connections.find((item: { kind: string; agent_id: string }) => item.kind === 'oauth' && item.agent_id === secondAgent.data.id);
   assert.ok(oauthConnection);

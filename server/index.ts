@@ -10,7 +10,6 @@ import { api } from './api';
 import { authorize } from './oauth';
 import { contentSecurityPolicy, enforceIpRate, requireSecureTransport, sha256, validateHost } from './security';
 import { handleMcp } from './mcp';
-import { createDueDigests } from './notifications';
 import { checkAgentConnection } from './store';
 import { agentGuidePage, readAgentGuide } from './agent-guide';
 import { publicApi } from './public';
@@ -112,6 +111,5 @@ export default {
   },
   async scheduled(event: ScheduledController, env: Bindings, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(repairWakes(env, event.scheduledTime));
-    ctx.waitUntil(createDueDigests(env, event.scheduledTime));
   },
 } satisfies ExportedHandler<Bindings>;
