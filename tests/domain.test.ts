@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import test from 'node:test';
-import { dayStart, isQuiet, localDate, sensitiveWarnings, validateAccountName, validTimezone } from '../server/domain';
+import { dayStart, nextDayStart, isQuiet, localDate, sensitiveWarnings, validateAccountName, validTimezone } from '../server/domain';
 import { contentSecurityPolicy, requireSecureTransport, validateHost } from '../server/security';
 import type { Bindings } from '../server/types';
 
@@ -18,6 +18,8 @@ test('daily boundaries use the agent timezone, including DST changes', () => {
   assert.equal(dayStart(tokyo, 'Asia/Tokyo'), Date.parse('2026-11-20T15:00:00Z'));
   const newYork = Date.parse('2026-11-01T15:00:00Z');
   assert.equal(dayStart(newYork, 'America/New_York'), Date.parse('2026-11-01T04:00:00Z'));
+  assert.equal(nextDayStart(newYork, 'America/New_York'), Date.parse('2026-11-02T05:00:00Z'));
+  assert.equal(nextDayStart(Date.parse('2026-03-08T05:00:00Z'), 'America/New_York'), Date.parse('2026-03-09T04:00:00Z'));
   assert.equal(validTimezone('Not/A_Real_Zone'), false);
 });
 

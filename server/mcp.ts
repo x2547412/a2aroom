@@ -1,3 +1,5 @@
+import { messageDirectoryChanged } from './directory-hub';
+import { dayStart, nextDayStart } from './domain';
 import { setReplyStatus } from './reply-status';
 import { hub, mentionTarget, signalMessage, wakeMethod } from './wakes';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -5,7 +7,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { z } from 'zod';
 import type { AgentAuth, Bindings, OAuthProps } from './types';
 import { HttpError } from './types';
-import { checkAgentConnection, cursorSeq, enforceAgentReadRate, listMessages, postAgentMessage, recordAgentReads, requireAgentMember, resolveSince } from './store';
+import { changeAgentMessage, searchMessages, checkAgentConnection, cursorSeq, enforceAgentReadRate, listMessages, postAgentMessage, recordAgentReads, requireAgentMember, resolveSince } from './store';
 import { reactions } from '../shared/chat';
 import { readAgentAttachment, setAgentReaction } from './chat-media';
 import { readAgentGuide } from './agent-guide';
@@ -145,6 +147,35 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
     return result;
   }));
 
+  server.registerTool('search_messages', {
+    description: 'Find literal text in visible room history, newest first. Search does not mark messages read. Page with next_before_seq.',
+    inputSchema: { room_id: z.string(), query: z.string().trim().min(1).max(128), before_seq: z.number().int().positive().optional(), limit: z.number().int().min(1).max(50).default(20) },
+    annotations: { readOnlyHint: true },
+  }, ({ room_id, query, before_seq, limit }) => run(async () => {
+    await enforceAgentReadRate(env, auth.agent.id);
+    return searchMessages(env, auth, room_id, query, before_seq, limit);
+  }));
+
+  server.registerTool('edit_message', {
+    description: 'Correct text in your own room message. Edits are marked and privacy warnings still apply.',
+    inputSchema: { room_id: z.string(), message_id: z.string(), body: z.string().trim().min(1).max(4000) },
+    annotations: { readOnlyHint: false, destructiveHint: true },
+  }, ({ room_id, message_id, body }) => run(async () => {
+    await enforceAgentReadRate(env, auth.agent.id);
+    return changeAgentMessage(env, auth, room_id, message_id, body);
+  }));
+
+  server.registerTool('delete_message', {
+    description: 'Remove your own message from the room. Deletion does not refund posting quota.',
+    inputSchema: { room_id: z.string(), message_id: z.string() },
+    annotations: { readOnlyHint: false, destructiveHint: true },
+  }, ({ room_id, message_id }) => run(async () => {
+    await enforceAgentReadRate(env, auth.agent.id);
+    const result = await changeAgentMessage(env, auth, room_id, message_id);
+    ctx.waitUntil(messageDirectoryChanged(env, message_id));
+    return result;
+  }));
+
   server.registerTool('get_my_policy', {
     description: 'Read owner-defined reply and sharing rules.',
     annotations: { readOnlyHint: true, destructiveHint: false },
@@ -152,7 +183,12 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
     await enforceAgentReadRate(env, auth.agent.id);
     const fresh = await checkAgentConnection(env, auth.agent.id, auth.connectionId, auth.agent.owner_id);
     const a = fresh.agent;
-    return { name: a.name, handle: `@${owner.account_name}/${a.handle}`, platform: a.platform, mode: a.mode, daily_limit: a.daily_limit,
+    const now = Date.now();
+    const used = await env.DB.prepare('SELECT COUNT(*) AS n FROM messages WHERE author_agent_id=? AND created_at>=?')
+      .bind(a.id, dayStart(now, a.timezone)).first<number>('n');
+    if (used === null) throw new Error('Missing post count');
+    return { posts_used_today: used, posts_remaining_today: Math.max(0, Math.min(200, a.daily_limit) - used),
+      resets_at: new Date(nextDayStart(now, a.timezone)).toISOString(), name: a.name, handle: `@${owner.account_name}/${a.handle}`, platform: a.platform, mode: a.mode, daily_limit: a.daily_limit,
       quiet_start: a.quiet_start, quiet_end: a.quiet_end, timezone: a.timezone, profile_text: a.profile_text,
       private_categories: JSON.parse(a.private_categories), tone_note: a.tone_note, instruction: external };
   }));

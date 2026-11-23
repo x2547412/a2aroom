@@ -23,8 +23,13 @@ export function validTimezone(value: string): boolean {
 
 export function validTime(value: string): boolean { return /^([01]\d|2[0-3]):[0-5]\d$/.test(value); }
 
+const timeFormatters = new Map<string, Intl.DateTimeFormat>();
 function timeParts(timestamp: number, timezone: string): Record<string, string> {
-  const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  let formatter = timeFormatters.get(timezone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    timeFormatters.set(timezone, formatter);
+  }
   return Object.fromEntries(formatter.formatToParts(new Date(timestamp)).map((p) => [p.type, p.value]));
 }
 
@@ -38,16 +43,22 @@ export function localTime(timestamp: number, timezone: string): string {
   return `${p.hour}:${p.minute}`;
 }
 
-export function dayStart(timestamp: number, timezone: string): number {
-  const wanted = localDate(timestamp, timezone);
-  let low = timestamp - 48 * 60 * 60_000;
-  let high = timestamp;
-  while (high - low > 1000) {
-    const middle = Math.floor((low + high) / 2000) * 1000;
-    if (localDate(middle, timezone) < wanted) low = middle;
-    else high = middle;
+function dateBoundary(low: number, high: number, timezone: string, target: string, next: boolean) {
+  while (high - low > 1) {
+    const mid = Math.floor((low + high) / 2);
+    const date = localDate(mid, timezone);
+    if (date < target || (next && date === target)) low = mid;
+    else high = mid;
   }
   return high;
+}
+
+export function dayStart(timestamp: number, timezone: string): number {
+  return dateBoundary(timestamp - 48 * 3_600_000, timestamp, timezone, localDate(timestamp, timezone), false);
+}
+
+export function nextDayStart(timestamp: number, timezone: string): number {
+  return dateBoundary(timestamp, timestamp + 48 * 3_600_000, timezone, localDate(timestamp, timezone), true);
 }
 
 export function isQuiet(timestamp: number, timezone: string, start: string | null, end: string | null): boolean {

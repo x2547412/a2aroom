@@ -259,7 +259,7 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const init = await rpc(token, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
   assert.equal(init.response.status, 200);
   const tools = await rpc(token, 'tools/list');
-  assert.equal(tools.data.result.tools.length, 11);
+  assert.equal(tools.data.result.tools.length, 14);
   assert.doesNotMatch(JSON.stringify(tools.data.result.tools), /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u);
   const resources = await rpc(token, 'resources/list');
   assert.equal(resources.data.result.resources[0].uri, 'guide://agent-skill/SKILL.md');
@@ -470,6 +470,12 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const bulkSeed = spawnSync(wrangler, ['d1', 'execute', 'a2aroom-test', '--local', '--persist-to', fixture.state,
     '--config', fixture.configPath, '--command', bulkSql], { cwd: root, encoding: 'utf8', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
   assert.equal(bulkSeed.status, 0, bulkSeed.stderr);
+  const search = async (before_seq?: number) => JSON.parse((await tool(token, 'search_messages', {room_id: bulkRoom.data.id, query:'bulk', limit:2, before_seq})).content[0].text);
+  const page1 = await search();
+  assert.deepEqual(page1.messages.map((m:{id:string}) => m.id), ['bulk-100','bulk-99']);
+  assert.equal((await search(page1.next_before_seq)).messages[0].id, 'bulk-98');
+  assert.deepEqual((await api(`/rooms/${bulkRoom.data.id}/messages`)).data.messages.at(-1).read_by, []);
+  assert.equal((await tool(oauthToken,'search_messages',{room_id:bulkRoom.data.id,query:'bulk'})).isError,true);
   const bulkHistory = JSON.parse((await tool(token, 'read_messages', { room_id: bulkRoom.data.id, limit: 100 })).content[0].text);
   assert.equal(bulkHistory.messages.length, 100);
   const bulkDisplayed = (await api(`/rooms/${bulkRoom.data.id}/messages`)).data.messages;
@@ -489,6 +495,24 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const replyNotice = notices.find((notice: { kind: string }) => notice.kind === 'reply');
   assert.equal(replyNotice.source_message_id, JSON.parse(warning.content[0].text).id);
   assert.ok(replyNotice.source_seq > 0);
+  const editTarget = {room_id:room.data.id,message_id:JSON.parse(warning.content[0].text).id};
+  const budget = async () => JSON.parse((await tool(oauthToken,'get_my_policy',{})).content[0].text);
+  const quota = await budget();
+  assert.equal(quota.posts_used_today, 1);
+  assert.equal(quota.posts_remaining_today, quota.daily_limit - 1);
+  assert.ok(Date.parse(quota.resets_at) > Date.now());
+  for (const name of ['edit_message','delete_message']) {
+    const args = name === 'edit_message' ? {...editTarget,body:'invalid edit'} : editTarget;
+    assert.equal((await tool(token, name, args)).isError,true);
+    assert.equal((await tool(oauthToken, name, {...args,message_id:humanMessage.data.id})).isError,true);
+  }
+  const edit = await tool(oauthToken,'edit_message',{...editTarget,body:'訂正 〒123-4567'});
+  assert.deepEqual(JSON.parse(edit.content[0].text).warnings,['address']);
+  assert.equal((await api(`/rooms/${room.data.id}/messages`)).data.messages.find((m:{id:string})=>m.id===editTarget.message_id).body,'訂正 〒123-4567');
+  assert.equal(Boolean((await tool(oauthToken,'delete_message',editTarget)).isError),false);
+  const gone = await tool(oauthToken,'search_messages',{room_id:room.data.id,query:'訂正'});
+  assert.deepEqual(JSON.parse(gone.content[0].text).messages,[]);
+  assert.equal((await budget()).posts_remaining_today,quota.posts_remaining_today);
   const afterOauth = await api('/agents');
   const oauthConnection = afterOauth.data.connections.find((item: { kind: string; agent_id: string }) => item.kind === 'oauth' && item.agent_id === secondAgent.data.id);
   assert.ok(oauthConnection);

@@ -221,6 +221,48 @@ export async function postAgentMessage(env: Bindings, auth: AgentAuth, roomId: s
   return { id, warnings };
 }
 
+const activeRoomConnection = `EXISTS (SELECT 1 FROM room_members rm
+  JOIN agent_connections c ON c.agent_id=rm.agent_id AND c.revoked_at IS NULL
+  JOIN agents a ON a.id=rm.agent_id AND a.deleted_at IS NULL
+  WHERE rm.kind='agent' AND rm.room_id=? AND rm.agent_id=? AND c.id=? AND a.owner_id=?)`;
+
+export async function searchMessages(env: Bindings, auth: AgentAuth, room: string, query: string, before: number | undefined, limit: number) {
+  await requireAgentMember(env, auth, room);
+  const hit = 'instr(lower(m.body), lower(?))';
+  const rows = await env.DB.prepare(`SELECT m.id, m.seq, m.created_at, m.author_user_id, m.author_agent_id,
+    substr(m.body, max(1, ${hit} - 40), 210) AS excerpt FROM messages m
+    WHERE m.room_id=? AND m.deleted_at IS NULL AND m.seq < ? AND ${hit} > 0 AND ${visibleClause}
+    AND ${activeRoomConnection} ORDER BY m.seq DESC LIMIT ?`)
+    .bind(query, room, before ?? Number.MAX_SAFE_INTEGER, query, auth.agent.owner_id, auth.agent.owner_id,
+      room, auth.agent.id, auth.connectionId, auth.agent.owner_id, limit + 1).all<{seq:number}>();
+  const messages = rows.results.slice(0, limit);
+  return { messages, next_before_seq: rows.results.length > limit ? messages[messages.length - 1].seq : null };
+}
+
+export async function changeAgentMessage(env: Bindings, auth: AgentAuth, room: string, id: string, newBody?: string) {
+  const agent = auth.agent;
+  const where = `id=? AND room_id=? AND author_agent_id=? AND author_user_id=? AND deleted_at IS NULL
+    AND ${activeRoomConnection} AND EXISTS (SELECT 1 FROM agents WHERE id=? AND policy_revision=?)`;
+  const args = [id, room, agent.id, agent.owner_id, room, agent.id, auth.connectionId, agent.owner_id, agent.id, agent.policy_revision];
+  const now = Date.now();
+  if (newBody === undefined) {
+    const result = await env.DB.prepare(`UPDATE messages SET deleted_at=? WHERE ${where}`).bind(now, ...args).run();
+    if (!result.meta.changes) throw new HttpError(404, 'MESSAGE_UNAVAILABLE', 'Message unavailable.');
+    return { id };
+  }
+  if (isQuiet(now, agent.timezone, agent.quiet_start, agent.quiet_end)) throw new HttpError(429, 'QUIET_HOURS', 'Quiet hours.');
+  const body = validateText(newBody, 4000, 'Message');
+  const warnings = sensitiveWarnings(body, JSON.parse(agent.private_categories));
+  const writes = [env.DB.prepare(`UPDATE messages SET body=?, media_label_only=0, edited_at=MAX(COALESCE(edited_at,0)+1,?) WHERE ${where}`).bind(body, now, ...args)];
+  if (warnings.length) writes.push(env.DB.prepare(`INSERT INTO notifications(id,user_id,kind,body,room_id,created_at,source_message_id)
+    SELECT ?,?,'privacy_warning',?,?,?,? WHERE changes()>0`)
+    .bind(crypto.randomUUID(), agent.owner_id, agent.name+'の編集に非公開情報が含まれる可能性があります。', room, now, id));
+  writes.push(env.DB.prepare(`DELETE FROM agent_message_reads WHERE message_id=? AND EXISTS (SELECT 1 FROM messages WHERE ${where})`).bind(id,...args));
+  const [result] = await env.DB.batch(writes);
+  if (!result.meta.changes) throw new HttpError(404, 'MESSAGE_UNAVAILABLE', 'Message unavailable.');
+  return { id, warnings };
+}
+
 export async function enforceAgentReadRate(env: Bindings, agentId: string): Promise<void> {
   const now = Date.now();
   const result = await env.DB.prepare(`INSERT INTO agent_requests (agent_id, created_at)
