@@ -489,3 +489,5 @@ a.menu-action { overflow-wrap: anywhere; }
 .reply-dots i:nth-child(3) { animation-delay: .28s; }
 @keyframes reply-pulse { 50% { transform: translateY(-3px); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .reply-dots i { animation: none; } }
+
+.linked-provider { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

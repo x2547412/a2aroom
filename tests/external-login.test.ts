@@ -40,8 +40,8 @@ test('linked Google and ChatGPT identities establish owner sessions through one-
   const {csrf}=await setup.json() as {csrf:string};
   for (const p of ['google','chatgpt']) {
     const base='external/'+p;
-    async function start(link=false) {
-      const r=await post(base+'/start',{mode:link?'link':'login',password:link?password:undefined},link?session:'',link?csrf:'');
+    async function start(link=false,next='/') {
+      const r=await post(base+'/start',{mode:link?'link':'login',password:link?password:undefined,next},link?session:'',link?csrf:'');
       assert.equal(r.status,200);
       auth=new URL((await r.json() as {url:string}).url);
       const cookie=r.headers.get('set-cookie')!.split(';')[0]+(link?'; '+session:'');
@@ -60,8 +60,39 @@ test('linked Google and ChatGPT identities establish owner sessions through one-
     assert.equal((await state.json() as {authenticated:boolean}).authenticated,true);
     assert.match((await login()).headers.get('location')!,/failed/);
     badNonce=true; assert.match((await (await start())()).headers.get('location')!,/failed/);badNonce=false;
-    subject='another-user';assert.match((await (await start())()).headers.get('location')!,/failed/);subject='owner-subject';
+    const confirmation = async (next='/') => {
+      const response = await (await start(false,next))();
+      const id = new URL(response.headers.get('location')!,origin).searchParams.get('google_link');
+      assert.ok(id);
+      assert.ok(!response.headers.getSetCookie().some(s=>s.startsWith('__Host-a2aroom_session=')));
+      return {path:base+'/confirmation/'+id,cookie:response.headers.get('set-cookie')!.split(';')[0]};
+    };
+    subject='another-user';
+    if (p === 'google') {
+      const other = await confirmation();
+      assert.equal((await post(other.path,{password},other.cookie)).status,409);
+    } else assert.match((await (await start())()).headers.get('location')!,/failed/);
+    subject='owner-subject';
     assert.equal((await post(base+'/unlink',{password},session,csrf)).status,200);
-    assert.match((await (await start())()).headers.get('location')!,/failed/);
+    if (p === 'google') {
+      const canceled = await confirmation();
+      assert.equal((await post(canceled.path+'/cancel',{},canceled.cookie)).status,200);
+      assert.equal((await post(canceled.path,{password},canceled.cookie)).status,410);
+      const expired = await confirmation();
+      await db.prepare('UPDATE google_login_confirmations SET expires_at=0 WHERE id=?').bind(expired.path.split('/').at(-1)!).run();
+      assert.equal((await post(expired.path,{password},expired.cookie)).status,410);
+      const pending = await confirmation('/rooms/return-here');
+      assert.equal((await post(pending.path,{password})).status,410);
+      const preview = await mf.dispatchFetch(origin+'/api/'+pending.path,{headers:{Cookie:pending.cookie}});
+      assert.deepEqual(await preview.json(),{account:'takatoshi'});
+      assert.equal((await post(pending.path,{password:'wrong'},pending.cookie)).status,401);
+      assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM login_identities WHERE provider='google'").first('n'),0);
+      const confirmed=await post(pending.path,{password},pending.cookie);
+      assert.equal(confirmed.status,200);
+      assert.deepEqual(await confirmed.json(),{next:'/rooms/return-here'});
+      assert.ok(confirmed.headers.getSetCookie().some(s=>s.startsWith('__Host-a2aroom_session=')));
+      assert.equal((await post(pending.path,{password},pending.cookie)).status,410);
+      assert.equal((await (await start())()).headers.get('location'),'/');
+    } else assert.match((await (await start())()).headers.get('location')!,/failed/);
   }
 });

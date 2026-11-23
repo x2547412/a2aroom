@@ -159,7 +159,7 @@ export default {
   },
   async scheduled(event: ScheduledController, env: Bindings, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(cleanupMedia(env));
-    ctx.waitUntil(env.DB.prepare('DELETE FROM login_transactions WHERE expires_at<=?').bind(event.scheduledTime).run());
+    ctx.waitUntil(env.DB.batch(['login_transactions','google_login_confirmations'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE expires_at<=?`).bind(event.scheduledTime))));
     ctx.waitUntil(env.DB.prepare('DELETE FROM site_inquiries WHERE handled_at < ?').bind(event.scheduledTime - 90 * 86400_000).run());
     ctx.waitUntil(repairWakes(env, event.scheduledTime));
   },

@@ -57,6 +57,26 @@ export async function verifyPassword(password: string, salt: string, stored: str
   return { valid: constantTimeEqual(candidate, stored), needsUpgrade: true };
 }
 
+export async function authenticatePassword(env: Bindings, request: Request, body: Record<string, unknown>) {
+  await enforceLoginRate(env, request);
+  const identity = typeof body.identity === 'string' ? body.identity.trim().toLowerCase() : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (identity.length > 254 || password.length > 256) throw new HttpError(400, 'INVALID_LOGIN', 'ログイン情報を確認してください。');
+  const row = await env.DB.prepare(`SELECT id, account_name, email, password_salt, password_hash FROM users
+    WHERE is_guest = 0 AND (account_name = ? COLLATE NOCASE OR email = ? COLLATE NOCASE)`).bind(identity, identity)
+    .first<{id:string;account_name:string;email:string;password_salt:string;password_hash:string}>();
+  const verification = await verifyPassword(password, row?.password_salt ?? 'a2aroom-constant-dummy-salt', row?.password_hash ?? `scrypt-v1:${'0'.repeat(64)}`);
+  if (!row || !verification.valid || (env.PRIVATE_BETA === 'true' && row.account_name !== env.OWNER_ACCOUNT)) {
+    throw new HttpError(401, 'INVALID_LOGIN', 'ログイン情報を確認してください。');
+  }
+  if (verification.needsUpgrade) {
+    const salt = randomToken(24);
+    await env.DB.prepare('UPDATE users SET password_salt = ?, password_hash = ? WHERE id = ? AND password_hash = ?')
+      .bind(salt, await hashPassword(password, salt), row.id, row.password_hash).run();
+  }
+  return {id:row.id, account_name:row.account_name, email:row.email};
+}
+
 export function parseCookies(header: string | null): Record<string, string> {
   return Object.fromEntries((header ?? '').split(';').map((part) => part.trim()).filter(Boolean).map((part) => {
     const index = part.indexOf('=');

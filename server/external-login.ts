@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Hono } from 'hono';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
-import { createSession, enforceIpRate, getSession, parseCookies, randomToken, requireCsrf, requireOrigin, sha256, verifyPassword } from './security';
+import { authenticatePassword, createSession, enforceIpRate, getSession, parseCookies, randomToken, requireCsrf, requireOrigin, sha256, verifyPassword } from './security';
 import { HttpError, type Bindings } from './types';
 
 const providers = {
@@ -70,8 +70,62 @@ externalLogin.post('/:provider/start', async c => {
   const url = new URL(providers[p].authorize);
   url.search = new URLSearchParams({client_id:config.id,response_type:'code',scope:'openid',redirect_uri:c.env.PUBLIC_ORIGIN+'/api/external/'+p+'/callback',
     state,nonce,code_challenge_method:'S256',code_challenge:createHash('sha256').update(verifier).digest('base64url')}).toString();
+  if (p === 'google') url.searchParams.set('prompt','select_account');
   c.header('Set-Cookie',flowCookie(browser,600));
   return c.json({url:url.href});
+});
+
+type GoogleConfirmation = { subject: string; next_path: string };
+
+async function confirmationKey(request: Request, id: string) {
+  const cookie = parseCookies(request.headers.get('Cookie'))[cookieName];
+  if (cookie?.length !== 43 || id.length !== 43) throw expiredConfirmation();
+  return [id, await sha256(cookie), Date.now()] as const;
+}
+
+const liveConfirmation = 'id=? AND browser_hash=? AND expires_at>?';
+function expiredConfirmation() {
+  return new HttpError(410, 'CONFIRMATION_EXPIRED', '確認の有効期限が切れました。Googleで続けるをもう一度選んでください。');
+}
+
+externalLogin.get('/google/confirmation/:id', async c => {
+  const key = await confirmationKey(c.req.raw, c.req.param('id'));
+  if (!await c.env.DB.prepare(`SELECT 1 FROM google_login_confirmations WHERE ${liveConfirmation}`).bind(...key).first()) throw expiredConfirmation();
+  c.header('Cache-Control','no-store');
+  return c.json({ account: c.env.PRIVATE_BETA === 'true' ? c.env.OWNER_ACCOUNT : null });
+});
+
+externalLogin.post('/google/confirmation/:id/cancel', async c => {
+  requireOrigin(c.req.raw,c.env);
+  const key = await confirmationKey(c.req.raw, c.req.param('id'));
+  const result = await c.env.DB.prepare(`DELETE FROM google_login_confirmations WHERE ${liveConfirmation}`).bind(...key).run();
+  if (result.meta.changes) c.header('Set-Cookie',flowCookie('',0));
+  return c.json({ok:true});
+});
+
+externalLogin.post('/google/confirmation/:id', async c => {
+  requireOrigin(c.req.raw,c.env);
+  const key = await confirmationKey(c.req.raw, c.req.param('id'));
+  if (!credentials(c.env,'google')) throw expiredConfirmation();
+  const pending = await c.env.DB.prepare(`SELECT subject,next_path FROM google_login_confirmations WHERE ${liveConfirmation}`)
+    .bind(...key).first<GoogleConfirmation>();
+  if (!pending) throw expiredConfirmation();
+  const body = await c.req.json<{identity?:string;password?:string}>();
+  const user = await authenticatePassword(c.env, c.req.raw, { ...body, identity: c.env.PRIVATE_BETA === 'true' ? c.env.OWNER_ACCOUNT : body.identity });
+  const now = Date.now();
+  const [insert, consumed, match] = await c.env.DB.batch([
+    c.env.DB.prepare(`INSERT INTO login_identities(provider,subject,user_id)
+      SELECT 'google',subject,? FROM google_login_confirmations WHERE ${liveConfirmation} ON CONFLICT DO NOTHING`)
+      .bind(user.id, key[0], key[1], now),
+    c.env.DB.prepare(`DELETE FROM google_login_confirmations WHERE ${liveConfirmation}`).bind(key[0], key[1], now),
+    c.env.DB.prepare("SELECT 1 FROM login_identities WHERE provider='google' AND subject=? AND user_id=?").bind(pending.subject,user.id),
+  ]);
+  if (!consumed.meta.changes) throw expiredConfirmation();
+  c.header('Set-Cookie',flowCookie('',0));
+  if (!insert.meta.changes && !match.results.length) throw new HttpError(409,'IDENTITY_CONFLICT','別の連携が設定されています。連携済みの方法でログインしてください。');
+  const login = await createSession(c.env,user.id);
+  c.header('Set-Cookie',login.cookie,{append:true});
+  return c.json({next:pending.next_path});
 });
 
 type Transaction = {verifier:string;nonce:string;link_user:string|null;session_hash:string|null;next_path:string};
@@ -113,6 +167,13 @@ externalLogin.get('/:provider/callback', async c => {
   }
   const user = await c.env.DB.prepare(`SELECT u.id FROM users u JOIN login_identities i ON u.id=i.user_id WHERE i.provider=? AND i.subject=? AND u.is_guest=0 AND (? <> 'true' OR u.account_name=?)`)
     .bind(p,subject,c.env.PRIVATE_BETA,c.env.OWNER_ACCOUNT).first<{id:string}>();
+  if (!user && p === 'google') {
+    const id = randomToken(), cookie = randomToken();
+    await c.env.DB.prepare('INSERT INTO google_login_confirmations(id,browser_hash,subject,next_path,expires_at) VALUES(?,?,?,?,?)')
+      .bind(id,await sha256(cookie),subject,tx.next_path,Date.now()+600_000).run();
+    c.header('Set-Cookie',flowCookie(cookie,600));
+    return c.redirect('/?login=1&google_link='+id,303);
+  }
   if (!user) return failure();
   const login = await createSession(c.env,user.id);
   c.header('Set-Cookie',login.cookie,{append:true});
