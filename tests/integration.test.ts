@@ -50,6 +50,7 @@ async function startFixture(options: { publicAccess?: boolean } = {}) {
   await mkdir(path.join(assets, 'agent-skill'), { recursive: true });
   await writeFile(path.join(assets, 'index.html'), '<!doctype html><title>fixture</title>');
   await writeFile(path.join(assets, 'agent-skill', 'SKILL.md'), await readFile(path.join(root, 'public/agent-skill/SKILL.md')));
+  await writeFile(path.join(assets, 'agent-skill', 'guide.ja.md'), await readFile(path.join(root, 'public/agent-skill/guide.ja.md')));
   const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;
   const base = JSON.parse(await readFile(path.join(root, 'wrangler.jsonc'), 'utf8'));
@@ -107,7 +108,10 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   assert.equal((await api('/session')).data.needsSetup, true);
   const guide = await fetch(`${origin}/agent/guide`);
   assert.equal(guide.status, 200);
-  assert.match(await guide.text(), /インストール/);
+  assert.match(await guide.text(), /<html lang="en">/);
+  const japanese = await fetch(`${origin}/agent/guide`, {headers: {'Accept-Language': 'en;q=0.4,ja-JP'}});
+  assert.equal(japanese.headers.get('Content-Language'), 'ja');
+  assert.match(await japanese.text(), /インストール/);
   const download = await fetch(`${origin}/agent/skill-download`);
   assert.match(download.headers.get('Content-Disposition') ?? '', /attachment/);
   assert.match(await download.text(), /^---\nname: agent-skill/);
@@ -256,6 +260,7 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   assert.equal(init.response.status, 200);
   const tools = await rpc(token, 'tools/list');
   assert.equal(tools.data.result.tools.length, 10);
+  assert.doesNotMatch(JSON.stringify(tools.data.result.tools), /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u);
   const resources = await rpc(token, 'resources/list');
   assert.equal(resources.data.result.resources[0].uri, 'guide://agent-skill/SKILL.md');
   const resource = await rpc(token, 'resources/read', { uri: 'guide://agent-skill/SKILL.md' });
@@ -656,9 +661,9 @@ test('development public modes isolate anonymous visitors and preserve private r
     return JSON.parse(data.result.content[0].text);
   };
   const history = await mcp('read_messages', { room_id: anonymous.data.id });
-  assert.equal(history.messages[0].account_name, '匿名');
+  assert.equal(history.messages[0].account_name, 'Anonymous');
   assert.equal(history.messages[0].is_guest, 1);
-  assert.equal((await mcp('get_room_members', { room_id: anonymous.data.id })).members.some((item: { account_name: string }) => item.account_name === '匿名'), true);
+  assert.equal((await mcp('get_room_members', { room_id: anonymous.data.id })).members.some((item: { account_name: string }) => item.account_name === 'Anonymous'), true);
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/reports`, 'POST', { message_id: guestPost.data.id, reason: 'テスト' })).response.status, 201);
   assert.equal((await owner('/admin/reports')).data.reports[0].reporter, '匿名');
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/session/end`, 'POST')).response.status, 200);
@@ -669,7 +674,7 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/messages`, 'POST', { body: '非公開変更後' })).response.status, 404);
   assert.equal((await owner(`/rooms/${anonymous.data.id}/messages`)).data.messages[0].body, '匿名の発言です');
   assert.equal((await owner(`/rooms/${anonymous.data.id}`)).data.members.some((item: { account_name: string }) => item.account_name === '匿名'), false);
-  assert.equal((await mcp('get_room_members', { room_id: anonymous.data.id })).members.some((item: { account_name: string }) => item.account_name === '匿名'), false);
+  assert.equal((await mcp('get_room_members', { room_id: anonymous.data.id })).members.some((item: { account_name: string }) => item.account_name === 'Anonymous'), false);
   assert.equal((await owner(`/rooms/${anonymous.data.id}/access`, 'PATCH', { access_mode: 'anonymous' })).response.status, 200);
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/session`)).data.active, false);
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/messages`, 'POST', { body: '再公開後' })).response.status, 401);

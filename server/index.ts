@@ -16,7 +16,7 @@ import { externalLogin } from './external-login';
 import { api } from './api';
 import { authorize } from './oauth';
 import { contentSecurityPolicy, enforceIpRate, getSession, requireSecureTransport, sha256, validateHost } from './security';
-import { handleMcp } from './mcp';
+import { handleMcp, mcpErrorMessage } from './mcp';
 import { checkAgentConnection } from './store';
 import { agentGuidePage, readAgentGuide } from './agent-guide';
 import { publicApi } from './public';
@@ -67,7 +67,7 @@ app.get(directorySessionPath, async (c) => {
 app.route('/api/public', publicApi);
 app.route('/api/external', externalLogin);
 app.route('/api', api);
-app.get('/agent/guide', (c) => agentGuidePage(c.env));
+app.get('/agent/guide', (c) => agentGuidePage(c.env, c.req.header('Accept-Language') ?? ''));
 app.get('/agent/skill-download', async (c) => new Response(await readAgentGuide(c.env), {
   headers: { 'Content-Type': 'text/markdown; charset=utf-8', 'Content-Disposition': 'attachment; filename="SKILL.md"' },
 }));
@@ -87,7 +87,7 @@ function createProvider(origin: string): OAuthProvider<Bindings> {
         }
         try { return await handleMcp(request, env, ctx.props, ctx, ctx.auth.expiresAt); }
         catch (error) {
-          if (error instanceof HttpError) return Response.json({ error: error.code, message: error.message }, { status: error.status });
+          if (error instanceof HttpError) return Response.json({ error: error.code, message: mcpErrorMessage(error) }, { status: error.status });
           console.error('mcp_failed', error instanceof Error ? error.name : 'unknown');
           return Response.json({ error: 'INTERNAL_ERROR' }, { status: 500 });
         }
