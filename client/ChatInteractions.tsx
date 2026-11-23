@@ -49,7 +49,7 @@ type Seen = { id: string; edited_at: number | null };
 
 // Human receipts acknowledge the displayed revision. Loading a history page or moving the inbox cursor alone is insufficient.
 export function useVisibleReads(scroll: RefObject<HTMLDivElement | null>, composer: RefObject<HTMLDivElement | null>,
-  messages: Message[], room: string, viewer: string, enabled: boolean, guestCsrf?: string) {
+  messages: Message[], room: string, viewer: string, enabled: boolean, guestCsrf?: string, onRepliesRead?: () => void) {
   const recorded = useRef(new Set<string>());
   const [error, setError] = useState('');
   useEffect(() => {
@@ -65,7 +65,10 @@ export function useVisibleReads(scroll: RefObject<HTMLDivElement | null>, compos
       try {
         const options = { method: 'POST', body: { messages: batch } };
         if (guestCsrf) await publicRequest(path, { ...options, csrf: guestCsrf });
-        else await request(path, options);
+        else {
+          const result = await request<{ replies_read: boolean }>(path, options);
+          if (result.replies_read) onRepliesRead?.();
+        }
         if (active) setError('');
       } catch (cause) {
         for (const item of batch) pending.delete(key(item));
@@ -97,6 +100,6 @@ export function useVisibleReads(scroll: RefObject<HTMLDivElement | null>, compos
     document.addEventListener('visibilitychange', observe);
     window.addEventListener('online', observe);
     return () => { active = false; observer?.disconnect(); resize.disconnect(); document.removeEventListener('visibilitychange', observe); window.removeEventListener('online', observe); };
-  }, [messages, room, viewer, enabled, guestCsrf, scroll, composer]);
+  }, [messages, room, viewer, enabled, guestCsrf, onRepliesRead, scroll, composer]);
   return error;
 }

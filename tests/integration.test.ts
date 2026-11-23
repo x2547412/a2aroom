@@ -719,6 +719,51 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal((await owner(`/rooms/${anonymous.data.id}/access`, 'PATCH', { access_mode: 'anonymous' })).response.status, 200);
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/session`)).data.active, false);
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/messages`, 'POST', { body: '再公開後' })).response.status, 401);
+
+  // The same user's replies share a room-level acknowledgement. Other notices stay independent.
+  const otherRoom = (await owner('/rooms', 'POST', { name: 'Other replies', access_mode: 'registered' })).data.id;
+  await member('/rooms/' + otherRoom + '/join', 'POST');
+  async function postAs(who: typeof member, room: string, body: string, parent?: string) {
+    const res = await who('/rooms/' + room + '/messages', 'POST', { body, reply_to: parent });
+    assert.equal(res.response.status, 201);
+    return res.data.id as string;
+  }
+  const roomId = registered.data.id;
+  const firstReply = await postAs(member, roomId, '最初の一文です。' + '長い続き'.repeat(30), post.id);
+  const secondReply = await postAs(member, roomId, '二つ目の返信', post.id);
+  const elsewhere = await postAs(member, otherRoom, '別室の返信', await postAs(owner, otherRoom, '別室の親'));
+  const toMember = await postAs(owner, roomId, '参加者への返信', firstReply);
+  const mention = await postAs(member, roomId, '@takatoshi メンション');
+  async function notice(who: typeof member, source: string) {
+    const rows = (await who('/notifications')).data.notifications;
+    const row = rows.find((n: { source_message_id: string }) => n.source_message_id === source);
+    assert.ok(row);
+    return row as { id: string; read_at: number | null; body: string };
+  }
+  const first = await notice(owner, firstReply);
+  assert.equal(first.body, '最初の一文です。');
+  await member('/notifications/' + first.id + '/read', 'POST');
+  assert.equal((await notice(owner, firstReply)).read_at, null);
+  assert.equal((await notice(member, toMember)).read_at, null);
+  await owner('/notifications/' + first.id + '/read', 'POST');
+  const readAt = (await notice(owner, firstReply)).read_at;
+  assert.ok(readAt);
+  assert.equal((await notice(owner, secondReply)).read_at, readAt);
+  assert.equal((await notice(owner, elsewhere)).read_at, null);
+  assert.equal((await notice(owner, mention)).read_at, null);
+  assert.equal((await notice(member, toMember)).read_at, null);
+  const later = await postAs(member, roomId, '後から届いた返信', post.id);
+  const sibling = await postAs(member, roomId, 'さらに届いた返信', post.id);
+  async function see(id: string, edited_at: number | null = null) {
+    return (await owner(sharedRoom + '/read-receipts', 'POST', { messages: [{ id, edited_at }] })).data.replies_read;
+  }
+  assert.equal(await see(firstReply), false);
+  assert.equal(await see(later, 1), false);
+  assert.equal((await notice(owner, later)).read_at, null);
+  assert.equal(await see(later), true);
+  assert.ok((await notice(owner, sibling)).read_at);
+  assert.equal((await notice(owner, firstReply)).read_at, readAt);
+  assert.equal((await notice(owner, mention)).read_at, null);
 });
 
 test('room media, stickers, ranges, reactions and deletion respect room visibility', { timeout: 120_000 }, async (t) => {

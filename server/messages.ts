@@ -3,22 +3,33 @@ import type { Bindings } from './types';
 import { HttpError } from './types';
 import { resolveSince } from './store';
 
-export async function recordHumanReads(env: Bindings, viewer: string, room: string, value: unknown) {
+export async function recordHumanReads(env: Bindings, viewer: string, room: string, value: unknown, syncReplyNotices = false) {
   if (!Array.isArray(value) || !value.length || value.length > 40 || !value.every(item =>
     item && typeof item.id === 'string' && item.id.length <= 64 && (item.edited_at === null || Number.isSafeInteger(item.edited_at)))) {
     throw new HttpError(400, 'INVALID_RECEIPTS', '既読の対象を確認してください。');
   }
-  await env.DB.prepare(`INSERT OR IGNORE INTO human_message_reads(message_id,user_id)
-    SELECT m.id, ? FROM messages m JOIN rooms r ON r.id=m.room_id
-    JOIN room_members me ON me.room_id=r.id AND me.kind='human' AND me.user_id=?
-    JOIN users u ON u.id=me.user_id WHERE r.id=? AND m.deleted_at IS NULL
+  const visibleMessages = `SELECT m.id FROM messages m JOIN rooms r ON r.id=m.room_id
+    JOIN room_members me ON me.room_id=r.id AND me.kind='human' AND me.user_id=?1
+    JOIN users u ON u.id=me.user_id WHERE r.id=?2 AND m.deleted_at IS NULL
     AND (u.is_guest=0 OR (r.access_mode='anonymous' AND EXISTS
-      (SELECT 1 FROM guest_sessions gs WHERE gs.room_id=r.id AND gs.user_id=u.id AND gs.expires_at>?)))
+      (SELECT 1 FROM guest_sessions gs WHERE gs.room_id=r.id AND gs.user_id=u.id AND gs.expires_at>?3)))
     AND (m.author_agent_id IS NOT NULL OR m.author_user_id<>u.id)
     AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=u.id AND b.blocked_user_id=m.author_user_id)
       OR (b.blocked_user_id=u.id AND b.user_id=m.author_user_id))
-    AND (${value.map(() => '(m.id=? AND m.edited_at IS ?)').join(' OR ')})`)
-    .bind(viewer, viewer, room, Date.now(), ...value.flatMap(item => [item.id, item.edited_at])).run();
+    AND (${value.map(() => '(m.id=? AND m.edited_at IS ?)').join(' OR ')})`;
+  const args = [viewer, room, Date.now(), ...value.flatMap(item => [item.id, item.edited_at])];
+  const receipt = env.DB.prepare(`INSERT OR IGNORE INTO human_message_reads(message_id,user_id)
+    SELECT id, ?1 FROM (${visibleMessages})`).bind(...args);
+  if (!syncReplyNotices) {
+    await receipt.run();
+    return false;
+  }
+  const markReplies = env.DB.prepare(`UPDATE notifications SET read_at=?3
+    WHERE user_id=?1 AND room_id=?2 AND kind='reply' AND read_at IS NULL
+    AND EXISTS (SELECT 1 FROM notifications incoming WHERE incoming.user_id=?1 AND incoming.room_id=?2
+      AND incoming.kind='reply' AND incoming.read_at IS NULL AND incoming.source_message_id IN (${visibleMessages}))`).bind(...args);
+  const [, updated] = await env.DB.batch([receipt, markReplies]);
+  return updated.meta.changes > 0;
 }
 
 export async function roomMessagePage(env: Bindings, viewerId: string, roomId: string, since?: string, before?: string) {

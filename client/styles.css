@@ -246,7 +246,7 @@ legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
 .notice-heading { display: flex; align-items: center; gap: 7px; }
 .notice-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .notification-row small { white-space: pre-wrap; overflow-wrap: anywhere; }
-.notification-row .reply-preview { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; color: var(--secondary); font-size: 14px; }
+.notification-row .notice-excerpt { margin-top: 5px; white-space: normal; color: var(--secondary); font-size: 14px; line-height: 1.5; }
 .notification-row time { margin: 0 0 0 auto; font-size: 12px; }
 .directory-row p { margin-top: 4px; font-size: 14px; color: var(--secondary); }
 .copy-field { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 4px 0 12px; background: var(--fill); border-radius: 9px; margin-top: 10px; }

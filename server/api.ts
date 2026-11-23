@@ -481,8 +481,8 @@ api.get('/rooms/:id/profiles/:kind/:subject', async c => {
 api.post('/rooms/:id/read-receipts', async c => {
   const user = c.get('user');
   const room = await requireHumanMember(c.env, user, c.req.param('id'));
-  await recordHumanReads(c.env, user.id, room.id, (await jsonBody(c.req.raw)).messages);
-  return c.json({ ok: true });
+  const repliesRead = await recordHumanReads(c.env, user.id, room.id, (await jsonBody(c.req.raw)).messages, true);
+  return c.json({ ok: true, replies_read: repliesRead });
 });
 
 api.post('/rooms/:id/read', async (c) => {
@@ -662,11 +662,25 @@ api.put('/notification-settings', async (c) => {
   return c.json({ ok: true });
 });
 
+const noticeSentences = new Intl.Segmenter('ja', { granularity: 'sentence' });
+
+function replyExcerpt(sample: string) {
+  const characters = Array.from(sample);
+  if (characters.length <= 80) return sample;
+  const prefix = characters.slice(0, 80).join('');
+  let end = 0;
+  for (const part of noticeSentences.segment(sample)) {
+    if (part.index + part.segment.length > prefix.length) break;
+    end = part.index + part.segment.length;
+  }
+  return end ? sample.slice(0, end).trimEnd() : prefix.trimEnd() + '…';
+}
+
 api.get('/notifications', async (c) => {
   const user = c.get('user');
   const result = await c.env.DB.prepare(`SELECT n.id, n.kind,
     CASE WHEN n.kind='reply' AND m.body IS NOT NULL THEN
-      CASE WHEN length(m.body)>80 THEN substr(m.body,1,80)||'…' ELSE m.body END
+      substr(m.body,1,81)
       ELSE n.body END AS body,
     n.room_id, n.created_at, n.read_at, m.id AS source_message_id, m.seq AS source_seq FROM notifications n
     LEFT JOIN messages m ON m.room_id = n.room_id AND m.id = COALESCE(n.source_message_id,
@@ -676,12 +690,15 @@ api.get('/notifications', async (c) => {
     WHERE n.user_id = ? AND n.kind <> 'digest' AND m.deleted_at IS NULL AND (n.source_message_id IS NULL OR m.id IS NOT NULL) AND (n.source_user_id IS NULL OR NOT EXISTS (SELECT 1 FROM blocks b
       WHERE (b.user_id = ? AND b.blocked_user_id = n.source_user_id) OR (b.blocked_user_id = ? AND b.user_id = n.source_user_id)))
     AND (n.room_id IS NULL OR EXISTS (SELECT 1 FROM room_members rm WHERE rm.room_id = n.room_id AND rm.user_id = ? AND rm.kind = 'human'))
-    ORDER BY n.created_at DESC LIMIT 100`).bind(user.id, user.id, user.id, user.id).all();
-  return c.json({ notifications: result.results });
+    ORDER BY n.created_at DESC LIMIT 100`).bind(user.id, user.id, user.id, user.id).all<{ kind: string; body: string }>();
+  return c.json({ notifications: result.results.map(n => n.kind === 'reply' ? { ...n, body: replyExcerpt(n.body) } : n) });
 });
 
 api.post('/notifications/:id/read', async (c) => {
-  await c.env.DB.prepare('UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ?')
+  await c.env.DB.prepare(`UPDATE notifications SET read_at=?1 WHERE user_id=?3 AND read_at IS NULL AND
+    (id=?2 OR (kind='reply' AND room_id=(
+      SELECT room_id FROM notifications WHERE id=?2 AND user_id=?3 AND kind='reply'
+    )))`)
     .bind(Date.now(), c.req.param('id'), c.get('user').id).run();
   return c.json({ ok: true });
 });

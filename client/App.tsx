@@ -357,7 +357,7 @@ function NotificationRow({ item, onOpen }: { item: Notice; onOpen: (item: Notice
       {!item.read_at && <span className="notice-dot" role="img" aria-label="未読"/>}
       <time dateTime={new Date(item.created_at).toISOString()}>{dateLabel(item.created_at)}</time>
     </span>
-    <small className={item.kind === 'reply' ? 'reply-preview' : undefined}>{item.body}</small>
+    <small className={item.kind === 'reply' ? 'notice-excerpt' : undefined}>{item.body}</small>
   </button>;
 }
 
@@ -474,7 +474,7 @@ function MessageBubble({ children, onActions, stickerOnly = false }: { children:
 
 type MessageFocus = { room: string; message: string };
 
-function Chat({ refreshHistory, user, detail, messages, focus, hasOlder, loadingOlder, onOlder, onSend, onReact, onAgentChanged, guestCsrf, onEdit, onDelete, onReport, onBlock, canSend = true, onJoin, joining = false }: { refreshHistory: () => void; focus?: MessageFocus | null; user: User; detail: RoomDetail; messages: Message[]; hasOlder: boolean; loadingOlder: boolean; onOlder: () => void; onSend: (body: string, replyTo: string | null, media?: MediaDraft) => Promise<boolean>; onReact: (message: Message, emoji: string | null) => Promise<void>; onAgentChanged?: () => void; guestCsrf?: string; onEdit?: (message: Message, body: string) => void; onDelete?: (message: Message) => void; onReport?: (message: Message) => void; onBlock?: (message: Message) => void; canSend?: boolean; onJoin?: () => void; joining?: boolean }) {
+function Chat({ refreshHistory, user, detail, messages, focus, hasOlder, loadingOlder, onOlder, onSend, onReact, onAgentChanged, onRepliesRead, guestCsrf, onEdit, onDelete, onReport, onBlock, canSend = true, onJoin, joining = false }: { refreshHistory: () => void; focus?: MessageFocus | null; user: User; detail: RoomDetail; messages: Message[]; hasOlder: boolean; loadingOlder: boolean; onOlder: () => void; onSend: (body: string, replyTo: string | null, media?: MediaDraft) => Promise<boolean>; onReact: (message: Message, emoji: string | null) => Promise<void>; onAgentChanged?: () => void; onRepliesRead?: () => void; guestCsrf?: string; onEdit?: (message: Message, body: string) => void; onDelete?: (message: Message) => void; onReport?: (message: Message) => void; onBlock?: (message: Message) => void; canSend?: boolean; onJoin?: () => void; joining?: boolean }) {
   const [body, setBody] = useState('');
   const [reply, setReply] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
@@ -513,7 +513,7 @@ function Chat({ refreshHistory, user, detail, messages, focus, hasOlder, loading
     if (history.state?.fromRoomProfile) history.back();
     else { history.replaceState(null, '', '/rooms/' + encodeURIComponent(detail.room.id)); setProfile(null); }
   }
-  const readError = useVisibleReads(scroll, composerArea, messages, detail.room.id, user.id, canSend && !profile, guestCsrf);
+  const readError = useVisibleReads(scroll, composerArea, messages, detail.room.id, user.id, canSend && !profile, guestCsrf, onRepliesRead);
   const group = (detail.room.member_count ?? detail.members.length) > 2;
   const preparing = useReplyStatus(detail.room.id, Boolean(publicRoomId), refreshHistory);
   const follow = useRef(true);
@@ -840,7 +840,12 @@ export function App() {
   }, []);
   const loadAgents = useCallback(async () => { const result = await request<{ agents: Agent[]; connections: Connection[] }>('/agents'); setAgents(result.agents); setConnections(result.connections); }, []);
   const loadImages = useCallback(async () => { const result = await request<{ images: Array<{ kind: ImageKind; subject_id: string; updated_at: number }> }>('/images'); setImages(Object.fromEntries(result.images.map((item) => [`${item.kind}:${item.subject_id}`, item.updated_at]))); }, []);
-  const loadNotifications = useCallback(async () => { const result = await request<{ notifications: Notice[] }>('/notifications'); setNotifications(result.notifications); }, []);
+  const noticeRequest = useRef(0);
+  const loadNotifications = useCallback(async () => {
+    const sequence = ++noticeRequest.current;
+    const result = await request<{ notifications: Notice[] }>('/notifications');
+    if (sequence === noticeRequest.current) setNotifications(result.notifications);
+  }, []);
   const loadRoom = useCallback(async (id: string) => {
     const sequence = ++roomRequest.current;
     let room: RoomDetail; let data: { messages: Message[]; has_more: boolean };
@@ -863,6 +868,7 @@ export function App() {
   }, [publicAccess, loadRooms]);
   const run = useCallback((promise: Promise<unknown>) => { void promise.catch((cause) => setError(cause instanceof Error ? cause.message : '処理できませんでした。')); }, []);
   useEffect(() => { void loadSession(); }, [loadSession]);
+  const refreshNotices = useCallback(() => run(loadNotifications()), [run, loadNotifications]);
   useEffect(() => { if (user) { run(Promise.all([loadAgents(), loadNotifications(), loadImages()])); } }, [user?.id, loadAgents, loadNotifications, loadImages, run]);
   useEffect(() => { if (!user) return; const timer = window.setInterval(() => run(Promise.all([loadNotifications(), loadImages()])), 30_000); return () => window.clearInterval(timer); }, [user?.id, loadNotifications, loadImages, run]);
   useEffect(() => {
@@ -941,7 +947,8 @@ export function App() {
   const currentRoom = selected ?? currentDetail?.room;
   const unreadNotices = notifications.some((notice) => !notice.read_at);
   async function openNotice(item: Notice) {
-    run(request(`/notifications/${item.id}/read`, { method: 'POST' }).then(loadNotifications));
+    const markRead = () => run(request(`/notifications/${item.id}/read`, { method: 'POST' }).then(loadNotifications));
+    if (item.kind !== 'reply') markRead();
     const room = item.room_id;
     if (!room) { setMenu(null); return; }
     const message = item.source_message_id;
@@ -966,6 +973,7 @@ export function App() {
             return [...byId.values()].sort((a, b) => a.seq - b.seq);
           });
           setFocus({ room, message });
+          if (item.kind === 'reply') markRead();
           return;
         }
         const first = page.messages[0];
@@ -988,7 +996,7 @@ export function App() {
   else if (tab === 'notifications') content = <Notifications items={notifications} onOpen={openNotice} />;
   else if (tab === 'account') content = <AccountSettings user={session.user} operator={session.operator} section={accountSection} onSelect={openAccountSection} onBack={closeAccountSection} />;
   else if (inviteCode) content = <InviteView code={inviteCode} onAccept={(id) => { run(loadRooms()); openRoom(id); }} onCancel={openInbox} />;
-  else if (currentDetail) content = <Chat refreshHistory={() => run(loadRoom(currentDetail.room.id))} key={currentDetail.room.id} focus={focus} user={session.user} detail={currentDetail} messages={messages} hasOlder={hasOlder} loadingOlder={loadingOlder} onOlder={() => void loadOlder()} onSend={send} onReact={react} onAgentChanged={() => run(Promise.all([loadAgents(), loadRoom(currentDetail.room.id)]))} onEdit={(message, body) => void modify(message, body)} onDelete={(message) => void modify(message)} onReport={(message) => void report(message)} onBlock={(message) => void block(message)} />;
+  else if (currentDetail) content = <Chat onRepliesRead={refreshNotices} refreshHistory={() => run(loadRoom(currentDetail.room.id))} key={currentDetail.room.id} focus={focus} user={session.user} detail={currentDetail} messages={messages} hasOlder={hasOlder} loadingOlder={loadingOlder} onOlder={() => void loadOlder()} onSend={send} onReact={react} onAgentChanged={() => run(Promise.all([loadAgents(), loadRoom(currentDetail.room.id)]))} onEdit={(message, body) => void modify(message, body)} onDelete={(message) => void modify(message)} onReport={(message) => void report(message)} onBlock={(message) => void block(message)} />;
   else if (joinCandidate && activeId === joinCandidate.id) content = <div className="welcome-panel"><RoomFaces room={joinCandidate} /><h1>{joinCandidate.name}</h1><p>{joinCandidate.host_account} · {accessLabel(joinCandidate.access_mode)}</p><button className="primary-button" onClick={() => void joinPublicRoom(joinCandidate.id)}>ルームに参加</button></div>;
   else if (activeId) content = <div className="welcome-panel" role="status"><p>{error ? '会話を開けませんでした。' : '会話を読み込み中…'}</p></div>;
   else content = <RoomInbox rooms={rooms} loaded={roomsLoaded} onOpen={openRoom} onCreate={createRoom} />;

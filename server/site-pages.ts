@@ -109,7 +109,8 @@ function page(title: string, content: ReturnType<typeof html>, selectField = fal
         ${selectField && html`<link rel="stylesheet" href="/room-select.css" /><script type="module" src="/assets/form-select.js"></script>`}
       </head>
       <body>
-        <header><a href="/explore">‹ 公開ルーム</a></header>
+        <header><a href="/explore"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>公開ルーム</a></header>
         <main>
           <h1>${title}</h1>
           ${content}

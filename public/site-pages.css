@@ -32,9 +32,15 @@ footer {
   padding: 20px clamp(18px, 4vw, 36px);
 }
 header {
+  padding-block: 12px;
   border-bottom: 1px solid var(--line);
 }
 header a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  vertical-align: middle;
   font-weight: 600;
   text-decoration: none;
 }
