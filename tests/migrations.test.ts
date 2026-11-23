@@ -11,7 +11,7 @@ test('existing rooms, accounts and messages survive image, public-mode, notifica
       '0001_initial.sql', '0002_policy_and_rate_limits.sql', '0003_agent_handles.sql',
       '0004_notification_sources.sql', '0005_message_agent_snapshot.sql', '0006_device_login.sql',
       '0007_agent_message_reads.sql', '0008_profile_images.sql', '0009_room_access_and_guests.sql',
-      '0010_agent_push.sql', '0011_chat_media.sql', '0012_human_message_reads.sql', '0013_public_directory.sql', '0014_external_login.sql',
+      '0010_agent_push.sql', '0011_chat_media.sql', '0012_human_message_reads.sql', '0013_public_directory.sql', '0014_external_login.sql', '0015_reply_status.sql',
     ];
     const migrations = await Promise.all(migrationNames.map((name) => readFile(path.join(process.cwd(), 'migrations', name), 'utf8')));
     for (const migration of migrations.slice(0, 7)) db.exec(migration);

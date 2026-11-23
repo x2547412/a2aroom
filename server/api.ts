@@ -1,3 +1,4 @@
+import { replyingAgents } from './reply-status';
 import { prepareUpload, serveAttachment, setReaction } from './chat-media';
 import { webhookTarget } from './webhook';
 import { signalMessage } from './wakes';
@@ -464,6 +465,15 @@ api.delete('/rooms/:id/members/:memberId', async (c) => {
   await c.env.DB.prepare('DELETE FROM room_members WHERE id = ? AND room_id = ?').bind(member.id, room.id).run();
   c.executionCtx.waitUntil(roomDirectoryChanged(c.env,room.id));
   return c.json({ ok: true });
+});
+
+api.get('/rooms/:id/reply-status', async c => {
+  const room = c.req.param('id');
+  const user = c.get('user');
+  await requireHumanMember(c.env, user, room);
+  const viewer = user.id;
+  c.header('Cache-Control', 'private, no-store');
+  return c.json(await replyingAgents(c.env, room, viewer));
 });
 
 api.get('/rooms/:id/messages', async (c) => {

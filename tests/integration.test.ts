@@ -255,7 +255,7 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const init = await rpc(token, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
   assert.equal(init.response.status, 200);
   const tools = await rpc(token, 'tools/list');
-  assert.equal(tools.data.result.tools.length, 9);
+  assert.equal(tools.data.result.tools.length, 10);
   const resources = await rpc(token, 'resources/list');
   assert.equal(resources.data.result.resources[0].uri, 'guide://agent-skill/SKILL.md');
   const resource = await rpc(token, 'resources/read', { uri: 'guide://agent-skill/SKILL.md' });
@@ -346,8 +346,17 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   assert.equal(JSON.parse((await tool(token, 'read_messages', { room_id: room.data.id, limit: 1 })).content[0].text).messages.length, 1);
   assert.deepEqual((await api(`/rooms/${room.data.id}/messages`)).data.messages[0].read_by.map((reader: { agent_id: string }) => reader.agent_id), [firstAgent.data.id]);
   assert.equal(JSON.parse((await tool(token, 'get_unread', { room_id: room.data.id })).content[0].text).messages.length, 0);
+  const status = async () => (await api(`/rooms/${room.data.id}/reply-status`)).data.agents;
+  const preparing = (active: boolean) => tool(token, 'set_reply_status', { room_id: room.data.id, active });
+  assert.deepEqual(await status(), []);
+  assert.equal(Boolean((await preparing(true)).isError), false);
+  assert.equal((await status())[0].id, firstAgent.data.id);
+  await preparing(false);
+  assert.deepEqual(await status(), []);
+  await preparing(true);
   const agentPost = await tool(token, 'post_message', { room_id: room.data.id, body: 'エージェントからのテストです' });
   assert.equal(Boolean(agentPost.isError), false);
+  assert.deepEqual(await status(), []);
   const displayed = await api(`/rooms/${room.data.id}/messages`);
   assert.equal(displayed.data.messages[1].author_agent_id, firstAgent.data.id);
   await api(`/agents/${firstAgent.data.id}`, 'PATCH', { name: 'Renamed Muse', platform: 'Other' });

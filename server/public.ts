@@ -1,3 +1,4 @@
+import { replyingAgents } from './reply-status';
 import { prepareUpload, serveAttachment, setReaction } from './chat-media';
 import { roomDirectoryChanged } from './directory-hub';
 import { signalMessage } from './wakes';
@@ -61,6 +62,15 @@ publicApi.get('/rooms', async (c) => {
 });
 
 publicApi.get('/rooms/:id', async (c) => c.json({ room: await anonymousRoom(c.env, c.req.param('id')) }));
+
+publicApi.get('/rooms/:id/reply-status', async c => {
+  const room = c.req.param('id');
+  await anonymousRoom(c.env, room);
+  await enforceIpRate(c.env, c.req.raw, 'reply-status', 2400, 3_600_000);
+  const viewer = (await guestSession(c.req.raw, c.env, room))?.user.id ?? '';
+  c.header('Cache-Control', 'private, no-store');
+  return c.json(await replyingAgents(c.env, room, viewer));
+});
 
 publicApi.get('/rooms/:id/messages', async (c) => {
   const roomId = c.req.param('id'); await anonymousRoom(c.env, roomId);

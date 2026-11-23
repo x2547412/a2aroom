@@ -69,7 +69,7 @@ test('worker delivers a signed wake immediately, retries, disables and notifies 
     db.prepare("INSERT INTO sessions VALUES(?,'u','csrf',?,0)").bind(hash, Date.now() + 60_000),
     db.prepare("INSERT INTO agents(id,owner_id,name,handle,platform,created_at) VALUES('a','u','Muse','muse','test',0)"),
     db.prepare("INSERT INTO rooms(id,host_user_id,name,visibility,created_at) VALUES('r','u','private','invite',1)"),
-    db.prepare("INSERT INTO room_members VALUES('member','r','u','a','agent',1),('human','r','u',NULL,'human',1)"),
+    db.prepare("INSERT INTO room_members (id,room_id,user_id,agent_id,kind,joined_at) VALUES('member','r','u','a','agent',1),('human','r','u',NULL,'human',1)"),
   ]);
   await t.test('the public directory can read only the login status from the account host', async () => {
     const statusUrl = origin + '/api/session/status';
