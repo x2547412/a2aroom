@@ -1,5 +1,6 @@
 import {
   directorySorts,
+  isValidTag,
   maxTagLength,
   maxTags,
   pageSize,
@@ -17,7 +18,7 @@ export function parseTags(value: unknown): string[] {
   for (const raw of value) {
     if (typeof raw !== 'string') throw new HttpError(400, 'INVALID_TAGS', 'タグを確認してください。');
     const label = tagLabel(raw);
-    if (!label || [...label].length > maxTagLength || /[\s#,、\p{Cc}]/u.test(label))
+    if (!isValidTag(label))
       throw new HttpError(400, 'INVALID_TAG', 'タグは空白を含まない24文字以内で指定してください。');
     if (!labels.has(label.toLowerCase())) labels.set(label.toLowerCase(), label);
   }

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, MessageCircle, Search, SquarePen, X } from 'lucide-react';
+import { Compass, MessageCircle, Search, SquarePen, X } from 'lucide-react';
 import { publicRoomsUrl } from '../shared/directory';
 import { Avatar } from './Avatar';
 import { dateLabel, type Room } from './api';
@@ -36,15 +36,17 @@ export function RoomInbox({ rooms, loaded, onOpen, onCreate }: RoomListProps & {
   const term = query.trim().normalize('NFKC').toLocaleLowerCase('ja');
   const matches = rooms.filter((room) => room.name.normalize('NFKC').toLocaleLowerCase('ja').includes(term));
   return <section className="settings-page inbox" aria-labelledby="inbox-heading">
-    {rooms.length > 0 && <div className="inbox-search" role="search"><Search size={18} aria-hidden="true" />
+    <div className="inbox-tools">
+      {rooms.length > 0 && <div className="inbox-search" role="search"><Search size={18} aria-hidden="true" />
       <input type="search" aria-label="参加中のルームを検索" placeholder="ルームを検索" value={query} onChange={(event) => setQuery(event.target.value)} />
       {query && <button type="button" aria-label="検索をクリア" onClick={() => setQuery('')}><X size={16} /></button>}
-    </div>}
+      </div>}
+      <a className="directory-link" href={publicRoomsUrl(location.origin)}><Compass size={17} aria-hidden="true"/>公開ルームを探す</a>
+    </div>
     <header className="page-heading"><h1 id="inbox-heading">メッセージ</h1></header>
     {!loaded ? <p className="inbox-status" role="status">読み込み中…</p> : !rooms.length ?
       <div className="inbox-empty"><MessageCircle size={32} strokeWidth={1.4} aria-hidden="true" /><h2>参加中のルームはありません</h2>
         <button type="button" className="primary-button" onClick={onCreate}><SquarePen size={17} />ルームを作成</button></div>
       : matches.length ? <RoomRows rooms={matches} onOpen={onOpen} /> : <p className="inbox-status" role="status">一致するルームはありません</p>}
-    <a className="directory-link" href={publicRoomsUrl(location.origin)}>公開ルームを探す <ArrowRight size={16} /></a>
   </section>;
 }

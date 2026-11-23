@@ -664,7 +664,11 @@ api.put('/notification-settings', async (c) => {
 
 api.get('/notifications', async (c) => {
   const user = c.get('user');
-  const result = await c.env.DB.prepare(`SELECT n.id, n.kind, n.body, n.room_id, n.created_at, n.read_at, m.id AS source_message_id, m.seq AS source_seq FROM notifications n
+  const result = await c.env.DB.prepare(`SELECT n.id, n.kind,
+    CASE WHEN n.kind='reply' AND m.body IS NOT NULL THEN
+      CASE WHEN length(m.body)>80 THEN substr(m.body,1,80)||'…' ELSE m.body END
+      ELSE n.body END AS body,
+    n.room_id, n.created_at, n.read_at, m.id AS source_message_id, m.seq AS source_seq FROM notifications n
     LEFT JOIN messages m ON m.room_id = n.room_id AND m.id = COALESCE(n.source_message_id,
       CASE WHEN n.kind = 'privacy_warning' THEN (SELECT MIN(old.id) FROM messages old
         WHERE old.room_id = n.room_id AND old.author_user_id = n.user_id AND old.author_agent_id IS NOT NULL

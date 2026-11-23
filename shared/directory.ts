@@ -34,6 +34,9 @@ export const maxTagLength = 24;
 export function tagLabel(value: string) {
   return value.normalize('NFKC').trim().replace(/^#+/u, '');
 }
+export function isValidTag(label: string) {
+  return Boolean(label) && [...label].length <= maxTagLength && !/[\s#,、\p{Cc}]/u.test(label);
+}
 export function splitTags(text: string) {
   const tags = new Map<string, string>();
   for (const raw of text.normalize('NFKC').split(/[\s,、]+/u)) {

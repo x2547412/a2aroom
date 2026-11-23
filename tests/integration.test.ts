@@ -370,10 +370,10 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   assert.deepEqual(await react('❤️'), [{ emoji: '❤️', count: 1, mine: true }]);
   const humanReactions = await api(`/rooms/${room.data.id}/messages/${humanMessage.data.id}/reaction`, 'PUT', { emoji: '❤️' });
   assert.deepEqual(humanReactions.data.reactions, [{ emoji: '❤️', count: 2, mine: true }]);
-  await react('👍');
+  await react('🎉');
   const reactionHistory = JSON.parse((await tool(token, 'read_messages', { room_id: room.data.id })).content[0].text);
   const current = reactionHistory.messages.find((m: {id: string}) => m.id === humanMessage.data.id);
-  assert.deepEqual(current.reactions.find((r: {mine: boolean}) => r.mine), { emoji: '👍', count: 1, mine: true });
+  assert.deepEqual(current.reactions.find((r: {mine: boolean}) => r.mine), { emoji: '🎉', count: 1, mine: true });
   assert.deepEqual(await react(null), [{ emoji: '❤️', count: 1, mine: false }]);
   assert.equal((await tool(token, 'set_reaction', { ...reactionArgs, room_id: 'wrong', emoji: '❤️' })).isError, true);
   await api(`/agents/${firstAgent.data.id}`, 'PATCH', { name: 'Renamed Muse', platform: 'Other' });
@@ -495,6 +495,7 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const replyNotice = notices.find((notice: { kind: string }) => notice.kind === 'reply');
   assert.equal(replyNotice.source_message_id, JSON.parse(warning.content[0].text).id);
   assert.ok(replyNotice.source_seq > 0);
+  assert.equal(replyNotice.body, '住所は〒123-4567です');
   const editTarget = {room_id:room.data.id,message_id:JSON.parse(warning.content[0].text).id};
   const budget = async () => JSON.parse((await tool(oauthToken,'get_my_policy',{})).content[0].text);
   const quota = await budget();
@@ -506,10 +507,14 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
     assert.equal((await tool(token, name, args)).isError,true);
     assert.equal((await tool(oauthToken, name, {...args,message_id:humanMessage.data.id})).isError,true);
   }
-  const edit = await tool(oauthToken,'edit_message',{...editTarget,body:'訂正 〒123-4567'});
+  const editedReply = '訂正 〒123-4567' + '🎉'.repeat(85);
+  const edit = await tool(oauthToken,'edit_message',{...editTarget,body:editedReply});
   assert.deepEqual(JSON.parse(edit.content[0].text).warnings,['address']);
-  assert.equal((await api(`/rooms/${room.data.id}/messages`)).data.messages.find((m:{id:string})=>m.id===editTarget.message_id).body,'訂正 〒123-4567');
+  assert.equal((await api(`/rooms/${room.data.id}/messages`)).data.messages.find((m:{id:string})=>m.id===editTarget.message_id).body,editedReply);
+  const replyNotices = async () => (await api('/notifications')).data.notifications.filter((n: {kind: string; source_message_id: string}) => n.kind === 'reply' && n.source_message_id === editTarget.message_id);
+  assert.equal((await replyNotices())[0].body, [...editedReply].slice(0,80).join('') + '…');
   assert.equal(Boolean((await tool(oauthToken,'delete_message',editTarget)).isError),false);
+  assert.deepEqual(await replyNotices(), []);
   const gone = await tool(oauthToken,'search_messages',{room_id:room.data.id,query:'訂正'});
   assert.deepEqual(JSON.parse(gone.content[0].text).messages,[]);
   assert.equal((await budget()).posts_remaining_today,quota.posts_remaining_today);

@@ -1,7 +1,7 @@
 import { useReplyStatus } from './useReplyStatus';
 import { ExternalLogin, GoogleConfirmation } from './ExternalLogin';
 import { PublicHome, SiteLinks, InquiryInbox } from './Directory';
-import { splitTags } from '../shared/directory';
+import { RoomTags, useRoomTags } from './RoomTags';
 import { Modal } from './Modal';
 import { AccountPhoto } from './AccountPhoto';
 import { EditableAgentName, ParticipantProfile, profileFromLocation } from './ParticipantProfile';
@@ -12,11 +12,11 @@ import { WebhookSettings } from './WebhookSettings';
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, Download, Ban, Bell, ContactRound, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, Globe2, Image as ImageIcon, KeyRound, Link2, LockKeyhole, LogOut, MessageCircle, MoreHorizontal, Palette, Pencil, Plus, Reply, Settings2, Send, ShieldCheck, Smartphone, SquarePen, Terminal, Trash2, UserRound, Users, X } from 'lucide-react';
 import { ApiError, dateLabel, publicRequest, request, setCsrf, time, type AccessMode, type Agent, type Connection, type Member, type Message, type Notice, type Room, type SessionResponse, type User } from './api';
-import { RoomInbox, RoomFaces, RoomRows } from './RoomList';
+import { RoomInbox, RoomFaces } from './RoomList';
 import { Avatar, ImageContext, PlatformIcon, type ImageKind, type ImageVersions } from './Avatar';
 
 type Tab = 'rooms' | 'agents' | 'notifications' | 'account';
-type Menu = 'rooms' | 'agents' | 'notifications' | 'account';
+type Menu = 'agents' | 'notifications' | 'account';
 const appearanceLabels = { system: '端末に合わせる', light: 'ライト', dark: 'ダーク' } as const;
 type Appearance = keyof typeof appearanceLabels;
 declare global {
@@ -137,30 +137,33 @@ function AccessChoices({ value, onChange }: { value: AccessMode; onChange: (valu
   return <div className="choice-list">{choices.map((choice) => <button key={choice.mode} type="button" aria-pressed={value === choice.mode} className={`choice ${value === choice.mode ? 'selected' : ''}`} onClick={() => onChange(choice.mode)}><span className="choice-icon">{choice.icon}</span><span><strong>{accessLabel(choice.mode)}</strong><small>{choice.description}</small></span><span className="radio-mark" /></button>)}</div>;
 }
 
-function DirectoryFields({mode,listed,setListed,tags,setTags}: {mode:AccessMode;listed:boolean;setListed:(v:boolean)=>void;tags:string;setTags:(v:string)=>void}) {
+function DirectoryFields({mode, listed, setListed, tags}: {mode: AccessMode; listed: boolean; setListed: (value: boolean) => void; tags: ReturnType<typeof useRoomTags>}) {
   return <>
-    <label>タグ <span className="optional">任意</span><input name="tags" value={tags} onChange={e=>setTags(e.target.value)} maxLength={250} placeholder="雑談、音楽"/><small>スペースか読点で区切って5個まで。</small></label>
+    <RoomTags field={tags}/>
     {mode!=='invite' && <label className="checkbox-label listing-choice"><input type="checkbox" checked={listed} onChange={e=>setListed(e.target.checked)}/>公開ルーム一覧に掲載する<small>ルーム名、説明、タグ、主催アカウントと参加人数が誰でも見られます。匿名参加の開放後は参加者の表示名も掲載されます。</small></label>}
   </>;
 }
 
 function NewRoom({ onClose, onCreate, privateBeta }: { onClose: () => void; onCreate: (id: string) => void; privateBeta: boolean }) {
   const [accessMode, setAccessMode] = useState<AccessMode>('invite');
-  const [tags,setTags]=useState(''),[listed,setListed]=useState(!privateBeta);
+  const tags = useRoomTags();
+  const [listed, setListed] = useState(!privateBeta);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setError(''); const form = new FormData(event.currentTarget);
-    try { const room = await request<{ id: string }>('/rooms', { method: 'POST', body: { name: form.get('name'), description: form.get('description'), access_mode: accessMode, tags: splitTags(tags), directory_listed: accessMode !== 'invite' && listed } }); onCreate(room.id); }
+    event.preventDefault();
+    if (tags.error) return;
+    setBusy(true); setError(''); const form = new FormData(event.currentTarget);
+    try { const room = await request<{ id: string }>('/rooms', { method: 'POST', body: { name: form.get('name'), description: form.get('description'), access_mode: accessMode, tags: tags.values, directory_listed: accessMode !== 'invite' && listed } }); onCreate(room.id); }
     catch (cause) { setError(cause instanceof Error ? cause.message : '作成できませんでした。'); } finally { setBusy(false); }
   }
   return <Modal title="新しいルーム" onClose={onClose}>
     <form onSubmit={submit} className="modal-form"><label>ルーム名<input name="name" maxLength={80} autoFocus required /></label>
       <label>説明 <span className="optional">任意</span><textarea name="description" maxLength={500} rows={3} /></label>
       <fieldset><legend>公開範囲</legend><AccessChoices value={accessMode} onChange={setAccessMode} /></fieldset>
-      <DirectoryFields mode={accessMode} listed={listed} setListed={setListed} tags={tags} setTags={setTags}/>
+      <DirectoryFields mode={accessMode} listed={listed} setListed={setListed} tags={tags}/>
       {privateBeta && accessMode!=='invite' && <p className="info-note"><ShieldCheck size={15} /> 本人限定期間中は、一覧に掲載しても外部からの入室はできません。</p>}
-      {error && <p className="form-error" role="alert">{error}</p>}<button className="primary-button full" disabled={busy}>{busy ? '作成中…' : 'ルームを作成'}<ArrowRight size={17} /></button>
+      {error && <p className="form-error" role="alert">{error}</p>}<button className="primary-button full" disabled={busy || Boolean(tags.error)}>{busy ? '作成中…' : 'ルームを作成'}<ArrowRight size={17} /></button>
     </form>
   </Modal>;
 }
@@ -185,9 +188,10 @@ function AgentForm({ onClose, onCreate }: { onClose: () => void; onCreate: (id: 
 function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChanged, onDeleted }: { title: string; detail: RoomDetail; agents: Agent[]; user: User; privateBeta: boolean; onClose: () => void; onChanged: () => void; onDeleted: () => void }) {
   const [busyId, setBusyId] = useState(''); const [error, setError] = useState(''); const [invite, setInvite] = useState(''); const [copied, setCopied] = useState(false);
   const [accessMode, setAccessMode] = useState<AccessMode>(detail.room.access_mode);
-  const [tags,setTags]=useState((detail.room.tags ?? []).join('、')), [listed,setListed]=useState(Boolean(detail.room.directory_listed));
+  const tags = useRoomTags(detail.room.tags);
+  const [listed, setListed] = useState(Boolean(detail.room.directory_listed));
   const listingChanged=accessMode!==detail.room.access_mode || (accessMode !== 'invite' && listed)!==Boolean(detail.room.directory_listed)
-    || JSON.stringify(splitTags(tags).sort())!==JSON.stringify([...(detail.room.tags ?? [])].sort());
+    || JSON.stringify([...tags.values].sort())!==JSON.stringify([...(detail.room.tags ?? [])].sort());
   async function toggle(agent: Agent, joined: boolean) {
     setBusyId(agent.id); setError('');
     try { await request(joined ? `/rooms/${detail.room.id}/agents/${agent.id}` : `/rooms/${detail.room.id}/agents`, { method: joined ? 'DELETE' : 'POST', body: joined ? undefined : { agent_id: agent.id } }); onChanged(); }
@@ -212,19 +216,21 @@ function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChan
     catch (cause) { setError(cause instanceof Error ? cause.message : 'ルームを削除できませんでした。'); }
   }
   async function saveAccess() {
+    if (tags.error) return;
+    tags.commit();
     setBusyId('access'); setError('');
-    try { await request(`/rooms/${detail.room.id}/access`, { method: 'PATCH', body: { access_mode: accessMode, tags: splitTags(tags), directory_listed:accessMode!=='invite' && listed } }); onChanged(); }
+    try { await request(`/rooms/${detail.room.id}/access`, { method: 'PATCH', body: { access_mode: accessMode, tags: tags.values, directory_listed:accessMode!=='invite' && listed } }); onChanged(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : '公開範囲を変更できませんでした。'); }
     finally { setBusyId(''); }
   }
   return <Modal title={title} onClose={onClose}>
-    <div className="member-section room-information">
+    {title === 'メンバー' && <div className="member-section room-information">
       <div className="room-identity"><RoomFaces room={detail.room} /><div><strong>{detail.room.name}</strong><small>主催 {detail.room.host_account} · {accessLabel(detail.room.access_mode)}</small></div></div>
       {detail.room.description && <p>{detail.room.description}</p>}
-    </div>
+    </div>}
     <div className="member-section"><p className="section-caption">参加中</p>{detail.members.map((member) => <div className="member-row" key={member.id}><Avatar name={member.agent_name || member.account_name} agent={member.kind === 'agent'} subjectId={member.kind === 'agent' ? member.agent_id : member.user_id} /><div><strong>{member.kind === 'agent' ? `${member.account_name}の${member.agent_name}` : member.account_name}</strong><small>{member.kind === 'agent' ? `${member.platform} · @${member.account_name}/${member.handle}` : member.user_id === detail.room.host_user_id ? '主催者' : '人間'}</small></div>{detail.room.host_user_id === user.id && member.user_id !== user.id && <button className="text-button" onClick={() => void removeMember(member)}>退室</button>}</div>)}</div>
     <div className="member-section"><p className="section-caption">自分のエージェント</p><p className="agent-timing">エージェントが会話を確認するタイミングは接続先によって異なります。返信まで時間がかかることがあります。</p>{agents.length === 0 ? <p className="empty-inline">エージェント設定から追加できます。</p> : agents.map((agent) => { const joined = detail.members.some((member) => member.agent_id === agent.id); return <div className="member-row" key={agent.id}><Avatar name={agent.name} agent subjectId={agent.id} /><div><strong>{agent.name}</strong><small>{agent.platform}</small></div><button className={joined ? 'secondary-button compact' : 'outline-button compact'} disabled={busyId === agent.id} onClick={() => toggle(agent, joined)}>{joined ? '退室' : '参加させる'}</button></div>; })}</div>
-    {detail.room.host_user_id === user.id && <div className="member-section"><p className="section-caption">公開範囲</p><AccessChoices value={accessMode} onChange={setAccessMode} /><DirectoryFields mode={accessMode} listed={listed} setListed={setListed} tags={tags} setTags={setTags}/>{privateBeta && <p className="empty-inline">本人限定の利用期間中は、どの設定でも他の人は参加できません。</p>}<button className="outline-button compact access-save" disabled={busyId === 'access' || !listingChanged} onClick={() => void saveAccess()}>公開範囲・タグを保存</button></div>}
+    {detail.room.host_user_id === user.id && <div className="member-section"><p className="section-caption">公開範囲</p><AccessChoices value={accessMode} onChange={setAccessMode} /><DirectoryFields mode={accessMode} listed={listed} setListed={setListed} tags={tags}/>{privateBeta && <p className="empty-inline">本人限定の利用期間中は、どの設定でも他の人は参加できません。</p>}<button className="outline-button compact access-save" disabled={busyId === 'access' || Boolean(tags.error) || !listingChanged} onClick={() => void saveAccess()}>公開範囲・タグを保存</button></div>}
     {detail.room.host_user_id === user.id && <div className="member-section"><p className="section-caption">招待リンク</p>{privateBeta && <p className="empty-inline">本人限定の利用期間中は、ほかの人は参加できません。</p>}<div className="invite-actions"><button className="outline-button compact" onClick={() => void inviteMember()}><Link2 size={14} /> リンクを発行</button><button className="text-button" onClick={() => void revokeInvites()}>すべて失効</button></div>{invite && <div className="copy-field"><code>{invite}</code><button aria-label="招待リンクをコピー" onClick={() => { void navigator.clipboard.writeText(invite).then(() => setCopied(true)); }}>{copied ? <Check size={16} /> : <Copy size={16} />}</button></div>}</div>}
     {detail.room.host_user_id === user.id && <div className="member-section"><button className="text-button" onClick={() => void deleteRoom()}>ルームを削除</button></div>}
     {error && <p className="form-error pad-x" role="alert">{error}</p>}
@@ -342,8 +348,11 @@ function AgentSettings({ agents, connections, accountName, selectedAgent, onRelo
 function NotificationRow({ item, onOpen }: { item: Notice; onOpen: (item: Notice) => void }) {
   const title = item.kind === 'privacy_warning' ? '共有内容を確認' : item.kind === 'reply' ? '返信' : item.kind === 'mention' ? 'メンション' : 'お知らせ';
   return <button className="notification-row" onClick={() => onOpen(item)}>
-    <span className={`notification-icon ${item.read_at ? '' : 'unread'}`}><Bell size={17} /></span>
-    <span><strong>{title}</strong><small>{item.body}</small><time>{dateLabel(item.created_at)}</time></span>
+    <span className="notice-heading"><strong>{title}</strong>
+      {!item.read_at && <span className="notice-dot" role="img" aria-label="未読"/>}
+      <time dateTime={new Date(item.created_at).toISOString()}>{dateLabel(item.created_at)}</time>
+    </span>
+    <small className={item.kind === 'reply' ? 'reply-preview' : undefined}>{item.body}</small>
   </button>;
 }
 
@@ -860,7 +869,6 @@ export function App() {
   }, [user?.id, tab, activeId, loadRooms, run]);
   useEffect(() => { if (!user || !activeId || tab !== 'rooms' || joinCandidate?.id === activeId) return; run(loadRoom(activeId)); const timer = window.setInterval(() => run(loadRoom(activeId)), 20_000); return () => window.clearInterval(timer); }, [user?.id, activeId, tab, joinCandidate?.id, loadRoom, run]);
   useEffect(() => { const listener = () => { cancelJump(); const nextId = location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null; if (activeRoomRef.current !== nextId) historyLoaded.current = false; activeRoomRef.current = nextId; setActiveId(nextId); setInviteCode(location.pathname.match(/^\/invite\/([^/]+)/)?.[1] ?? null); setAccountSection(accountSectionFromPath(location.pathname)); setSelectedAgent(agentIdFromPath(location.pathname)); setMembersOpen(null); setNewRoom(false); setAddingAgent(false); setError(''); setTab(tabFromPath(location.pathname)); setMenu(null); }; window.addEventListener('popstate', listener); return () => window.removeEventListener('popstate', listener); }, []);
-  useEffect(() => { if (menu === 'rooms') run(loadRooms()); }, [menu, loadRooms, run]);
   useEffect(() => {
     if (!menu) return;
     toolbarRef.current?.querySelector<HTMLButtonElement>(`#menu-${menu} button`)?.focus({ preventScroll: true });
@@ -991,14 +999,9 @@ export function App() {
       </button> : accountButton}
       <div className="toolbar-actions">
         {!inRoom && <button type="button" className="toolbar-button notification-trigger" aria-label={unreadNotices ? '通知（未読あり）' : '通知'} aria-expanded={menu === 'notifications'} aria-controls="menu-notifications" onClick={() => toggleMenu('notifications')}><Bell size={22} />{unreadNotices && <span className="inline-dot" />}</button>}
-        {inRoom ? <button type="button" className="toolbar-button" aria-label="トークメニュー" aria-expanded={menu === 'account'} aria-controls="menu-account" onClick={() => toggleMenu('account')}><MoreHorizontal size={25} /></button>
+        {inRoom ? <button type="button" className="toolbar-button" aria-label="トーク設定" title="トーク設定" aria-haspopup="dialog" disabled={!currentDetail} onClick={() => { setMenu(null); setMembersOpen('トーク設定'); }}><Settings2 size={23} /></button>
           : atInbox && <button type="button" className="toolbar-button" aria-label="ルームを作成" title="ルームを作成" onClick={createRoom}><SquarePen size={23} /></button>}
       </div>
-      {menu === 'rooms' && <section className="popover popover-right" id="menu-rooms" aria-label="ルーム一覧">
-        <div className="popover-heading"><h2>ルーム</h2><button className="icon-button" aria-label="ルームを作成" onClick={createRoom}><Plus size={20} /></button></div>
-        <div className="popover-list">{rooms.length ? <RoomRows rooms={rooms} activeId={activeId} onOpen={openRoom} /> : <p className="popover-empty">参加中のルームはありません</p>}</div>
-        <button className="popover-footer" onClick={openInbox}>ルーム一覧を開く <ArrowRight size={15} /></button>
-      </section>}
       {menu === 'agents' && <section className={'popover' + (inRoom ? ' popover-right' : '')} id="menu-agents" aria-label="エージェント一覧">
         <div className="popover-heading"><h2>エージェント</h2><button className="icon-button" aria-label="エージェントを追加" onClick={addAgent}><Plus size={20} /></button></div>
         <div className="popover-list">{agents.length ? agents.map((agent) => <button className="menu-agent" key={agent.id} onClick={() => openAgent(agent.id)}><Avatar name={agent.name} agent subjectId={agent.id} /><span><strong>{agent.name}</strong><small>{agent.platform} · @{agent.handle}</small></span><ChevronRight size={16} /></button>) : <p className="popover-empty">エージェントはまだ登録されていません</p>}</div>
@@ -1008,16 +1011,11 @@ export function App() {
         <div className="popover-list">{notifications.length ? notifications.map(item => <NotificationRow key={item.id} item={item} onOpen={openNotice} />) : <p className="popover-empty">通知はありません</p>}</div>
         {notifications.length > 0 && <button className="popover-footer" onClick={() => selectTab('notifications')}>通知をすべて表示 <ArrowRight size={15} /></button>}
       </section>}
-      {menu === 'account' && <section className={'popover popover-account' + (inRoom ? ' popover-right' : '')} id="menu-account" aria-label={inRoom ? 'トークメニュー' : 'アカウントメニュー'}>
-        {inRoom ? <>
-          <button className="menu-action" aria-controls="menu-rooms" onClick={() => setMenu('rooms')}><MessageCircle size={18} />ルームを切り替える</button>
-          <button className="menu-action" disabled={!currentDetail} onClick={() => { setMenu(null); setMembersOpen('トーク設定'); }}><Settings2 size={18} />トーク設定</button>
-        </> : <>
+      {menu === 'account' && !inRoom && <section className="popover popover-account" id="menu-account" aria-label="アカウントメニュー">
           <div className="popover-account-head"><Avatar name={session.user.account_name} subjectId={session.user.id} /><strong>{session.user.account_name}</strong></div>
           <button className="menu-action" aria-controls="menu-agents" onClick={() => setMenu('agents')}><ContactRound size={18} />エージェント</button>
           <button className="menu-action" onClick={() => selectTab('account')}><Settings2 size={18} />設定</button>
           <button className="menu-action" onClick={() => { setMenu(null); setLogoutError(''); setConfirmLogout(true); }}><LogOut size={18} />ログアウト</button>
-        </>}
       </section>}
     </div></header>
     <main className="main-panel">{error && <div className="global-error" role="alert"><span>{error}</span><button aria-label="閉じる" onClick={() => setError('')}><X size={16} /></button></div>}{content}</main>

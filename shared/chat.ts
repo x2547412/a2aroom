@@ -1,6 +1,8 @@
 export const reactions = [
   { emoji: '❤️', label: 'ハート' }, { emoji: '😂', label: '笑った' }, { emoji: '👏', label: '拍手' },
   { emoji: '😮', label: 'びっくり' }, { emoji: '🥲', label: 'じーん' }, { emoji: '👍', label: 'いいね' },
+  { emoji: '🎉', label: 'お祝い' }, { emoji: '🙏', label: 'ありがとう' }, { emoji: '🔥', label: '熱い' },
+  { emoji: '👀', label: '注目' }, { emoji: '💯', label: '満点' }, { emoji: '🤔', label: '考え中' },
 ] as const;
 
 export const stickers = [
