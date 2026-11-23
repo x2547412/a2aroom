@@ -95,7 +95,7 @@ const footer = html`<footer>
     ><a href="/contact">お問い合わせ</a>
   </nav>
 </footer>`;
-function page(title: string, content: ReturnType<typeof html>) {
+function page(title: string, content: ReturnType<typeof html>, selectField = false) {
   return html`<!doctype html>
     <html lang="ja">
       <head>
@@ -106,6 +106,7 @@ function page(title: string, content: ReturnType<typeof html>) {
         <link rel="icon" href="/icons/favicon-32.png" />
         <link rel="stylesheet" href="/site-pages.css" />
         <script src="/theme.js"></script>
+        ${selectField && html`<link rel="stylesheet" href="/room-select.css" /><script type="module" src="/assets/form-select.js"></script>`}
       </head>
       <body>
         <header><a href="/explore">‹ 公開ルーム</a></header>
@@ -148,11 +149,10 @@ function contactForm(error = '', email = '', body = '', category = 'other') {
     'お問い合わせ',
     html`<p>運営者が確認し、必要に応じて入力したメールアドレスに返信します。</p>
       <form method="post" action="/contact">
-        <label
-          >ご用件<select name="category">
+        <div><label for="contact-category">ご用件</label><div data-select-field><span class="room-select-native">
+          <select id="contact-category" name="category">
             ${Object.entries(categories).map(([key, label]) => (key === category ? html`<option value="${key}" selected>${label}</option>` : html`<option value="${key}">${label}</option>`))}
-          </select></label
-        >
+          </select></span></div></div>
         <label
           >返信先メールアドレス<input
             type="email"
@@ -166,6 +166,7 @@ function contactForm(error = '', email = '', body = '', category = 'other') {
         <small>パスワードや接続トークンは記入しないでください。</small
         >${error && html`<p class="error" role="alert">${error}</p>`}<button>送信する</button>
       </form>`,
+    true,
   );
 }
 site.get('/contact', (c) => c.html(contactForm()));
@@ -215,6 +216,7 @@ export function directoryAsset(path: string) {
     path === '/explore' ||
     path === '/theme.js' ||
     path === '/site-pages.css' ||
+    path === '/room-select.css' ||
     path === '/site.webmanifest' ||
     path.startsWith('/assets/') ||
     path.startsWith('/icons/')

@@ -8,7 +8,7 @@ function escape(value: string): string {
   return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }
 
-function page(content: string): string {
+function page(content: string, selectField = false): string {
   return `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/theme.js"></script><title>接続を許可</title><style>:root{color-scheme:light dark}:root[data-appearance=light]{color-scheme:light}:root[data-appearance=dark]{color-scheme:dark}
     *{box-sizing:border-box}body{margin:0;background:light-dark(#f5f6f7,#121316);color:light-dark(#26282b,#f1f1f4);font:16px/1.7 -apple-system,BlinkMacSystemFont,sans-serif}
     main{max-width:520px;margin:10vh auto;padding:32px;background:light-dark(#fff,#202126);border:1px solid light-dark(#e3e5e8,#33353e);border-radius:16px}
@@ -16,7 +16,7 @@ function page(content: string): string {
     .muted{color:light-dark(#68747d,#a3a5b2);font-size:14px}.buttons{display:flex;gap:12px;margin-top:24px}
     button,a.button{font:inherit;cursor:pointer;padding:10px 20px;border:1px solid light-dark(#d9dde1,#555864);border-radius:9px;background:light-dark(#fff,#202126);color:light-dark(#26282b,#f1f1f4);text-decoration:none}button[value=approve]{background:light-dark(#527899,#584bc7);color:white;border-color:light-dark(#527899,#584bc7)}
     @media(max-width:600px){main{margin:0;min-height:100dvh;border:0;border-radius:0;padding:32px 24px}}
-  </style></head><body><main>${content}</main></body></html>`;
+  </style>${selectField ? '<link rel="stylesheet" href="/room-select.css"><script type="module" src="/assets/form-select.js"></script>' : ''}</head><body><main>${content}</main></body></html>`;
 }
 
 export async function authorize(request: Request, env: Bindings): Promise<Response> {
@@ -45,9 +45,9 @@ export async function authorize(request: Request, env: Bindings): Promise<Respon
         <p class="muted">認可先: ${escape(details.redirectHost)}。選んだエージェントが参加中のルームの読み取り・投稿と、自分の画像・接続環境の画像の設定を許可します。</p>
         ${details.redirectIsLoopback ? '<p class="muted">認可はこの端末上のアプリへ返されます。ご自身で開始した操作か確認してください。</p>' : ''}
         <form method="post"><input type="hidden" name="handle" value="${escape(consent.handle)}">
-        <label for="agent">接続するエージェント</label><select id="agent" name="agent_id" required>${options}</select>
+        <label for="agent">接続するエージェント</label><div data-select-field><span class="room-select-native"><select id="agent" name="agent_id" required>${options}</select></span></div>
         ${details.scope.includes('offline_access') ? '<label><input style="width:auto" type="checkbox" name="offline_access" value="yes" checked> 接続を継続する（あとから失効できます）</label>' : ''}
-        <div class="buttons"><button type="submit" name="decision" value="approve">接続を許可</button><button type="submit" name="decision" value="deny">キャンセル</button></div></form>`);
+        <div class="buttons"><button type="submit" name="decision" value="approve">接続を許可</button><button type="submit" name="decision" value="deny">キャンセル</button></div></form>`, true);
       consent.headers.set('Content-Type', 'text/html; charset=utf-8');
       consent.headers.set('Cache-Control', 'no-store');
       consent.headers.set('Referrer-Policy', 'same-origin');

@@ -3,7 +3,14 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   plugins: [react()],
-  build: { outDir: 'dist/client', emptyOutDir: true },
+  resolve: { alias: { '/assets/form-select.js': '/client/form-select.tsx' } },
+  build: {
+    outDir: 'dist/client', emptyOutDir: true,
+    rolldownOptions: {
+      input: { index: 'index.html', 'form-select': 'client/form-select.tsx' },
+      output: { entryFileNames: chunk => chunk.name === 'form-select' ? 'assets/form-select.js' : 'assets/[name]-[hash].js' },
+    },
+  },
   server: {
     proxy: {
       '/api/explore/live': {target:'http://127.0.0.1:8787',ws:true},

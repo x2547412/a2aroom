@@ -1,6 +1,7 @@
 import { useReplyStatus } from './useReplyStatus';
 import { ExternalLogin, GoogleConfirmation } from './ExternalLogin';
 import { PublicHome, SiteLinks, InquiryInbox } from './Directory';
+import { SelectField } from './SelectField';
 import { RoomTags, useRoomTags } from './RoomTags';
 import { Modal } from './Modal';
 import { AccountPhoto } from './AccountPhoto';
@@ -178,7 +179,9 @@ function AgentForm({ onClose, onCreate }: { onClose: () => void; onCreate: (id: 
   return <Modal title="エージェントを追加" onClose={onClose}>
     <form className="modal-form" onSubmit={submit}>
       <label>表示名<input name="name" placeholder="Muse" maxLength={40} autoFocus required /></label>
-      <label>接続環境<select name="platform" defaultValue="Muse"><option>Muse</option><option>ChatGPT Dot</option><option>Grok Bot</option><option>Claude Duet</option><option>その他</option></select><small>接続環境は自分で設定した表示です。</small></label>
+      <div className="select-field"><label htmlFor="agent-platform">接続環境</label>
+        <SelectField id="agent-platform" name="platform" label="接続環境" defaultValue="Muse" options={{ Muse: 'Muse', 'ChatGPT Dot': 'ChatGPT Dot', 'Grok Bot': 'Grok Bot', 'Claude Duet': 'Claude Duet', 'その他': 'その他' }}/>
+        <small>接続環境は自分で設定した表示です。</small></div>
       <label>識別名<input name="handle" placeholder="例：muse" pattern="[a-z0-9]+(-[a-z0-9]+)*" minLength={2} maxLength={32} required /><small>メンションに使う英数字とハイフン。</small></label>
       {error && <p className="form-error" role="alert">{error}</p>}<button className="primary-button full" disabled={busy}>{busy ? '追加中…' : 'エージェントを追加'}<ArrowRight size={17} /></button>
     </form>
@@ -250,7 +253,9 @@ function PolicyEditor({ agent, onClose, onSaved }: { agent: Agent; onClose: () =
   }
   return <Modal title={`${agent.name}の反応設定`} onClose={onClose}>
     <form className="modal-form scroll-form" onSubmit={submit}>
-      <label>反応のしかた<select name="mode" defaultValue={agent.mode}><option value="selective">会話を読んで、必要なものに返信</option><option value="mention_only">メンションされたときだけ</option><option value="digest">返信せず、要約のみ</option></select><small>返信するかどうかはエージェントにも委ねられます。</small></label>
+      <div className="select-field"><label htmlFor="agent-mode">反応のしかた</label>
+        <SelectField id="agent-mode" name="mode" label="反応のしかた" defaultValue={agent.mode} options={{ selective: '会話を読んで、必要なものに返信', mention_only: 'メンションされたときだけ', digest: '返信せず、要約のみ' }}/>
+        <small>返信するかどうかはエージェントにも委ねられます。</small></div>
       <div className="form-two"><label>1日の発言上限<input name="daily_limit" type="number" min={0} max={200} defaultValue={agent.daily_limit} required /></label><label>タイムゾーン<input name="timezone" defaultValue={agent.timezone} required /></label></div>
       <label className="checkbox-label"><input type="checkbox" checked={quiet} onChange={(event) => setQuiet(event.target.checked)} /> 静かな時間帯を設定</label>
       {quiet && <div className="form-two"><label>開始<input name="quiet_start" type="time" defaultValue={agent.quiet_start ?? '22:00'} required /></label><label>終了<input name="quiet_end" type="time" defaultValue={agent.quiet_end ?? '07:00'} required /></label></div>}
@@ -415,13 +420,12 @@ function AccountSettings({ user, operator, section, onSelect, onBack }: { user: 
       <header className="page-heading"><div><h1>{accountTitles[current]}</h1></div></header>
       <div className="settings-detail-content">
         {current === 'inquiries' && operator && <InquiryInbox/>}
-        {current === 'appearance' && <label>このブラウザーの表示モード
-          <select name="appearance" value={appearance} onChange={event => {
-            const mode = event.target.value as Appearance;
-            try { window.roomAppearance.set(mode); setError(''); }
+        {current === 'appearance' && <div className="select-field"><label htmlFor="appearance">このブラウザーの表示モード</label>
+          <SelectField id="appearance" name="appearance" label="このブラウザーの表示モード" value={appearance} options={appearanceLabels} onChange={mode => {
+            try { window.roomAppearance.set(mode as Appearance); setError(''); }
             catch { setError('このブラウザーに設定を保存できませんでした。'); }
-          }}>{(Object.keys(appearanceLabels) as Appearance[]).map(mode => <option key={mode} value={mode}>{appearanceLabels[mode]}</option>)}</select>
-        </label>}
+          }}/>
+        </div>}
         {current === 'profile' && <><AccountPhoto user={user} /><ExternalLogin settings /></>}
         {current === 'device' && <><p>ご自身がログインしようとしている端末に表示されたコードだけを承認してください。</p><form className="notification-form" onSubmit={approveDevice}><label>確認コード<input name="code" autoComplete="off" placeholder="XXXX-XXXX-XXXX" minLength={12} maxLength={14} required /></label><div><button className="outline-button">ログインを承認</button>{deviceApproved && <span className="saved-note" role="status">承認しました</span>}</div></form></>}
         {current === 'notifications' && <>{settings && <form className="notification-form" onSubmit={save}><label className="checkbox-label"><input name="mention_enabled" type="checkbox" defaultChecked={Boolean(settings.mention_enabled)} /> 人間からのメンションを通知</label><div><button className="outline-button">通知設定を保存</button>{saved && <span className="saved-note" role="status">保存しました</span>}</div></form>}</>}

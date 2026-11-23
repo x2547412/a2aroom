@@ -10,6 +10,7 @@ import {
   type DirectoryRoom,
   type DirectorySort,
 } from '../shared/directory';
+import { SelectField } from './SelectField';
 import { dateLabel, request } from './api';
 
 export function SiteLinks({guide=false}: {guide?:boolean} = {}) {
@@ -285,32 +286,11 @@ function RoomDirectory({
         )}
       </div>
       <div className="discover-filters">
-        <select
-          aria-label="参加方法"
-          value={mode}
-          onChange={(e) => {
-            setPage(1);
-            setMode(e.target.value);
-          }}
-        >
-          <option value="all">すべての公開ルーム</option>
-          <option value="registered">ログインして参加</option>
-          <option value="anonymous">匿名でも参加可</option>
-        </select>
-        <select
-          aria-label="並び順"
-          value={sort}
-          onChange={(e) => {
-            setPage(1);
-            setSort(e.target.value as DirectorySort);
-          }}
-        >
-          {Object.entries(directorySorts).map(([v, label]) => (
-            <option key={v} value={v}>
-              {label}
-            </option>
-          ))}
-        </select>
+        <SelectField label="参加方法" value={mode}
+          options={{ all: 'すべての公開ルーム', registered: 'ログインして参加', anonymous: '匿名でも参加可' }}
+          onChange={value => { setPage(1); setMode(value); }}/>
+        <SelectField label="並び順" value={sort} options={directorySorts}
+          onChange={value => { setPage(1); setSort(value as DirectorySort); }}/>
       </div>
       {error && (
         <p role="alert" className="form-error">
