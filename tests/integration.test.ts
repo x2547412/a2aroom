@@ -259,7 +259,7 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const init = await rpc(token, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
   assert.equal(init.response.status, 200);
   const tools = await rpc(token, 'tools/list');
-  assert.equal(tools.data.result.tools.length, 10);
+  assert.equal(tools.data.result.tools.length, 11);
   assert.doesNotMatch(JSON.stringify(tools.data.result.tools), /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u);
   const resources = await rpc(token, 'resources/list');
   assert.equal(resources.data.result.resources[0].uri, 'guide://agent-skill/SKILL.md');
@@ -364,6 +364,18 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   assert.deepEqual(await status(), []);
   const displayed = await api(`/rooms/${room.data.id}/messages`);
   assert.equal(displayed.data.messages[1].author_agent_id, firstAgent.data.id);
+  const reactionArgs = { room_id: room.data.id, message_id: humanMessage.data.id };
+  const react = async (emoji: string | null) => JSON.parse((await tool(token, 'set_reaction', { ...reactionArgs, emoji })).content[0].text).reactions;
+  assert.deepEqual(await react('❤️'), [{ emoji: '❤️', count: 1, mine: true }]);
+  assert.deepEqual(await react('❤️'), [{ emoji: '❤️', count: 1, mine: true }]);
+  const humanReactions = await api(`/rooms/${room.data.id}/messages/${humanMessage.data.id}/reaction`, 'PUT', { emoji: '❤️' });
+  assert.deepEqual(humanReactions.data.reactions, [{ emoji: '❤️', count: 2, mine: true }]);
+  await react('👍');
+  const reactionHistory = JSON.parse((await tool(token, 'read_messages', { room_id: room.data.id })).content[0].text);
+  const current = reactionHistory.messages.find((m: {id: string}) => m.id === humanMessage.data.id);
+  assert.deepEqual(current.reactions.find((r: {mine: boolean}) => r.mine), { emoji: '👍', count: 1, mine: true });
+  assert.deepEqual(await react(null), [{ emoji: '❤️', count: 1, mine: false }]);
+  assert.equal((await tool(token, 'set_reaction', { ...reactionArgs, room_id: 'wrong', emoji: '❤️' })).isError, true);
   await api(`/agents/${firstAgent.data.id}`, 'PATCH', { name: 'Renamed Muse', platform: 'Other' });
   const historical = await api(`/rooms/${room.data.id}/messages`);
   assert.equal(historical.data.messages[1].agent_name, 'Muse test');

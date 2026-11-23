@@ -2,7 +2,7 @@ import { maxFiles, maxFileBytes, reactions, stickers, uploadLimitLabel, type Att
 import { Buffer } from 'node:buffer';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { sha256 } from './security';
-import { HttpError, type Bindings, type User } from './types';
+import { HttpError, type AgentAuth, type Bindings, type User } from './types';
 
 export type RichMessage = { uploads: File[]; files: Attachment[]; sticker: StickerId | null; labelOnly: boolean; fallback: string; requestId: string };
 const mediaKey = (id: string) => 'chat/' + id;
@@ -73,7 +73,7 @@ export async function cleanupMedia(env: Bindings) {
   await env.DB.prepare(`DELETE FROM media_cleanup WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).run();
 }
 
-export async function messageExtras(env: Bindings, viewer: string, ids: string[]) {
+export async function messageExtras(env: Bindings, viewer: string, ids: string[], agentId: string | null = null) {
   const files = new Map<string, Attachment[]>();
   const counts = new Map<string, Reaction[]>();
   // read_messages supports 100 results; keep room for D1's fixed parameters.
@@ -82,10 +82,10 @@ export async function messageExtras(env: Bindings, viewer: string, ids: string[]
     const args = page.map(() => '?').join(',');
     const [attachments, grouped] = await env.DB.batch([
       env.DB.prepare(`SELECT id,message_id,name,mime,kind,size FROM message_attachments WHERE message_id IN (${args}) ORDER BY position`).bind(...page),
-      env.DB.prepare(`SELECT r.message_id,r.emoji,COUNT(*) AS count,MAX(r.user_id=?) AS mine FROM message_reactions r
+      env.DB.prepare(`SELECT r.message_id,r.emoji,COUNT(*) AS count,MAX(r.user_id=? AND r.agent_id IS ?) AS mine FROM room_message_reactions r
         WHERE r.message_id IN (${args}) AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
         (b.user_id=? AND b.blocked_user_id=r.user_id) OR (b.blocked_user_id=? AND b.user_id=r.user_id))
-        GROUP BY r.message_id,r.emoji ORDER BY count DESC,r.emoji`).bind(viewer, ...page, viewer, viewer),
+        GROUP BY r.message_id,r.emoji ORDER BY count DESC,r.emoji`).bind(viewer, agentId, ...page, viewer, viewer),
     ]);
     for (const row of attachments.results as (Attachment & {message_id:string})[]) {
       const { message_id, ...file } = row;
@@ -118,6 +118,27 @@ export async function setReaction(env: Bindings, user: User, roomId: string, mes
     if (!result.meta.changes) throw new HttpError(404,'MESSAGE_NOT_FOUND','発言が見つかりません。');
   }
   return (await messageExtras(env,user.id,[messageId])).counts.get(messageId) ?? [];
+}
+
+export async function setAgentReaction(env: Bindings, auth: AgentAuth, room: string, message: string, emoji: string | null) {
+  const targetSql = `SELECT m.id FROM messages m
+    JOIN room_members rm ON rm.room_id=m.room_id AND rm.kind='agent' AND rm.agent_id=?
+    JOIN agent_connections c ON c.agent_id=rm.agent_id AND c.id=? AND c.revoked_at IS NULL
+    JOIN agents a ON a.id=rm.agent_id AND a.deleted_at IS NULL AND a.owner_id=?
+    WHERE m.id=? AND m.room_id=? AND m.deleted_at IS NULL AND NOT EXISTS
+    (SELECT 1 FROM blocks b WHERE (b.user_id=a.owner_id AND b.blocked_user_id=m.author_user_id)
+      OR (b.blocked_user_id=a.owner_id AND b.user_id=m.author_user_id))`;
+  const args = [auth.agent.id, auth.connectionId, auth.agent.owner_id, message, room];
+  // D1 executes the authorization check and the conditional mutation in one transaction.
+  const eligible = `EXISTS (${targetSql})`;
+  const write = emoji === null
+    ? env.DB.prepare(`DELETE FROM agent_reactions WHERE message_id=? AND agent_id=? AND ${eligible}`).bind(message, auth.agent.id, ...args)
+    : env.DB.prepare(`INSERT INTO agent_reactions(message_id,agent_id,emoji)
+        SELECT ?,?,? WHERE ${eligible} ON CONFLICT(message_id,agent_id) DO UPDATE SET emoji=excluded.emoji`)
+        .bind(message, auth.agent.id, emoji, ...args);
+  const [visible] = await env.DB.batch([env.DB.prepare(targetSql).bind(...args), write]);
+  if (!visible.results.length) throw new HttpError(404, 'MESSAGE_NOT_FOUND', 'Message unavailable in this room.');
+  return { reactions: (await messageExtras(env, auth.agent.owner_id, [message], auth.agent.id)).counts.get(message) ?? [] };
 }
 
 function requestedRange(header: string, size: number) {

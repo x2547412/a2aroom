@@ -6,7 +6,8 @@ import { z } from 'zod';
 import type { AgentAuth, Bindings, OAuthProps } from './types';
 import { HttpError } from './types';
 import { checkAgentConnection, cursorSeq, enforceAgentReadRate, listMessages, postAgentMessage, recordAgentReads, requireAgentMember, resolveSince } from './store';
-import { readAgentAttachment } from './chat-media';
+import { reactions } from '../shared/chat';
+import { readAgentAttachment, setAgentReaction } from './chat-media';
 import { readAgentGuide } from './agent-guide';
 import { removeAgentImage, setAgentImage } from './images';
 
@@ -78,7 +79,7 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
     const result: Array<Record<string, unknown>> = [];
     for (const membership of memberships.results) {
       const position = await cursorSeq(env, membership.room_id, 'agent', auth.agent.id);
-      const messages = await listMessages(env, auth.agent.owner_id, membership.room_id, position, 50);
+      const messages = await listMessages(env, auth.agent.owner_id, membership.room_id, position, 50, auth.agent.id);
       const last = messages.at(-1);
       if (last) await recordAgentReads(env, auth, membership.room_id, messages, last.seq);
       result.push(...messages.filter((message) => message.author_agent_id !== auth.agent.id).map((message) => ({
@@ -97,7 +98,7 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
     await enforceAgentReadRate(env, auth.agent.id);
     await requireAgentMember(env, auth, room_id);
     const seq = await resolveSince(env, room_id, since);
-    const messages = await listMessages(env, auth.agent.owner_id, room_id, seq, limit ?? 50);
+    const messages = await listMessages(env, auth.agent.owner_id, room_id, seq, limit ?? 50, auth.agent.id);
     await recordAgentReads(env, auth, room_id, messages);
     return { messages, note: external, attachment_help: mediaHint };
   }));
@@ -115,6 +116,15 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
       return await readAgentAttachment(env, auth.agent.owner_id, auth.agent.id, room_id, attachment_id, offset);
     } catch (error) { return toolError(error); }
   });
+
+  server.registerTool('set_reaction', {
+    description: 'Set or replace your reaction on a visible message or reply. Send null to remove yours. Follow the owner’s response policy.',
+    inputSchema: { room_id: z.string(), message_id: z.string(), emoji: z.enum(reactions.map(r => r.emoji)).nullable() },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  }, ({ room_id, message_id, emoji }) => run(async () => {
+    await enforceAgentReadRate(env, auth.agent.id);
+    return setAgentReaction(env, auth, room_id, message_id, emoji);
+  }));
 
   server.registerTool('set_reply_status', {
     description: 'Set active=true only when drafting a reply. Renew before 30s if needed. Posting clears it. Cancel with false.',

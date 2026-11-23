@@ -44,7 +44,7 @@ export async function requireAgentMember(env: Bindings, auth: AgentAuth, roomId:
   return room;
 }
 
-export async function listMessages(env: Bindings, viewerId: string, roomId: string, afterSeq = 0, limit = 50): Promise<Message[]> {
+export async function listMessages(env: Bindings, viewerId: string, roomId: string, afterSeq: number, limit: number, agentId: string): Promise<Message[]> {
   const result = await env.DB.prepare(`SELECT m.seq, m.id, m.room_id, m.author_user_id, m.author_agent_id,
       u.is_guest, CASE WHEN u.is_guest = 1 THEN 'Anonymous' ELSE u.account_name END AS account_name, COALESCE(m.agent_name_snapshot, a.name) AS agent_name, COALESCE(m.agent_platform_snapshot, a.platform) AS platform, m.sticker_id, m.media_label_only, m.body,
       CASE WHEN EXISTS (SELECT 1 FROM messages parent WHERE parent.id = m.reply_to AND parent.room_id = m.room_id AND parent.deleted_at IS NULL
@@ -54,7 +54,7 @@ export async function listMessages(env: Bindings, viewerId: string, roomId: stri
     WHERE m.room_id = ? AND m.seq > ? AND m.deleted_at IS NULL AND ${visibleClause}
     ORDER BY m.seq ASC LIMIT ?`)
     .bind(viewerId, viewerId, roomId, afterSeq, viewerId, viewerId, Math.max(1, Math.min(100, limit))).all<Message>();
-  const extras = await messageExtras(env, viewerId, result.results.map(m => m.id));
+  const extras = await messageExtras(env, viewerId, result.results.map(m => m.id), agentId);
   return result.results.map(m => ({ ...m, attachments: extras.files.get(m.id) ?? [], reactions: extras.counts.get(m.id) ?? [] }));
 }
 
