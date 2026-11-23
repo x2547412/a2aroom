@@ -32,6 +32,30 @@ export function writeTags(env: Bindings, room: string, labels: string[]) {
   );
 }
 
+export function readTags(env: Bindings, room: string) {
+  return env.DB.prepare('SELECT label FROM room_tags WHERE room_id=? ORDER BY tag_key').bind(room);
+}
+
+export async function changeTags(env: Bindings, room: string, operation: unknown, value: unknown) {
+  const labels = parseTags(value);
+  if ((operation !== 'add' && operation !== 'remove') || !labels.length)
+    throw new HttpError(400, 'INVALID_TAG_CHANGE', '追加または削除するタグを指定してください。');
+  const incoming = JSON.stringify(Object.fromEntries(labels.map(label => [label.toLowerCase(), label])));
+  // Check the merged size inside the insert so concurrent edits cannot exceed the limit.
+  const change = operation === 'add'
+    ? env.DB.prepare(`INSERT INTO room_tags(room_id,tag_key,label)
+        SELECT ?1, key, value FROM json_each(?2)
+        WHERE (SELECT COUNT(*) FROM (SELECT tag_key FROM room_tags WHERE room_id=?1 UNION SELECT key FROM json_each(?2))) <= ?3
+        ON CONFLICT(room_id,tag_key) DO NOTHING`).bind(room, incoming, maxTags)
+    : env.DB.prepare('DELETE FROM room_tags WHERE room_id=?1 AND tag_key IN (SELECT key FROM json_each(?2))').bind(room, incoming);
+  const [, snapshot] = await env.DB.batch<{ label: string }>([change, readTags(env, room)]);
+  const tags = snapshot.results.map(row => row.label);
+  const keys = new Set(tags.map(tag => tag.toLowerCase()));
+  if (operation === 'add' && labels.some(label => !keys.has(label.toLowerCase())))
+    throw new HttpError(409, 'TOO_MANY_TAGS', `タグは${maxTags}個まで設定できます。`);
+  return tags;
+}
+
 const orders: Record<DirectorySort, string> = {
   popular: 'active_count DESC, (human_count + agent_count) DESC, created_at DESC',
   members: '(human_count + agent_count) DESC, active_count DESC, created_at DESC',

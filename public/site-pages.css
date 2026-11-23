@@ -40,10 +40,18 @@ header a {
   align-items: center;
   gap: 6px;
   min-height: 44px;
+  padding-inline: 8px 12px;
+  margin-inline-start: -8px;
+  border-radius: 10px;
   vertical-align: middle;
   font-weight: 600;
   text-decoration: none;
 }
+@media (hover: hover) {
+  header a:hover { background-color: light-dark(#f1f1f4, #292b33); }
+}
+header a:focus-visible { background-color: light-dark(#f1f1f4, #292b33); outline: 2px solid light-dark(#414bd0, #b3afff); }
+header a:active { background-color: light-dark(#e9e9ef, #363844); }
 main {
   padding-block: 28px 44px;
 }

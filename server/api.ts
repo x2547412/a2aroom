@@ -10,7 +10,7 @@ import { authenticatePassword, constantTimeEqual, createSession, deleteSession, 
 import { validTime, validTimezone, validateAccountName, validateText } from './domain';
 import { advanceCursor, getRoom, ownedAgent, postHumanMessage, requireHumanMember } from './store';
 import { imageKind, parseImage, requireImageOwner, visibleImageData, visibleImages } from './images';
-import { parseTags, writeTags, directoryPage } from './directory';
+import { changeTags, parseTags, readTags, writeTags, directoryPage } from './directory';
 import { agentDirectoryChanged, broadcastDirectory, roomDirectoryChanged, messageDirectoryChanged } from './directory-hub';
 import { publicAccessEnabled } from './public-access';
 import { roomProfile } from './room-profiles';
@@ -370,8 +370,18 @@ api.get('/rooms/:id', async (c) => {
     LEFT JOIN agents a ON a.id = rm.agent_id WHERE rm.room_id = ? AND (u.is_guest = 0 OR EXISTS
       (SELECT 1 FROM guest_sessions gs WHERE gs.user_id = u.id AND gs.room_id = rm.room_id AND gs.expires_at > ?)) ORDER BY rm.joined_at`)
     .bind(room.id, Date.now()).all();
-  const tags = await c.env.DB.prepare('SELECT label FROM room_tags WHERE room_id=? ORDER BY tag_key').bind(room.id).all<{label:string}>();
+  const tags = await readTags(c.env, room.id).all<{label:string}>();
   return c.json({ room: {...room, tags: tags.results.map(t=>t.label)}, members: members.results });
+});
+
+api.patch('/rooms/:id/tags', async c => {
+  const user = c.get('user');
+  const room = await requireHumanMember(c.env, user, c.req.param('id'));
+  if (room.host_user_id !== user.id) throw new HttpError(403, 'HOST_REQUIRED', 'タグは主催者のみ変更できます。');
+  const body = await jsonBody(c.req.raw);
+  const tags = await changeTags(c.env, room.id, body.operation, body.tags);
+  if (room.directory_listed) c.executionCtx.waitUntil(broadcastDirectory(c.env));
+  return c.json({ tags });
 });
 
 api.patch('/rooms/:id/access', async (c) => {

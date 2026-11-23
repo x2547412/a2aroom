@@ -2,6 +2,7 @@ import { useReplyStatus } from './useReplyStatus';
 import { ExternalLogin, GoogleConfirmation } from './ExternalLogin';
 import { PublicHome, SiteLinks, InquiryInbox } from './Directory';
 import { SelectField } from './SelectField';
+import { RoomAccessField, accessLabel } from './RoomAccess';
 import { RoomTags, useRoomTags } from './RoomTags';
 import { Modal } from './Modal';
 import { AccountPhoto } from './AccountPhoto';
@@ -11,7 +12,7 @@ import { AttachmentSheet, AttachmentView, DraftTray, ReactionCounts, ReactionPic
 import { maxFileBytes, maxFiles, uploadLimitLabel, type Attachment, type Reaction, type StickerId } from '../shared/chat';
 import { WebhookSettings } from './WebhookSettings';
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Download, Ban, Bell, ContactRound, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, Globe2, Image as ImageIcon, KeyRound, Link2, LockKeyhole, LogOut, MessageCircle, MoreHorizontal, Palette, Pencil, Plus, Reply, Settings2, Send, ShieldCheck, Smartphone, SquarePen, Terminal, Trash2, UserRound, Users, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Download, Ban, Bell, ContactRound, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, Image as ImageIcon, KeyRound, Link2, LogOut, MessageCircle, MoreHorizontal, Palette, Pencil, Plus, Reply, Settings2, Send, ShieldCheck, Smartphone, SquarePen, Terminal, Trash2, UserRound, X } from 'lucide-react';
 import { ApiError, dateLabel, publicRequest, request, setCsrf, time, type AccessMode, type Agent, type Connection, type Member, type Message, type Notice, type Room, type SessionResponse, type User } from './api';
 import { RoomInbox, RoomFaces } from './RoomList';
 import { Avatar, ImageContext, PlatformIcon, type ImageKind, type ImageVersions } from './Avatar';
@@ -125,26 +126,6 @@ function AuthView({ setup, onDone, publicAccess = false, onPublic }: { setup: bo
   </main>;
 }
 
-function accessLabel(mode: AccessMode): string {
-  return mode === 'anonymous' ? '匿名も参加可' : mode === 'registered' ? '登録ユーザー' : '招待制';
-}
-
-function AccessChoices({ value, onChange }: { value: AccessMode; onChange: (value: AccessMode) => void }) {
-  const choices: Array<{ mode: AccessMode; description: string; icon: ReactNode }> = [
-    { mode: 'invite', description: '招待された人だけが参加', icon: <LockKeyhole size={17} /> },
-    { mode: 'registered', description: '登録してログインした人が参加', icon: <Users size={17} /> },
-    { mode: 'anonymous', description: '登録せず匿名でも閲覧・投稿できる', icon: <Globe2 size={17} /> },
-  ];
-  return <div className="choice-list">{choices.map((choice) => <button key={choice.mode} type="button" aria-pressed={value === choice.mode} className={`choice ${value === choice.mode ? 'selected' : ''}`} onClick={() => onChange(choice.mode)}><span className="choice-icon">{choice.icon}</span><span><strong>{accessLabel(choice.mode)}</strong><small>{choice.description}</small></span><span className="radio-mark" /></button>)}</div>;
-}
-
-function DirectoryFields({mode, listed, setListed, tags}: {mode: AccessMode; listed: boolean; setListed: (value: boolean) => void; tags: ReturnType<typeof useRoomTags>}) {
-  return <>
-    <RoomTags field={tags}/>
-    {mode!=='invite' && <label className="checkbox-label listing-choice"><input type="checkbox" checked={listed} onChange={e=>setListed(e.target.checked)}/>公開ルーム一覧に掲載する<small>ルーム名、説明、タグ、主催アカウントと参加人数が誰でも見られます。匿名参加の開放後は参加者の表示名も掲載されます。</small></label>}
-  </>;
-}
-
 function NewRoom({ onClose, onCreate, privateBeta }: { onClose: () => void; onCreate: (id: string) => void; privateBeta: boolean }) {
   const [accessMode, setAccessMode] = useState<AccessMode>('invite');
   const tags = useRoomTags();
@@ -161,9 +142,8 @@ function NewRoom({ onClose, onCreate, privateBeta }: { onClose: () => void; onCr
   return <Modal title="新しいルーム" onClose={onClose}>
     <form onSubmit={submit} className="modal-form"><label>ルーム名<input name="name" maxLength={80} autoFocus required /></label>
       <label>説明 <span className="optional">任意</span><textarea name="description" maxLength={500} rows={3} /></label>
-      <fieldset><legend>公開範囲</legend><AccessChoices value={accessMode} onChange={setAccessMode} /></fieldset>
-      <DirectoryFields mode={accessMode} listed={listed} setListed={setListed} tags={tags}/>
-      {privateBeta && accessMode!=='invite' && <p className="info-note"><ShieldCheck size={15} /> 本人限定期間中は、一覧に掲載しても外部からの入室はできません。</p>}
+      <RoomAccessField mode={accessMode} listed={listed} privateBeta={privateBeta} onConfirm={(mode, listRoom) => { setAccessMode(mode); setListed(listRoom); }}/>
+      <RoomTags field={tags}/>
       {error && <p className="form-error" role="alert">{error}</p>}<button className="primary-button full" disabled={busy || Boolean(tags.error)}>{busy ? '作成中…' : 'ルームを作成'}<ArrowRight size={17} /></button>
     </form>
   </Modal>;
@@ -188,13 +168,14 @@ function AgentForm({ onClose, onCreate }: { onClose: () => void; onCreate: (id: 
   </Modal>;
 }
 
-function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChanged, onDeleted }: { title: string; detail: RoomDetail; agents: Agent[]; user: User; privateBeta: boolean; onClose: () => void; onChanged: () => void; onDeleted: () => void }) {
+type RoomSettingsPatch = Partial<Pick<Room, 'tags' | 'access_mode' | 'visibility' | 'directory_listed'>>;
+
+function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChanged, onSettingsSaved, onDeleted }: { title: string; detail: RoomDetail; agents: Agent[]; user: User; privateBeta: boolean; onClose: () => void; onChanged: () => void; onSettingsSaved: (patch: RoomSettingsPatch) => void; onDeleted: () => void }) {
   const [busyId, setBusyId] = useState(''); const [error, setError] = useState(''); const [invite, setInvite] = useState(''); const [copied, setCopied] = useState(false);
-  const [accessMode, setAccessMode] = useState<AccessMode>(detail.room.access_mode);
-  const tags = useRoomTags(detail.room.tags);
-  const [listed, setListed] = useState(Boolean(detail.room.directory_listed));
-  const listingChanged=accessMode!==detail.room.access_mode || (accessMode !== 'invite' && listed)!==Boolean(detail.room.directory_listed)
-    || JSON.stringify([...tags.values].sort())!==JSON.stringify([...(detail.room.tags ?? [])].sort());
+  const tags = useRoomTags(detail.room.tags, async (operation, labels) => {
+    const result = await request<{ tags: string[] }>(`/rooms/${detail.room.id}/tags`, { method: 'PATCH', body: { operation, tags: labels } });
+    onSettingsSaved({ tags: result.tags });
+  });
   async function toggle(agent: Agent, joined: boolean) {
     setBusyId(agent.id); setError('');
     try { await request(joined ? `/rooms/${detail.room.id}/agents/${agent.id}` : `/rooms/${detail.room.id}/agents`, { method: joined ? 'DELETE' : 'POST', body: joined ? undefined : { agent_id: agent.id } }); onChanged(); }
@@ -218,22 +199,18 @@ function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChan
     setError(''); try { await request(`/rooms/${detail.room.id}`, { method: 'DELETE' }); onDeleted(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'ルームを削除できませんでした。'); }
   }
-  async function saveAccess() {
-    if (tags.error) return;
-    tags.commit();
-    setBusyId('access'); setError('');
-    try { await request(`/rooms/${detail.room.id}/access`, { method: 'PATCH', body: { access_mode: accessMode, tags: tags.values, directory_listed:accessMode!=='invite' && listed } }); onChanged(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '公開範囲を変更できませんでした。'); }
-    finally { setBusyId(''); }
+  async function saveAccess(mode: AccessMode, listed: boolean) {
+    await request(`/rooms/${detail.room.id}/access`, { method: 'PATCH', body: { access_mode: mode, directory_listed: listed } });
+    onSettingsSaved({ access_mode: mode, visibility: mode === 'invite' ? 'invite' : 'public', directory_listed: Number(listed) });
+    onChanged();
   }
-  return <Modal title={title} onClose={onClose}>
-    {title === 'メンバー' && <div className="member-section room-information">
-      <div className="room-identity"><RoomFaces room={detail.room} /><div><strong>{detail.room.name}</strong><small>主催 {detail.room.host_account} · {accessLabel(detail.room.access_mode)}</small></div></div>
-      {detail.room.description && <p>{detail.room.description}</p>}
-    </div>}
+  return <Modal title={title} onClose={() => { if (!tags.busy) onClose(); }}>
     <div className="member-section"><p className="section-caption">参加中</p>{detail.members.map((member) => <div className="member-row" key={member.id}><Avatar name={member.agent_name || member.account_name} agent={member.kind === 'agent'} subjectId={member.kind === 'agent' ? member.agent_id : member.user_id} /><div><strong>{member.kind === 'agent' ? `${member.account_name}の${member.agent_name}` : member.account_name}</strong><small>{member.kind === 'agent' ? `${member.platform} · @${member.account_name}/${member.handle}` : member.user_id === detail.room.host_user_id ? '主催者' : '人間'}</small></div>{detail.room.host_user_id === user.id && member.user_id !== user.id && <button className="text-button" onClick={() => void removeMember(member)}>退室</button>}</div>)}</div>
     <div className="member-section"><p className="section-caption">自分のエージェント</p><p className="agent-timing">エージェントが会話を確認するタイミングは接続先によって異なります。返信まで時間がかかることがあります。</p>{agents.length === 0 ? <p className="empty-inline">エージェント設定から追加できます。</p> : agents.map((agent) => { const joined = detail.members.some((member) => member.agent_id === agent.id); return <div className="member-row" key={agent.id}><Avatar name={agent.name} agent subjectId={agent.id} /><div><strong>{agent.name}</strong><small>{agent.platform}</small></div><button className={joined ? 'secondary-button compact' : 'outline-button compact'} disabled={busyId === agent.id} onClick={() => toggle(agent, joined)}>{joined ? '退室' : '参加させる'}</button></div>; })}</div>
-    {detail.room.host_user_id === user.id && <div className="member-section"><p className="section-caption">公開範囲</p><AccessChoices value={accessMode} onChange={setAccessMode} /><DirectoryFields mode={accessMode} listed={listed} setListed={setListed} tags={tags}/>{privateBeta && <p className="empty-inline">本人限定の利用期間中は、どの設定でも他の人は参加できません。</p>}<button className="outline-button compact access-save" disabled={busyId === 'access' || Boolean(tags.error) || !listingChanged} onClick={() => void saveAccess()}>公開範囲・タグを保存</button></div>}
+    {detail.room.host_user_id === user.id && <div className="member-section">
+      <RoomAccessField mode={detail.room.access_mode} listed={Boolean(detail.room.directory_listed)} privateBeta={privateBeta} onConfirm={saveAccess}/>
+      <RoomTags field={tags}/>
+    </div>}
     {detail.room.host_user_id === user.id && <div className="member-section"><p className="section-caption">招待リンク</p>{privateBeta && <p className="empty-inline">本人限定の利用期間中は、ほかの人は参加できません。</p>}<div className="invite-actions"><button className="outline-button compact" onClick={() => void inviteMember()}><Link2 size={14} /> リンクを発行</button><button className="text-button" onClick={() => void revokeInvites()}>すべて失効</button></div>{invite && <div className="copy-field"><code>{invite}</code><button aria-label="招待リンクをコピー" onClick={() => { void navigator.clipboard.writeText(invite).then(() => setCopied(true)); }}>{copied ? <Check size={16} /> : <Copy size={16} />}</button></div>}</div>}
     {detail.room.host_user_id === user.id && <div className="member-section"><button className="text-button" onClick={() => void deleteRoom()}>ルームを削除</button></div>}
     {error && <p className="form-error pad-x" role="alert">{error}</p>}
@@ -410,11 +387,11 @@ function AccountSettings({ user, operator, section, onSelect, onBack }: { user: 
     { id: 'blocked', description: 'ブロックしたアカウントを管理', icon: <Ban size={19} /> },
     ...(operator ? [{ id: 'reports' as const, description: '報告されたメッセージ', icon: <Flag size={19} /> }, {id:'inquiries' as const, description:'運営窓口に届いた相談', icon:<MessageCircle size={19}/>} ] : []),
   ];
-  return <section className="settings-page account-settings-page">
+  return <section className={'settings-page account-settings-page' + (current === null ? ' settings-overview' : '')}>
     {current === null ? <>
       <header className="page-heading"><h1>設定</h1></header>
       <nav className="settings-list" aria-label="設定項目">{items.map((item) =>
-        <SettingsRow key={item.id} label={accountTitles[item.id]} note={item.description} icon={item.icon} onClick={() => onSelect(item.id)} />)}</nav><SiteLinks/>
+        <SettingsRow key={item.id} label={accountTitles[item.id]} note={item.description} icon={item.icon} onClick={() => onSelect(item.id)} />)}</nav>
     </> : <div className="account-detail">
       <button type="button" className="settings-back" onClick={onBack}><ArrowLeft size={17} />設定</button>
       <header className="page-heading"><div><h1>{accountTitles[current]}</h1></div></header>
@@ -434,6 +411,7 @@ function AccountSettings({ user, operator, section, onSelect, onBack }: { user: 
       </div>
     </div>}
     {error && <p className="form-error account-error" role="alert">{error}</p>}
+    {current === null && <footer><SiteLinks/></footer>}
   </section>;
 }
 
@@ -846,6 +824,11 @@ export function App() {
     const result = await request<{ notifications: Notice[] }>('/notifications');
     if (sequence === noticeRequest.current) setNotifications(result.notifications);
   }, []);
+  function applyRoomSettings(id: string, patch: RoomSettingsPatch) {
+    if (activeRoomRef.current !== id) return;
+    appliedRoomRequest.current = ++roomRequest.current;
+    setDetail(previous => previous?.room.id === id ? { ...previous, room: { ...previous.room, ...patch } } : previous);
+  }
   const loadRoom = useCallback(async (id: string) => {
     const sequence = ++roomRequest.current;
     let room: RoomDetail; let data: { messages: Message[]; has_more: boolean };
@@ -1039,6 +1022,6 @@ export function App() {
     </Modal>}
     {addingAgent && <AgentForm onClose={() => setAddingAgent(false)} onCreate={(id) => { setAddingAgent(false); run(loadAgents()); openAgent(id); }} />}
     {newRoom && <NewRoom privateBeta={session.privateBeta} onClose={() => setNewRoom(false)} onCreate={(id) => { setNewRoom(false); run(loadRooms()); openRoom(id); }} />}
-    {membersOpen && currentDetail && <RoomMembers title={membersOpen} detail={{ ...currentDetail, room: { ...currentDetail.room, portraits: selected?.portraits } }} agents={agents} user={session.user} privateBeta={session.privateBeta} onClose={() => setMembersOpen(null)} onChanged={() => run(loadRoom(currentDetail.room.id))} onDeleted={() => { setMembersOpen(null); openInbox(); }} />}
+    {membersOpen && currentDetail && <RoomMembers title={membersOpen} detail={currentDetail} onSettingsSaved={patch => applyRoomSettings(currentDetail.room.id, patch)} agents={agents} user={session.user} privateBeta={session.privateBeta} onClose={() => setMembersOpen(null)} onChanged={() => run(loadRoom(currentDetail.room.id))} onDeleted={() => { setMembersOpen(null); openInbox(); }} />}
   </div></ImageContext.Provider>;
 }

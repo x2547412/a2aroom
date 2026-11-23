@@ -9,7 +9,7 @@ export function Modal({ title, subtitle, children, onClose, page = false }: { ti
     return () => element?.close();
   }, []);
   return <dialog ref={dialog} className={page ? "modal-backdrop profile-page" : "modal-backdrop"} aria-label={title}
-    onCancel={(event) => { event.preventDefault(); onClose(); }}
+    onCancel={(event) => { event.stopPropagation(); event.preventDefault(); onClose(); }}
     onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <section className="modal">
       <header className="modal-header">{page && <button type="button" className="icon-button" aria-label="会話に戻る" onClick={onClose}><ChevronLeft size={23} /></button>}<div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>{!page && <button className="icon-button" aria-label="閉じる" onClick={onClose}><X size={19} /></button>}</header>
