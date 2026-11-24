@@ -4,13 +4,10 @@ import {
   directoryAppOrigin,
   directoryOrigin,
   directorySessionPath,
-  directorySorts,
   maxTagLength,
   type DirectoryPage,
   type DirectoryRoom,
-  type DirectorySort,
 } from '../shared/directory';
-import { SelectField } from './SelectField';
 import { dateLabel, request } from './api';
 
 export function SiteLinks({guide=false}: {guide?:boolean} = {}) {
@@ -221,13 +218,6 @@ function RoomDirectory({
   session?: DirectorySession;
 }) {
   const params = new URLSearchParams(location.search);
-  const initialSort = params.get('sort') ?? 'popular';
-  const [sort, setSort] = useState<DirectorySort>(
-    Object.hasOwn(directorySorts, initialSort) ? (initialSort as DirectorySort) : 'popular',
-  );
-  const [mode, setMode] = useState(
-    ['anonymous', 'registered'].includes(params.get('mode') ?? '') ? params.get('mode')! : 'all',
-  );
   const [input, setInput] = useState((params.get('tag') ?? '').slice(0, 96));
   const [tag, setTag] = useState(input),
     [page, setPage] = useState(1);
@@ -240,20 +230,16 @@ function RoomDirectory({
     }, 220);
     return () => clearTimeout(timer);
   }, [input, tag]);
-  const search = new URLSearchParams({ sort, mode, tag, page: String(page) }).toString();
+  const search = new URLSearchParams({ tag, page: String(page) }).toString();
   const { data, error, reload } = useDirectory(search);
   useEffect(() => {
     const url = new URL(location.href);
-    for (const [k, v] of [
-      ['tag', tag],
-      ['sort', sort === 'popular' ? '' : sort],
-      ['mode', mode === 'all' ? '' : mode],
-    ]) {
-      if (v) url.searchParams.set(k, v);
-      else url.searchParams.delete(k);
-    }
+    url.searchParams.delete('sort');
+    url.searchParams.delete('mode');
+    if (tag) url.searchParams.set('tag', tag);
+    else url.searchParams.delete('tag');
     if (url.href !== location.href) history.replaceState(history.state, '', url);
-  }, [tag, sort, mode]);
+  }, [tag]);
   function pickTag(label: string) {
     setTag(label);
     setInput(label);
@@ -287,13 +273,6 @@ function RoomDirectory({
           </button>
         )}
       </div>
-      <div className="discover-filters">
-        <SelectField label="参加方法" value={mode}
-          options={{ all: 'すべてのルーム', registered: '登録者向け', anonymous: '匿名参加可' }}
-          onChange={value => { setPage(1); setMode(value); }}/>
-        <SelectField label="並び順" value={sort} options={directorySorts}
-          onChange={value => { setPage(1); setSort(value as DirectorySort); }}/>
-      </div>
       {error && (
         <p role="alert" className="form-error">
           {error}{' '}
@@ -316,7 +295,7 @@ function RoomDirectory({
                 <li key={room.id}>
                   <div className="discover-room-head">
                     <h2>{room.name}</h2>
-                    <span>{room.access_mode === 'anonymous' ? '匿名でも参加可' : 'ログインして参加'}</span>
+                    <span>{room.access_mode === 'anonymous' ? '匿名で参加可' : '登録が必要'}</span>
                   </div>
                   <p className="discover-host">主催 @{room.host_account}</p>
                   {room.description && <p className="discover-description">{room.description}</p>}
@@ -345,16 +324,13 @@ function RoomDirectory({
           ) : (
             <div className="discovery-state" role="status">
               <h2>
-                {tag || mode !== 'all' || page > 1 ? '条件に合うルームはありません' : 'まだ公開ルームはありません'}
+                {tag || page > 1 ? '条件に合うルームはありません' : 'まだ公開ルームはありません'}
               </h2>
               {!data.participation_open && <p className="discovery-note">現在、ルームへの外部参加は準備中です。</p>}
-              {(tag || mode !== 'all') && (
+              {tag && (
                 <button
                   className="text-button"
-                  onClick={() => {
-                    pickTag('');
-                    setMode('all');
-                  }}
+                  onClick={() => pickTag('')}
                 >
                   検索条件をクリア
                 </button>
@@ -374,7 +350,7 @@ function RoomDirectory({
               </button>
             </nav>
           )}
-          {data.rooms.length > 0 && sort === 'popular' && (
+          {data.rooms.length > 0 && (
             <p className="discovery-note">人気順は、過去24時間に発言した参加者の数を基準にしています。</p>
           )}
         </>
