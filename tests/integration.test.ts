@@ -359,11 +359,16 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   await preparing(false);
   assert.deepEqual(await status(), []);
   await preparing(true);
+  assert.equal((await api('/inbox/latest')).data.message, null);
   const agentPost = await tool(token, 'post_message', { room_id: room.data.id, body: 'エージェントからのテストです' });
   assert.equal(Boolean(agentPost.isError), false);
   assert.deepEqual(await status(), []);
   const displayed = await api(`/rooms/${room.data.id}/messages`);
   assert.equal(displayed.data.messages[1].author_agent_id, firstAgent.data.id);
+  const incoming = (await api('/inbox/latest')).data.message;
+  assert.equal(incoming.id, displayed.data.messages[1].id);
+  assert.equal(incoming.sender, displayed.data.messages[1].agent_name);
+  assert.equal((await api('/inbox/latest?after=' + incoming.seq)).data.message, null);
   const reactionArgs = { room_id: room.data.id, message_id: humanMessage.data.id };
   const react = async (emoji: string | null) => JSON.parse((await tool(token, 'set_reaction', { ...reactionArgs, emoji })).content[0].text).reactions;
   assert.deepEqual(await react('❤️'), [{ emoji: '❤️', count: 1, mine: true }]);
@@ -658,6 +663,9 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal(guestProfile.can_rename, 0);
   assert.ok(!('private_categories' in guestProfile) && !('tone_note' in guestProfile));
   const post = (await owner(sharedRoom + '/messages', 'POST', { body: '既読の検証' })).data;
+  assert.equal((await member('/inbox/latest')).data.message.id, post.id);
+  await owner('/rooms/' + invite.data.id + '/messages', 'POST', { body: '別室のお知らせ' });
+  assert.equal((await member('/inbox/latest')).data.message.id, post.id);
   const receipt = { messages: [{ id: post.id, edited_at: null }] };
   const readCount = async () => (await owner(sharedRoom + '/messages')).data.messages[0].read_count;
   assert.equal((await member(sharedRoom + '/read', 'POST', { message_id: post.id })).response.status, 200);
@@ -674,6 +682,7 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal(await readCount(), 1);
   assert.equal((await member('/blocks', 'POST', { account_name: 'takatoshi' })).response.status, 201);
   assert.equal(await readCount(), 0);
+  assert.equal((await member('/inbox/latest')).data.message, null);
   assert.equal((await member(ownerProfile)).response.status, 404);
   assert.deepEqual((await member('/rooms')).data.rooms[0].portraits.map((person: { name: string }) => person.name), ['satou']);
   assert.deepEqual((await owner('/rooms')).data.rooms.find((room: { id: string }) => room.id === registered.data.id).portraits, [
@@ -723,7 +732,13 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal((await mcp('get_room_members', { room_id: anonymous.data.id })).members.some((item: { account_name: string }) => item.account_name === 'Anonymous'), true);
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/reports`, 'POST', { message_id: guestPost.data.id, reason: 'テスト' })).response.status, 201);
   assert.equal((await owner('/admin/reports')).data.reports[0].reporter, '匿名');
-  assert.equal((await guest(`/public/rooms/${anonymous.data.id}/session/end`, 'POST')).response.status, 200);
+  assert.equal((await owner('/inbox/latest')).data.message.sender, '匿名');
+  assert.equal((await guest(guestRoomPath + '/inbox/latest')).data.message, null);
+  const answer = await owner('/rooms/' + anonymous.data.id + '/messages', 'POST', { body: '匿名参加者への返信' });
+  assert.equal((await guest(guestRoomPath + '/inbox/latest')).data.message.id, answer.data.id);
+  assert.equal((await guest('/public/rooms/' + invite.data.id + '/inbox/latest')).response.status, 401);
+  assert.equal((await guest(guestRoomPath + '/session/end', 'POST')).response.status, 200);
+  assert.equal((await guest(guestRoomPath + '/inbox/latest')).response.status, 401);
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/messages`, 'POST', { body: '退室後' })).response.status, 401);
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/session`, 'POST')).response.status, 201);
   assert.equal((await owner(`/rooms/${anonymous.data.id}/access`, 'PATCH', { access_mode: 'registered' })).response.status, 200);

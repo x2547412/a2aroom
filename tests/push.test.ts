@@ -147,4 +147,34 @@ test('worker delivers a signed wake immediately, retries, disables and notifies 
   assert.equal(await db.prepare('SELECT COUNT(*) AS count FROM agent_wakes').first('count'), 0);
   await api('/rooms/r/messages', 'POST', { body: 'after removal' });
   assert.equal(await db.prepare('SELECT COUNT(*) AS count FROM agent_wakes').first('count'), 0);
+  await t.test('browser inbox wakes only an authenticated session and fetches the preview separately', async () => {
+    const listen = (cookie: string, source = origin) => mf.dispatchFetch(origin + '/api/inbox/live',
+      { headers: { Origin: source, Cookie: cookie, Upgrade: 'websocket' } });
+    const cookie = '__Host-a2aroom_session=' + session;
+    assert.equal((await listen('')).status, 401);
+    assert.equal((await listen(cookie, directoryOrigin)).status, 403);
+    const socket = (await listen(cookie)).webSocket;
+    assert.ok(socket);
+    socket.accept();
+    try {
+      const signals: unknown[] = [];
+      socket.addEventListener('message', event => signals.push(event.data));
+      await api('/rooms/r/agents', 'POST', { agent_id: 'a' });
+      await api('/rooms/r/messages', 'POST', { body: 'outgoing message' });
+      assert.equal((await api('/inbox/latest')).message, null);
+      const connection = await api('/agents/a/connections', 'POST', { label: 'inbox test' });
+      const response = await mf.dispatchFetch(origin + '/mcp', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + connection.token, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'post_message', arguments: { room_id: 'r', body: 'incoming reply' } } }),
+      });
+      const rpc = await response.json() as { result: { isError?: boolean } };
+      assert.equal(Boolean(rpc.result.isError), false);
+      await deadline(async () => signals.length > 0);
+      assert.deepEqual(signals, ['changed']);
+      const { message } = await api('/inbox/latest');
+      assert.equal(message.preview, 'incoming reply');
+      assert.equal((await api('/inbox/latest?after=' + message.seq)).message, null);
+    } finally { socket.close(); }
+  });
+
 });

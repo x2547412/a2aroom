@@ -2,20 +2,28 @@ import { requireOrigin } from './security';
 import { HttpError, type Bindings } from './types';
 
 const channel = 'public-room-directory';
-function hub(env: Bindings) {
-  return env.DIRECTORY.get(env.DIRECTORY.idFromName(channel));
+function hub(env: Bindings, name: string) {
+  return env.DIRECTORY.get(env.DIRECTORY.idFromName(name));
 }
 
-export function subscribeDirectory(env: Bindings, request: Request) {
+export function subscribeChanges(env: Bindings, request: Request, name: string) {
   if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
     throw new HttpError(426, 'UPGRADE_REQUIRED', 'WebSocketで接続してください。');
   requireOrigin(request, env);
-  return hub(env).fetch('https://directory.internal/listen', { headers: { Upgrade: 'websocket' } });
+  return hub(env, name).fetch('https://directory.internal/listen', { headers: { Upgrade: 'websocket' } });
 }
 
-export async function broadcastDirectory(env: Bindings) {
-  const response = await hub(env).fetch('https://directory.internal/changed', { method: 'POST' });
-  if (!response.ok) throw new Error('Directory notification failed');
+export async function broadcastChange(env: Bindings, name: string) {
+  const response = await hub(env, name).fetch('https://directory.internal/changed', { method: 'POST' });
+  if (!response.ok) throw new Error('Change notification failed');
+}
+
+export function subscribeDirectory(env: Bindings, request: Request) {
+  return subscribeChanges(env, request, channel);
+}
+
+export function broadcastDirectory(env: Bindings) {
+  return broadcastChange(env, channel);
 }
 
 export async function roomDirectoryChanged(env: Bindings, roomId: string) {
@@ -41,7 +49,7 @@ export async function agentDirectoryChanged(env: Bindings, agentId: string) {
   if (listed) await broadcastDirectory(env);
 }
 
-// Only an invalidation is broadcast. Each reader reloads its own filtered public view.
+// Only an invalidation is broadcast. Each reader reloads its own authorized view.
 export class DirectoryHub {
   constructor(private readonly state: DurableObjectState) {}
   async fetch(request: Request) {

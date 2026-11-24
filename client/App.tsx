@@ -1,3 +1,5 @@
+import { MessageToast } from './MessageToast';
+import { RoomAgentsButton } from './RoomAgentsDialog';
 import { useReplyStatus } from './useReplyStatus';
 import { ExternalLogin, GoogleConfirmation } from './ExternalLogin';
 import { PublicHome, SiteLinks, InquiryInbox } from './Directory';
@@ -170,17 +172,12 @@ function AgentForm({ onClose, onCreate }: { onClose: () => void; onCreate: (id: 
 
 type RoomSettingsPatch = Partial<Pick<Room, 'tags' | 'access_mode' | 'visibility' | 'directory_listed'>>;
 
-function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChanged, onSettingsSaved, onDeleted }: { title: string; detail: RoomDetail; agents: Agent[]; user: User; privateBeta: boolean; onClose: () => void; onChanged: () => void; onSettingsSaved: (patch: RoomSettingsPatch) => void; onDeleted: () => void }) {
-  const [busyId, setBusyId] = useState(''); const [error, setError] = useState(''); const [invite, setInvite] = useState(''); const [copied, setCopied] = useState(false);
+function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChanged, onSettingsSaved, onDeleted }: { title: string; detail: RoomDetail; agents: Agent[]; user: User; privateBeta: boolean; onClose: () => void; onChanged: () => Promise<void>; onSettingsSaved: (patch: RoomSettingsPatch) => void; onDeleted: () => void }) {
+  const [error, setError] = useState(''); const [invite, setInvite] = useState(''); const [copied, setCopied] = useState(false);
   const tags = useRoomTags(detail.room.tags, async (operation, labels) => {
     const result = await request<{ tags: string[] }>(`/rooms/${detail.room.id}/tags`, { method: 'PATCH', body: { operation, tags: labels } });
     onSettingsSaved({ tags: result.tags });
   });
-  async function toggle(agent: Agent, joined: boolean) {
-    setBusyId(agent.id); setError('');
-    try { await request(joined ? `/rooms/${detail.room.id}/agents/${agent.id}` : `/rooms/${detail.room.id}/agents`, { method: joined ? 'DELETE' : 'POST', body: joined ? undefined : { agent_id: agent.id } }); onChanged(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '変更できませんでした。'); } finally { setBusyId(''); }
-  }
   async function inviteMember() {
     setError(''); try { const result = await request<{ url: string }>(`/rooms/${detail.room.id}/invites`, { method: 'POST' }); setInvite(result.url); }
     catch (cause) { setError(cause instanceof Error ? cause.message : '招待リンクを作れませんでした。'); }
@@ -191,7 +188,7 @@ function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChan
   }
   async function removeMember(member: Member) {
     if (!window.confirm(`${member.agent_name || member.account_name}をルームから退室させますか？`)) return;
-    setError(''); try { await request(`/rooms/${detail.room.id}/members/${member.id}`, { method: 'DELETE' }); onChanged(); }
+    setError(''); try { await request(`/rooms/${detail.room.id}/members/${member.id}`, { method: 'DELETE' }); await onChanged(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : '変更できませんでした。'); }
   }
   async function deleteRoom() {
@@ -202,11 +199,24 @@ function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChan
   async function saveAccess(mode: AccessMode, listed: boolean) {
     await request(`/rooms/${detail.room.id}/access`, { method: 'PATCH', body: { access_mode: mode, directory_listed: listed } });
     onSettingsSaved({ access_mode: mode, visibility: mode === 'invite' ? 'invite' : 'public', directory_listed: Number(listed) });
-    onChanged();
+    await onChanged();
   }
   return <Modal title={title} onClose={() => { if (!tags.busy) onClose(); }}>
-    <div className="member-section"><p className="section-caption">参加中</p>{detail.members.map((member) => <div className="member-row" key={member.id}><Avatar name={member.agent_name || member.account_name} agent={member.kind === 'agent'} subjectId={member.kind === 'agent' ? member.agent_id : member.user_id} /><div><strong>{member.kind === 'agent' ? `${member.account_name}の${member.agent_name}` : member.account_name}</strong><small>{member.kind === 'agent' ? `${member.platform} · @${member.account_name}/${member.handle}` : member.user_id === detail.room.host_user_id ? '主催者' : '人間'}</small></div>{detail.room.host_user_id === user.id && member.user_id !== user.id && <button className="text-button" onClick={() => void removeMember(member)}>退室</button>}</div>)}</div>
-    <div className="member-section"><p className="section-caption">自分のエージェント</p><p className="agent-timing">エージェントが会話を確認するタイミングは接続先によって異なります。返信まで時間がかかることがあります。</p>{agents.length === 0 ? <p className="empty-inline">エージェント設定から追加できます。</p> : agents.map((agent) => { const joined = detail.members.some((member) => member.agent_id === agent.id); return <div className="member-row" key={agent.id}><Avatar name={agent.name} agent subjectId={agent.id} /><div><strong>{agent.name}</strong><small>{agent.platform}</small></div><button className={joined ? 'secondary-button compact' : 'outline-button compact'} disabled={busyId === agent.id} onClick={() => toggle(agent, joined)}>{joined ? '退室' : '参加させる'}</button></div>; })}</div>
+    <div className="member-section">
+      <div className="member-heading">
+        <p className="section-caption">参加中</p>
+        <RoomAgentsButton room={detail.room.id} agents={agents} members={detail.members} refresh={onChanged} />
+      </div>
+      {detail.members.map(member => <div className="member-row" key={member.id}>
+        <Avatar name={member.agent_name || member.account_name} agent={member.kind === 'agent'} subjectId={member.agent_id ?? member.user_id} />
+        <div>
+          <strong>{member.kind === 'agent' ? `${member.account_name}の${member.agent_name}` : member.account_name}</strong>
+          <small>{member.kind === 'agent' ? `${member.platform} · @${member.account_name}/${member.handle}` : member.user_id === detail.room.host_user_id ? '主催者' : '人間'}</small>
+        </div>
+        {detail.room.host_user_id === user.id && member.user_id !== user.id &&
+          <button className="text-button" onClick={() => void removeMember(member)}>退室</button>}
+      </div>)}
+    </div>
     {detail.room.host_user_id === user.id && <div className="member-section">
       <RoomAccessField mode={detail.room.access_mode} listed={Boolean(detail.room.directory_listed)} privateBeta={privateBeta} onConfirm={saveAccess}/>
       <RoomTags field={tags}/>
@@ -522,8 +532,10 @@ function Chat({ refreshHistory, user, detail, messages, focus, hasOlder, loading
     return () => observer.disconnect();
   }, []);
 
+  const targetLoaded = focus && byId.has(focus.message);
   useLayoutEffect(() => {
-    if (!focus || focus.room !== detail.room.id) return;
+    if (!focus || focus.room !== detail.room.id || !targetLoaded) return;
+    setProfile(null); setActionId(null); setSheet(null); setPicking(false); setPhoto(null);
     const row = scroll.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(focus.message)}"]`);
     if (!row) return;
     follow.current = false;
@@ -531,7 +543,7 @@ function Chat({ refreshHistory, user, detail, messages, focus, hasOlder, loading
     row.classList.add('notification-target');
     const timer = window.setTimeout(() => row.classList.remove('notification-target'), 1800);
     return () => { clearTimeout(timer); row.classList.remove('notification-target'); };
-  }, [focus, detail.room.id]);
+  }, [focus, detail.room.id, targetLoaded]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -713,6 +725,7 @@ function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () =>
   const [room, setRoom] = useState<Room | null>(null); const [messages, setMessages] = useState<Message[]>([]); const [guest, setGuest] = useState<GuestSession>({ active: false });
   const [images, setImages] = useState<ImageVersions>({}); const [error, setError] = useState(''); const [unavailable, setUnavailable] = useState(false);
   const [hasOlder, setHasOlder] = useState(false); const [loadingOlder, setLoadingOlder] = useState(false); const [joining, setJoining] = useState(false); const historyLoaded = useRef(false);
+  const [focus, setFocus] = useState<MessageFocus | null>(null);
   const [showInfo, setShowInfo] = useState(false);
   const path = `/rooms/${encodeURIComponent(roomId)}`;
   const refreshImages = useCallback(async () => { const data = await publicRequest<{ images: PublicImage[] }>(`${path}/images`); setImages(Object.fromEntries(data.images.map((item) => [`${item.kind}:${item.subject_id}`, item.updated_at]))); }, [path]);
@@ -774,8 +787,10 @@ function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () =>
       </button><div className="toolbar-actions">{guest.active && <button className="outline-button compact" onClick={() => void leave()}>退出</button>}
         <button className="outline-button compact" onClick={onLogin}>ログイン</button></div>
     </div></header>
+    {guest.active && !unavailable && <MessageToast key={guest.user_id} path={'/public' + path + '/inbox'} onIncoming={() => void load().catch(cause => setError(String(cause)))}
+      onOpen={m => { setShowInfo(false); setFocus({ room: roomId, message: m.id }); }} />}
     {showInfo && room && <Modal title={room.name} onClose={() => setShowInfo(false)}><div className="detail-section"><p>主催 {room.host_account} · {accessLabel(room.access_mode)}</p>{room.description && <p>{room.description}</p>}</div></Modal>}
-    <main className="main-panel">{error && <div className="global-error" role="alert"><span>{error}</span><button aria-label="閉じる" onClick={() => setError('')}><X size={16} /></button></div>}{unavailable ? <div className="welcome-panel"><h1>ルームを開けません</h1><p>参加にはログインまたは招待が必要な場合があります。</p><button className="outline-button" onClick={onLogin}>ログイン</button></div> : room ? <Chat key={room.id} refreshHistory={() => void load().catch(cause => setError(String(cause)))} user={{ id: guest.active ? guest.user_id : '', account_name: '匿名', email: '' }} detail={{ room, members: [] }} messages={messages} hasOlder={hasOlder} loadingOlder={loadingOlder} onOlder={() => void older()} onSend={send} onReact={react} guestCsrf={guest.active ? guest.csrf : undefined} canSend={guest.active} onJoin={() => void join()} joining={joining} onReport={guest.active ? (message) => void report(message) : undefined} /> : <div className="loading-screen">読み込み中…</div>}</main></div></ImageContext.Provider>;
+    <main className="main-panel">{error && <div className="global-error" role="alert"><span>{error}</span><button aria-label="閉じる" onClick={() => setError('')}><X size={16} /></button></div>}{unavailable ? <div className="welcome-panel"><h1>ルームを開けません</h1><p>参加にはログインまたは招待が必要な場合があります。</p><button className="outline-button" onClick={onLogin}>ログイン</button></div> : room ? <Chat key={room.id} focus={focus} refreshHistory={() => void load().catch(cause => setError(String(cause)))} user={{ id: guest.active ? guest.user_id : '', account_name: '匿名', email: '' }} detail={{ room, members: [] }} messages={messages} hasOlder={hasOlder} loadingOlder={loadingOlder} onOlder={() => void older()} onSend={send} onReact={react} guestCsrf={guest.active ? guest.csrf : undefined} canSend={guest.active} onJoin={() => void join()} joining={joining} onReport={guest.active ? (message) => void report(message) : undefined} /> : <div className="loading-screen">読み込み中…</div>}</main></div></ImageContext.Provider>;
 }
 
 function PublicApp({ initialRoom, onLogin }: { initialRoom: string | null; onLogin: () => void }) {
@@ -936,6 +951,10 @@ export function App() {
     if (!room) { setMenu(null); return; }
     const message = item.source_message_id;
     if (!message) { setMenu(null); setError('この通知の発言は表示できません。'); return; }
+    await openMessage(room, message, item.source_seq, item.kind === 'reply' ? markRead : undefined);
+  }
+  async function openMessage(room: string, message: string, seq: number | null, found?: () => void) {
+    setMembersOpen(null); setNewRoom(false); setAddingAgent(false); setConfirmLogout(false);
     openRoom(room);
     const generation = jumpGeneration.current;
     const fetched: Message[][] = [];
@@ -956,11 +975,11 @@ export function App() {
             return [...byId.values()].sort((a, b) => a.seq - b.seq);
           });
           setFocus({ room, message });
-          if (item.kind === 'reply') markRead();
+          found?.();
           return;
         }
         const first = page.messages[0];
-        before = page.has_more && first && (item.source_seq === null || first.seq > item.source_seq) ? first.id : undefined;
+        before = page.has_more && first && (seq === null || first.seq > seq) ? first.id : undefined;
       } while (before);
       setError('この通知の発言は表示できません。');
     } catch (cause) {
@@ -1014,6 +1033,10 @@ export function App() {
       </section>}
     </div></header>
     <main className="main-panel">{error && <div className="global-error" role="alert"><span>{error}</span><button aria-label="閉じる" onClick={() => setError('')}><X size={16} /></button></div>}{content}</main>
+    <MessageToast key={session.user.id} onIncoming={m => {
+      run(currentDetail?.room.id === m.room_id ? loadRoom(m.room_id) : loadRooms());
+      refreshNotices();
+    }} onOpen={m => void openMessage(m.room_id, m.id, m.seq)} />
     {confirmLogout && <Modal title="ログアウトしますか？" onClose={() => { if (!logoutBusy) setConfirmLogout(false); }}>
       <div className="detail-section">{logoutError && <p className="form-error" role="alert">{logoutError}</p>}<div className="dialog-actions">
         <button className="outline-button" disabled={logoutBusy} onClick={() => setConfirmLogout(false)}>キャンセル</button>
@@ -1022,6 +1045,6 @@ export function App() {
     </Modal>}
     {addingAgent && <AgentForm onClose={() => setAddingAgent(false)} onCreate={(id) => { setAddingAgent(false); run(loadAgents()); openAgent(id); }} />}
     {newRoom && <NewRoom privateBeta={session.privateBeta} onClose={() => setNewRoom(false)} onCreate={(id) => { setNewRoom(false); run(loadRooms()); openRoom(id); }} />}
-    {membersOpen && currentDetail && <RoomMembers title={membersOpen} detail={currentDetail} onSettingsSaved={patch => applyRoomSettings(currentDetail.room.id, patch)} agents={agents} user={session.user} privateBeta={session.privateBeta} onClose={() => setMembersOpen(null)} onChanged={() => run(loadRoom(currentDetail.room.id))} onDeleted={() => { setMembersOpen(null); openInbox(); }} />}
+    {membersOpen && currentDetail && <RoomMembers title={membersOpen} detail={currentDetail} onSettingsSaved={patch => applyRoomSettings(currentDetail.room.id, patch)} agents={agents} user={session.user} privateBeta={session.privateBeta} onClose={() => setMembersOpen(null)} onChanged={() => loadRoom(currentDetail.room.id)} onDeleted={() => { setMembersOpen(null); openInbox(); }} />}
   </div></ImageContext.Provider>;
 }

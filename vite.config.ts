@@ -13,8 +13,7 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      '/api/explore/live': {target:'http://127.0.0.1:8787',ws:true},
-      '/api': 'http://127.0.0.1:8787',
+      '/api': {target:'http://127.0.0.1:8787',ws:true},
       '/privacy': 'http://127.0.0.1:8787',
       '/terms': 'http://127.0.0.1:8787',
       '/guidelines': 'http://127.0.0.1:8787',

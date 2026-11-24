@@ -1,6 +1,7 @@
 import { replyingAgents } from './reply-status';
 import { prepareUpload, serveAttachment, setReaction } from './chat-media';
 import { roomDirectoryChanged } from './directory-hub';
+import { latestIncoming, subscribeInbox } from './message-inbox';
 import { signalMessage } from './wakes';
 import { Hono } from 'hono';
 import type { Bindings, Session } from './types';
@@ -36,13 +37,13 @@ async function anonymousRoom(env: Bindings, roomId: string) {
 async function guestSession(request: Request, env: Bindings, roomId: string): Promise<Session | null> {
   const token = parseCookies(request.headers.get('Cookie'))[GUEST_COOKIE];
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
-  const row = await env.DB.prepare(`SELECT u.id, s.csrf_token FROM guest_sessions s
+  const row = await env.DB.prepare(`SELECT u.id, s.csrf_token, s.token_hash FROM guest_sessions s
     JOIN users u ON u.id = s.user_id AND u.is_guest = 1
     JOIN rooms r ON r.id = s.room_id AND r.visibility = 'public' AND r.access_mode = 'anonymous'
     JOIN room_members rm ON rm.room_id = s.room_id AND rm.user_id = s.user_id AND rm.kind = 'human'
     WHERE s.token_hash = ? AND s.room_id = ? AND s.expires_at > ?`)
-    .bind(await sha256(token), roomId, Date.now()).first<{ id: string; csrf_token: string }>();
-  return row ? { user: { id: row.id, account_name: '匿名', email: '' }, csrf: row.csrf_token } : null;
+    .bind(await sha256(token), roomId, Date.now()).first<{ id: string; csrf_token: string; token_hash: string }>();
+  return row ? { user: { id: row.id, account_name: '匿名', email: '' }, csrf: row.csrf_token, tokenHash: row.token_hash } : null;
 }
 
 async function body(request: Request): Promise<Record<string, unknown>> {
@@ -62,6 +63,15 @@ publicApi.get('/rooms', async (c) => {
 });
 
 publicApi.get('/rooms/:id', async (c) => c.json({ room: await anonymousRoom(c.env, c.req.param('id')) }));
+
+publicApi.get('/rooms/:id/inbox/:action', async c => {
+  const room = c.req.param('id');
+  const session = await guestSession(c.req.raw, c.env, room);
+  if (!session) throw new HttpError(401, 'GUEST_REQUIRED', '匿名で参加してください。');
+  if (c.req.param('action') === 'live') return subscribeInbox(c.env, c.req.raw, session);
+  if (c.req.param('action') === 'latest') return c.json(await latestIncoming(c.env, session.user.id, c.req.query('after'), room));
+  throw new HttpError(404, 'NOT_FOUND', 'ページが見つかりません。');
+});
 
 publicApi.get('/rooms/:id/reply-status', async c => {
   const room = c.req.param('id');

@@ -1,3 +1,4 @@
+import { notifyInboxes } from './message-inbox';
 import { messageDirectoryChanged } from './directory-hub';
 import type { Bindings } from './types';
 
@@ -37,7 +38,7 @@ export async function signalAgents(env: Bindings, agents: { agent_id: string }[]
 }
 export async function signalMessage(env: Bindings, message: string) {
   const rows = await env.DB.prepare('SELECT agent_id FROM agent_wakes WHERE seq = (SELECT seq FROM messages WHERE id = ?)').bind(message).all<{ agent_id: string }>();
-  await Promise.all([signalAgents(env, rows.results), messageDirectoryChanged(env, message)]);
+  await Promise.all([signalAgents(env, rows.results), messageDirectoryChanged(env, message), notifyInboxes(env, message)]);
 }
 export async function repairWakes(env: Bindings, now: number) {
   const due = await env.DB.prepare('SELECT DISTINCT agent_id FROM agent_wakes WHERE due_at <= ? LIMIT 100').bind(now).all<{ agent_id: string }>();

@@ -1,6 +1,7 @@
 import { replyingAgents } from './reply-status';
 import { prepareUpload, serveAttachment, setReaction } from './chat-media';
 import { webhookTarget } from './webhook';
+import { latestIncoming, subscribeInbox } from './message-inbox';
 import { signalMessage } from './wakes';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -685,6 +686,9 @@ function replyExcerpt(sample: string) {
   }
   return end ? sample.slice(0, end).trimEnd() : prefix.trimEnd() + '…';
 }
+
+api.get('/inbox/live', c => subscribeInbox(c.env, c.req.raw, c.get('session')));
+api.get('/inbox/latest', async c => c.json(await latestIncoming(c.env, c.get('user').id, c.req.query('after'))));
 
 api.get('/notifications', async (c) => {
   const user = c.get('user');
