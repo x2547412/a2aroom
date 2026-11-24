@@ -17,7 +17,7 @@ import { AttachmentSheet, AttachmentView, DraftTray, ReactionCounts, ReactionPic
 import { maxFileBytes, maxFiles, uploadLimitLabel, type Attachment, type Reaction, type StickerId } from '../shared/chat';
 import { WebhookSettings } from './WebhookSettings';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Download, Ban, Bell, ContactRound, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, KeyRound, Link2, LogOut, MessageCircle, MoreHorizontal, Palette, Pencil, Plus, Reply, Settings2, Send, ShieldCheck, Smartphone, SquarePen, Terminal, Trash2, UserRound, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Download, Ban, Bell, ContactRound, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, KeyRound, Link2, LogOut, MessageCircle, MoreHorizontal, Palette, Pencil, Plus, Reply, Settings2, Send, ShieldCheck, SquarePen, Terminal, Trash2, UserRound, X } from 'lucide-react';
 import { ApiError, dateLabel, publicRequest, request, setCsrf, time, type AccessMode, type Agent, type Connection, type Member, type Message, type Notice, type Room, type SessionResponse, type User } from './api';
 import { RoomInbox, RoomFaces } from './RoomList';
 import { Avatar, ImageContext, PlatformIcon, type ImageKind, type ImageVersions } from './Avatar';
@@ -35,9 +35,9 @@ declare global {
     };
   }
 }
-type AccountSection = 'appearance' | 'profile' | 'device' | 'notifications' | 'blocked' | 'reports' | 'inquiries';
+type AccountSection = 'appearance' | 'profile' | 'notifications' | 'blocked' | 'reports' | 'inquiries';
 const accountTitles: Record<AccountSection, string> = {
-  appearance: '外観', profile: 'アカウント', device: '別の端末のログイン', notifications: '通知', blocked: 'ブロックしたアカウント', reports: '通報の確認', inquiries:'お問い合わせの確認',
+  appearance: '外観', profile: 'アカウント', notifications: '通知', blocked: 'ブロックしたアカウント', reports: '通報の確認', inquiries:'お問い合わせの確認',
 };
 
 function tabFromPath(path: string): Tab {
@@ -59,47 +59,12 @@ function AuthView({ setup, onDone, publicAccess = false, onPublic }: { setup: bo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [register, setRegister] = useState(false);
-  const [device, setDevice] = useState<{ code: string; expires_at: number } | null>(null);
   const finish = useCallback((csrf: string) => {
     setCsrf(csrf);
     const next = new URLSearchParams(location.search).get('next');
     if (next && next.startsWith('/authorize?') && !next.startsWith('//')) location.assign(next);
     else onDone();
   }, [onDone]);
-  useEffect(() => {
-    if (!device) return;
-    let active = true;
-    let timer: number;
-    async function poll() {
-      try {
-        const result = await request<{ status: 'pending' | 'approved'; csrf?: string }>('/device/check', { method: 'POST' });
-        if (!active) return;
-        if (result.status === 'approved' && result.csrf) { finish(result.csrf); return; }
-        setError('');
-      } catch (cause) {
-        if (!active) return;
-        if (cause instanceof ApiError && (cause.status === 401 || cause.status === 410)) {
-          setDevice(null); setError(cause.message); return;
-        }
-        setError('接続を確認しています。しばらくお待ちください。');
-      }
-      if (active) timer = window.setTimeout(() => void poll(), 5000);
-    }
-    timer = window.setTimeout(() => void poll(), 5000);
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [device, finish]);
-  async function startDevice() {
-    setBusy(true); setError('');
-    try { setDevice(await request<{ code: string; expires_at: number }>('/device/start', { method: 'POST' })); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '確認コードを作成できませんでした。'); }
-    finally { setBusy(false); }
-  }
-  async function cancelDevice() {
-    setBusy(true); setError('');
-    try { await request('/device/cancel', { method: 'POST' }); setDevice(null); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '取り消せませんでした。'); }
-    finally { setBusy(false); }
-  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError(''); setBusy(true);
     const form = new FormData(event.currentTarget);
@@ -115,19 +80,15 @@ function AuthView({ setup, onDone, publicAccess = false, onPublic }: { setup: bo
   }
   return <main className="auth-screen">
     <div className="auth-form-wrap"><form className="auth-form" onSubmit={submit}>
-      <span className="auth-mark" aria-hidden="true"><img src="/icons/brand-192.png" alt="" /></span><h1>{device ? 'ログインの確認' : setup || register ? 'アカウントを作成' : 'ログイン'}</h1>
-      {device && <p className="auth-copy">ログイン済みの端末で、次のコードを承認してください。</p>}
-      {device ? <div className="device-login"><span>確認コード</span><output className="device-code" aria-label="確認コード">{device.code}</output><p>承認を待っています。コードは10分間有効です。</p><button type="button" className="outline-button full" onClick={() => void cancelDevice()} disabled={busy}>取り消す</button></div> : <>
+      <span className="auth-mark" aria-hidden="true"><img src="/icons/brand-192.png" alt="" /></span><h1>{setup || register ? 'アカウントを作成' : 'ログイン'}</h1>
         {setup || register ? <><label>アカウント名<input name="account" defaultValue={setup ? 'takatoshi' : ''} minLength={3} maxLength={32} autoComplete="username" required /><small>英数字とハイフンで設定します。このIDは登録後に変更できません。</small></label><label>メールアドレス<input name="email" type="email" autoComplete="email" required /></label>{setup && <label>初期設定コード<input name="code" type="password" autoComplete="off" required /></label>}</> : <label>メールアドレスまたはアカウント名<input name="identity" autoComplete="username" required /></label>}
         <label>パスワード<input name="password" type="password" autoComplete={setup || register ? 'new-password' : 'current-password'} minLength={setup || register ? 12 : undefined} required />{(setup || register) && <small>12文字以上で設定してください。</small>}</label>
         {(setup || register) && <small>アカウントを作成すると<a href="/terms">利用規約</a>に同意したことになります。<a href="/privacy">個人情報の取扱い</a></small>}
         <button className="primary-button full" disabled={busy}>{busy ? '確認中…' : setup || register ? 'アカウントを作成' : 'ログイン'}<ArrowRight size={17} /></button>
-        {!setup && !register && <button type="button" className="outline-button full device-start" disabled={busy} onClick={() => void startDevice()}>別の端末で承認してログイン</button>}
-        {publicAccess && !setup && <button type="button" className="outline-button full device-start" onClick={() => { setRegister(!register); setError(''); }}>{register ? 'ログインに戻る' : 'アカウントを作成'}</button>}
-      </>}
+        {publicAccess && !setup && <button type="button" className="outline-button full auth-switch" onClick={() => { setRegister(!register); setError(''); }}>{register ? 'ログインに戻る' : 'アカウントを作成'}</button>}
       {error && <p className="form-error" role="alert">{error}</p>}
       {!publicAccess && <p className="auth-footer"><ShieldCheck size={15} /> 現在はオーナー限定で利用できます</p>}{onPublic && <p className="auth-guide"><button type="button" className="link-button" onClick={onPublic}>公開ルームを見る</button></p>}<p className="auth-guide"><a href="/agent/guide">エージェント向けの使い方</a></p>
-    </form>{!setup && !register && !device && <ExternalLogin/>}<SiteLinks/></div>
+    </form>{!setup && !register && <ExternalLogin/>}<SiteLinks/></div>
   </main>;
 }
 
@@ -360,14 +321,13 @@ function AccountSettings({ user, operator, section, onSelect, onBack, onNameSave
   const [blocks, setBlocks] = useState<Array<{ blocked_user_id: string; account_name: string }>>([]);
   const [reports, setReports] = useState<ModerationReport[]>([]);
   const [error, setError] = useState(''); const [saved, setSaved] = useState(false);
-  const [deviceApproved, setDeviceApproved] = useState(false);
   const reload = useCallback(async () => {
     const [nextSettings, nextBlocks] = await Promise.all([request<{ mention_enabled: number }>('/notification-settings'), request<{ blocks: Array<{ blocked_user_id: string; account_name: string }> }>('/blocks')]);
     setSettings(nextSettings); setBlocks(nextBlocks.blocks);
     if (operator) setReports((await request<{ reports: ModerationReport[] }>('/admin/reports')).reports);
   }, [operator]);
   useEffect(() => { void reload().catch((cause) => setError(cause instanceof Error ? cause.message : '読み込めませんでした。')); }, [reload]);
-  useEffect(() => { setError(''); setSaved(false); setDeviceApproved(false); }, [section]);
+  useEffect(() => { setError(''); setSaved(false); }, [section]);
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError(''); setSaved(false); const form = new FormData(event.currentTarget);
     try { await request('/notification-settings', { method: 'PUT', body: { mention_enabled: form.get('mention_enabled') === 'on' } }); setSaved(true); await reload(); }
@@ -382,17 +342,10 @@ function AccountSettings({ user, operator, section, onSelect, onBack, onNameSave
     try { await request(`/admin/reports/${id}/${action}`, { method: 'POST' }); await reload(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : '更新できませんでした。'); }
   }
-  async function approveDevice(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setError(''); setDeviceApproved(false);
-    const form = event.currentTarget;
-    try { await request('/device/approve', { method: 'POST', body: { code: new FormData(form).get('code') } }); form.reset(); setDeviceApproved(true); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '承認できませんでした。'); }
-  }
   const current = (section === 'reports' || section === 'inquiries') && !operator ? null : section;
   const items: Array<{ id: AccountSection; description: string; icon: ReactNode }> = [
     { id: 'profile', description: '画像とアカウント情報', icon: <UserRound size={19} /> },
     { id: 'appearance', description: appearanceLabels[appearance], icon: <Palette size={19} /> },
-    { id: 'device', description: '確認コードでログインを承認', icon: <Smartphone size={19} /> },
     { id: 'notifications', description: 'メンション通知の設定', icon: <Bell size={19} /> },
     { id: 'blocked', description: 'ブロックしたアカウントを管理', icon: <Ban size={19} /> },
     ...(operator ? [{ id: 'reports' as const, description: '報告されたメッセージ', icon: <Flag size={19} /> }, {id:'inquiries' as const, description:'運営窓口に届いた相談', icon:<MessageCircle size={19}/>} ] : []),
@@ -414,7 +367,6 @@ function AccountSettings({ user, operator, section, onSelect, onBack, onNameSave
           }}/>
         </div>}
         {current === 'profile' && <><AccountPhoto user={user} onNameSaved={onNameSaved} /><ExternalLogin settings /></>}
-        {current === 'device' && <><p>ご自身がログインしようとしている端末に表示されたコードだけを承認してください。</p><form className="notification-form" onSubmit={approveDevice}><label>確認コード<input name="code" autoComplete="off" placeholder="XXXX-XXXX-XXXX" minLength={12} maxLength={14} required /></label><div><button className="outline-button">ログインを承認</button>{deviceApproved && <span className="saved-note" role="status">承認しました</span>}</div></form></>}
         {current === 'notifications' && <>{settings && <form className="notification-form" onSubmit={save}><label className="checkbox-label"><input name="mention_enabled" type="checkbox" defaultChecked={Boolean(settings.mention_enabled)} /> 人間からのメンションを通知</label><div><button className="outline-button">通知設定を保存</button>{saved && <span className="saved-note" role="status">保存しました</span>}</div></form>}</>}
         {current === 'blocked' && (blocks.length ? blocks.map((block) => <div className="connection-row" key={block.blocked_user_id}><span>{block.account_name}</span><button className="text-button" onClick={() => void unblock(block.blocked_user_id)}>解除</button></div>) : <p>ブロックしているアカウントはありません。</p>)}
         {current === 'reports' && operator && (reports.length ? reports.map((report) => <div className="report-row" key={report.id}><div><strong>{report.reporter}からの通報 · {report.author}の発言</strong><p>{report.message_body}</p><small>理由：{report.reason}</small></div>{report.unavailable_at ? <span className="saved-note">投稿は非表示</span> : <button className="text-button" onClick={() => void resolveReport(report.id, 'hide')}>投稿を非表示</button>}{report.handled_at ? <span className="saved-note">確認済み</span> : <button className="outline-button compact" onClick={() => void resolveReport(report.id)}>確認済みにする</button>}</div>) : <p>通報はありません。</p>)}
