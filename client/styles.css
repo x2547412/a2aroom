@@ -279,6 +279,17 @@ legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
 .member-section:last-child { padding-bottom: max(18px, env(safe-area-inset-bottom)); }
 .member-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .member-heading .section-caption { margin: 0; }
+.roster-count, .roster-status { color: var(--muted); font-size: 13px; font-weight: 400; }
+.roster-count { margin-inline-start: 4px; }
+.roster-rows { list-style: none; padding: 0; }
+.roster-open { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; margin-top: 6px; padding: 0 8px; border-radius: 8px; color: var(--accent); font-size: 14px; font-weight: 600; }
+.roster-open:hover { background: var(--fill); }
+.modal:has(> .roster-directory), .roster-directory { display: flex; flex-direction: column; }
+.roster-directory { min-height: 0; padding: 0 22px 20px; }
+.roster-directory .inbox-search { flex: none; }
+.roster-status { margin-top: 10px; }
+.roster-results { min-height: 0; max-height: 52dvh; overflow-y: auto; overscroll-behavior: contain; }
+.roster-results.expanded { height: min(52dvh, 24rem); }
 .section-caption { margin-bottom: 5px; font-weight: 650; font-size: 14px; }
 .member-row { display: flex; align-items: center; gap: 10px; padding-top: 12px; }
 .member-row > div { flex: 1; min-width: 0; }

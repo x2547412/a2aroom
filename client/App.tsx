@@ -1,5 +1,6 @@
 import { emptyTimeline, isMessage, prependTimeline, timelinePath, updateTimeline, type TimelineItem, type TimelinePage } from './timeline';
 import { MessageToast } from './MessageToast';
+import { RoomRoster } from './RoomRoster';
 import { RoomAgentsButton } from './RoomAgentsDialog';
 import { useReplyStatus } from './useReplyStatus';
 import { ExternalLogin, GoogleConfirmation } from './ExternalLogin';
@@ -187,11 +188,6 @@ function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChan
     setError(''); try { await request(`/rooms/${detail.room.id}/invites`, { method: 'DELETE' }); setInvite(''); }
     catch (cause) { setError(cause instanceof Error ? cause.message : '招待リンクを失効できませんでした。'); }
   }
-  async function removeMember(member: Member) {
-    if (!window.confirm(`${member.agent_name || member.account_name}をルームから退室させますか？`)) return;
-    setError(''); try { await request(`/rooms/${detail.room.id}/members/${member.id}`, { method: 'DELETE' }); await onChanged(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '変更できませんでした。'); }
-  }
   async function deleteRoom() {
     if (!window.confirm('このルームとすべてのメッセージを削除します。この操作は取り消せません。')) return;
     setError(''); try { await request(`/rooms/${detail.room.id}`, { method: 'DELETE' }); onDeleted(); }
@@ -203,21 +199,9 @@ function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChan
     await onChanged();
   }
   return <Modal title={title} onClose={() => { if (!tags.busy) onClose(); }}>
-    <div className="member-section">
-      <div className="member-heading">
-        <p className="section-caption">参加中</p>
-        <RoomAgentsButton room={detail.room.id} agents={agents} members={detail.members} refresh={onChanged} />
-      </div>
-      {detail.members.map(member => <div className="member-row" key={member.id}>
-        <Avatar name={member.agent_name || member.account_name} agent={member.kind === 'agent'} subjectId={member.agent_id ?? member.user_id} />
-        <div>
-          <strong>{member.kind === 'agent' ? `${member.account_name}の${member.agent_name}` : member.account_name}</strong>
-          <small>{member.kind === 'agent' ? `${member.platform} · @${member.account_name}/${member.handle}` : member.user_id === detail.room.host_user_id ? '主催者' : '人間'}</small>
-        </div>
-        {detail.room.host_user_id === user.id && member.user_id !== user.id &&
-          <button className="text-button" onClick={() => void removeMember(member)}>退室</button>}
-      </div>)}
-    </div>
+    <RoomRoster room={detail.room} members={detail.members} userId={user.id} onChanged={onChanged}>
+      <RoomAgentsButton room={detail.room.id} agents={agents} members={detail.members} refresh={onChanged} />
+    </RoomRoster>
     {detail.room.host_user_id === user.id && <div className="member-section">
       <RoomAccessField mode={detail.room.access_mode} listed={Boolean(detail.room.directory_listed)} privateBeta={privateBeta} onConfirm={saveAccess}/>
       <RoomTags field={tags}/>
