@@ -481,6 +481,9 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
   const [actionError, setActionError] = useState('');
   const selection = useRef({ start: 0, end: 0 });
   const [actionId, setActionId] = useState<string | null>(null);
+  const [membershipEventId, setMembershipEventId] = useState<string | null>(null);
+  const eventItem = membershipEventId && items.find(item => item.id === membershipEventId);
+  const membershipEvent = eventItem && !isMessage(eventItem) ? eventItem : null;
   const scroll = useRef<HTMLDivElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const composerArea = useRef<HTMLDivElement>(null);
@@ -503,7 +506,7 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
     else { history.replaceState(null, '', '/rooms/' + encodeURIComponent(detail.room.id)); setProfile(null); }
   }
   const messages = useMemo(() => items.filter(isMessage), [items]);
-  const readError = useVisibleReads(scroll, composerArea, messages, detail.room.id, user.id, canSend && !profile, guestCsrf, onRepliesRead);
+  const readError = useVisibleReads(scroll, composerArea, messages, detail.room.id, user.id, canSend && !profile && !membershipEvent, guestCsrf, onRepliesRead);
   const group = (detail.room.member_count ?? detail.members.length) > 2;
   const preparing = useReplyStatus(detail.room.id, Boolean(publicRoomId), refreshHistory);
   const follow = useRef(true);
@@ -537,7 +540,7 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
   const targetLoaded = focus && byId.has(focus.message);
   useLayoutEffect(() => {
     if (!focus || focus.room !== detail.room.id || !targetLoaded) return;
-    setProfile(null); setActionId(null); setSheet(null); setPicking(false); setPhoto(null);
+    setProfile(null); setMembershipEventId(null); setActionId(null); setSheet(null); setPicking(false); setPhoto(null);
     const row = scroll.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(focus.message)}"]`);
     if (!row) return;
     follow.current = false;
@@ -629,7 +632,7 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
           const day = showDay && <div className="date-divider"><time dateTime={new Date(message.created_at).toISOString()}>{dayFormatter.format(message.created_at)}</time></div>;
           if (!isMessage(message)) return <div key={message.id}>
             {day}
-            <p className="membership-event"><bdi>{message.agent_name}</bdi>{message.action === 'joined' ? 'が参加しました' : 'が退室しました'}</p>
+            <p className="membership-event"><button type="button" aria-haspopup="dialog" onClick={() => setMembershipEventId(message.id)}><bdi>{message.account_name}</bdi>の<bdi>{message.agent_name}</bdi></button>{message.action === 'joined' ? 'が参加しました' : 'が退室しました'}</p>
           </div>;
           const agent = Boolean(message.author_agent_id);
           const own = !agent && message.author_user_id === user.id;
@@ -689,6 +692,7 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
       </form>}
     </div>
     {readError && <p className="receipt-error" role="status">{readError}</p>}
+    {membershipEvent && <ParticipantProfile key={membershipEvent.id + ':' + (membershipEvent.member_agent_id ?? '')} room={detail.room.id} event={membershipEvent} publicView={Boolean(publicRoomId)} onClose={() => setMembershipEventId(null)} />}
     {profile && <ParticipantProfile key={profile.kind + profile.id} room={detail.room.id} subject={profile} publicView={Boolean(publicRoomId)} onClose={closeProfile} onRename={onAgentChanged} />}
     {sheet === 'attachments' && <Modal title="ライブラリ" onClose={() => setSheet(null)}>
       <AttachmentSheet error={fileError} onFiles={addFiles} onStickers={() => setSheet('stickers')} onMention={mentionable.length ? () => { setSheet(null); startMention(); } : undefined} />

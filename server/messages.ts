@@ -91,9 +91,11 @@ export async function roomTimelinePage(env: Bindings, viewer: string, room: stri
   }
   // On an event boundary the message at the same sequence is still on the older page.
   const messages = messageRows(env, viewer, room, 0, order ? seq + 1 : seq, false);
-  const events = env.DB.prepare(`SELECT 'event:' || event_order AS id, room_id, after_message_seq AS seq, event_order,
-    agent_name, action, created_at FROM agent_membership_events e
-    WHERE room_id=?1 AND (after_message_seq, event_order) < (?2, ?3) AND NOT EXISTS
+  const events = env.DB.prepare(`SELECT 'event:' || event_order AS id, e.room_id, after_message_seq AS seq, event_order,
+    u.account_name, e.agent_name, e.agent_handle, e.agent_platform, rm.agent_id AS member_agent_id, action, e.created_at
+    FROM agent_membership_events e JOIN users u ON u.id=e.owner_id
+    LEFT JOIN room_members rm ON rm.room_id=e.room_id AND rm.kind='agent' AND rm.agent_id=e.agent_id
+    WHERE e.room_id=?1 AND (after_message_seq, event_order) < (?2, ?3) AND NOT EXISTS
       (SELECT 1 FROM blocks b WHERE (b.user_id=?4 AND b.blocked_user_id=e.owner_id)
         OR (b.blocked_user_id=?4 AND b.user_id=e.owner_id))
     ORDER BY after_message_seq DESC, event_order DESC LIMIT 51`).bind(room, seq, order, viewer);

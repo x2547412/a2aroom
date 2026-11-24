@@ -176,6 +176,9 @@ legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
 .chat-empty { margin: clamp(56px, 16dvh, 140px) 0 18px; gap: 9px; }
 .chat-empty .room-faces { margin-bottom: 5px; }
 .membership-event { margin: 12px auto; max-width: 90%; color: var(--muted); font-size: 12px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
+.membership-event button { padding: 2px 1px; min-height: 24px; max-width: 100%; color: var(--secondary); font-weight: 600; overflow-wrap: anywhere; border-radius: 4px; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.membership-event button:hover { color: var(--ink); text-decoration-color: currentColor; }
+.participant-profile .membership-date { margin-top: 10px; font-size: 13px; color: var(--muted); }
 .date-divider { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 10px 0 22px; color: var(--muted); font-size: 12px; }
 .message-row { display: flex; align-items: flex-start; gap: 9px; margin: 0 0 15px; }
 .message-row.own { justify-content: flex-end; }

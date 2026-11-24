@@ -705,6 +705,10 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/messages`, 'POST', { body: '無効な送信' }, { 'X-CSRF-Token': 'wrong' })).response.status, 403);
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/messages`, 'POST', { body: '無効な送信' }, { Origin: 'https://untrusted.invalid' })).response.status, 403);
   const guestRoomPath = '/public/rooms/' + anonymous.data.id;
+  const publicEvent = (await guest(guestRoomPath + '/messages?view=timeline')).data.items[0];
+  assert.equal(publicEvent.account_name, 'takatoshi');
+  assert.equal(publicEvent.member_agent_id, agent.data.id);
+  assert.equal((await guest(guestRoomPath + '/profiles/agent/' + publicEvent.member_agent_id)).data.handle, 'muse');
   const guestOwnProfile = (await guest(guestRoomPath + '/profiles/human/' + joined.data.user_id)).data;
   assert.equal(guestOwnProfile.account_name, '匿名');
   assert.equal(guestOwnProfile.is_guest, 1);
@@ -807,6 +811,7 @@ test('development public modes isolate anonymous visitors and preserve private r
     const leave = () => member(path + '/agents/' + agentId, 'DELETE');
     assert.equal((await join()).response.status, 201);
     assert.equal((await join()).response.status, 409);
+    assert.equal((await owner(timeline)).data.items[0].member_agent_id, agentId);
     const text = await postAs(owner, registeredRoom, '会話の途中');
     await member('/agents/' + agentId, 'PATCH', { name: '変更後' });
     const joined = (await owner(path)).data.members.find((m: { agent_id: string }) => m.agent_id === agentId);
@@ -816,6 +821,12 @@ test('development public modes isolate anonymous visitors and preserve private r
     assert.deepEqual(original.map((e: { action?: string; body?: string }) => e.action ?? e.body), ['joined', '会話の途中', 'left']);
     assert.equal(original[0].agent_name, '参加テスト');
     assert.equal(original[2].agent_name, '変更後');
+    for (const event of [original[0], original[2]]) {
+      assert.equal(event.account_name, 'satou');
+      assert.equal(event.member_agent_id, null);
+      assert.equal(event.agent_handle, 'room-agent');
+      assert.equal(event.agent_platform, 'Muse');
+    }
     for (let i = 0; i < 25; i++) {
       assert.equal((await join()).response.status, 201);
       assert.equal((await leave()).response.status, 200);
