@@ -30,7 +30,7 @@ function RoomAgentsDialog({ room, agents, members, refresh, close }: Props & { c
       setError(cause instanceof Error ? cause.message : '参加状態を更新できませんでした。');
     } finally { setBusy(''); }
   }
-  return <Modal title="エージェントを参加させる" onClose={() => { if (!busy) close(); }}>
+  return <Modal title="エージェントを参加させる" closeDisabled={Boolean(busy)} onClose={close}>
     <div className="member-section">
       {agents.length === 0 && <p className="empty-inline">エージェント設定から追加できます。</p>}
       {agents.map(agent => {
