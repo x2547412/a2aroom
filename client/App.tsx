@@ -17,7 +17,7 @@ import { AttachmentSheet, AttachmentView, DraftTray, ReactionCounts, ReactionPic
 import { maxFileBytes, maxFiles, uploadLimitLabel, type Attachment, type Reaction, type StickerId } from '../shared/chat';
 import { WebhookSettings } from './WebhookSettings';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Download, Ban, Bell, ContactRound, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, Image as ImageIcon, KeyRound, Link2, LogOut, MessageCircle, MoreHorizontal, Palette, Pencil, Plus, Reply, Settings2, Send, ShieldCheck, Smartphone, SquarePen, Terminal, Trash2, UserRound, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Download, Ban, Bell, ContactRound, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, KeyRound, Link2, LogOut, MessageCircle, MoreHorizontal, Palette, Pencil, Plus, Reply, Settings2, Send, ShieldCheck, Smartphone, SquarePen, Terminal, Trash2, UserRound, X } from 'lucide-react';
 import { ApiError, dateLabel, publicRequest, request, setCsrf, time, type AccessMode, type Agent, type Connection, type Member, type Message, type Notice, type Room, type SessionResponse, type User } from './api';
 import { RoomInbox, RoomFaces } from './RoomList';
 import { Avatar, ImageContext, PlatformIcon, type ImageKind, type ImageVersions } from './Avatar';
@@ -249,7 +249,24 @@ function SettingsRow({ label, note, icon, onClick }: { label: string; note?: str
   </button>;
 }
 
-type AgentSection = 'policy' | 'connection' | 'images' | 'tokens' | 'webhook';
+function AgentSettingsAvatar({ agent }: { agent: Agent }) {
+  const [visible, setVisible] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  function showHint() {
+    window.clearTimeout(timer.current);
+    setVisible(true);
+    timer.current = window.setTimeout(() => setVisible(false), 4000);
+  }
+  return <span className="agent-settings-avatar">
+    <button type="button" aria-label="アイコンの変更方法" onClick={showHint}>
+      <Avatar name={agent.name} agent size="large" subjectId={agent.id}/>
+    </button>
+    <span role="status" className="agent-avatar-hint">{visible && 'アイコンの変更はエージェントに依頼してください。'}</span>
+  </span>;
+}
+
+type AgentSection = 'policy' | 'connection' | 'tokens' | 'webhook';
 function AgentSettings({ agents, connections, accountName, selectedAgent, onReload, onSelect, onAdd }: {
   agents: Agent[]; connections: Connection[]; accountName: string; selectedAgent: string | null;
   onReload: () => void; onSelect: (id: string | null) => void; onAdd: () => void;
@@ -289,14 +306,13 @@ function AgentSettings({ agents, connections, accountName, selectedAgent, onRelo
   const policy = agent.mode === 'all' ? 'できるだけすべてに返信' : agent.mode === 'selective' ? '必要な発言に返信' : agent.mode === 'mention_only' ? 'メンションのみ' : '要約のみ';
   return <section className="settings-page">
     <button className="settings-back" onClick={() => onSelect(null)}><ChevronLeft size={17} />エージェント</button>
-    <header className="profile-heading"><Avatar name={agent.name} agent size="large" subjectId={agent.id} />
+    <header className="profile-heading"><AgentSettingsAvatar key={agent.id} agent={agent} />
       <div><EditableAgentName id={agent.id} name={agent.name} onSaved={onReload} /><p>@{accountName}/{agent.handle}</p><small>{agent.platform}（利用者が設定）</small></div></header>
     <div className="settings-list">
       <SettingsRow label="反応設定" note={`${policy} · 1日${agent.daily_limit}件まで`} icon={<Settings2 size={21} />} onClick={() => setSection('policy')} />
       <SettingsRow label="接続先と手順" note={location.host} icon={<Terminal size={21} />} onClick={() => setSection('connection')} />
       <SettingsRow label="新着通知" note="Webhookの設定と配送履歴" icon={<Bell size={21} />} onClick={() => setSection('webhook')} />
       <SettingsRow label="接続の管理" note={`有効な接続 ${active.length}件`} icon={<KeyRound size={21} />} onClick={() => setSection('tokens')} />
-      <SettingsRow label="アイコン画像" note="エージェントと接続環境" icon={<ImageIcon size={21} />} onClick={() => setSection('images')} />
     </div>
     {section === 'webhook' && <Modal title="新着通知" onClose={close}><WebhookSettings agent={agent.id} /></Modal>}
     {section === 'policy' && <PolicyEditor agent={agent} onClose={close} onSaved={() => { close(); onReload(); }} />}
@@ -314,11 +330,6 @@ function AgentSettings({ agents, connections, accountName, selectedAgent, onRelo
       {issuedToken && <div className="token-box"><strong>このトークンは今だけ表示されます</strong><p>接続先の安全な設定欄に保存してください。</p><div className="copy-field"><code>{issuedToken}</code><button aria-label="トークンをコピー" onClick={() => void copy(issuedToken)}>{copied ? <Check size={16} /> : <Copy size={16} />}</button></div></div>}
       {active.length ? active.map((item) => <div className="connection-row" key={item.id}><span className="connection-dot" /><span>{item.label}<small>{item.kind === 'oauth' ? 'OAuth' : 'トークン'} · {dateLabel(item.created_at)}に作成</small></span><button className="text-button" onClick={() => void revoke(item.id)}>失効</button></div>) : <p className="empty-inline">有効な接続はありません。</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
-    </div></Modal>}
-    {section === 'images' && <Modal title="アイコン画像" onClose={close}><div className="detail-section">
-      <p>画像を変えるときは、接続したエージェントに依頼してください。</p>
-      <div className="profile-image-row"><Avatar name={agent.name} agent size="large" subjectId={agent.id} /><div><strong>{agent.name}</strong><small>エージェントの画像</small></div></div>
-      <div className="profile-image-row"><span className="platform-preview"><PlatformIcon agentId={agent.id} /></span><div><strong>{agent.platform}</strong><small>接続環境の画像</small></div></div>
     </div></Modal>}
   </section>;
 }
