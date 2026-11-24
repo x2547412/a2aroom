@@ -50,7 +50,7 @@ header a {
 @media (hover: hover) {
   header a:hover { background-color: light-dark(#f1f1f4, #292b33); }
 }
-header a:focus-visible { background-color: light-dark(#f1f1f4, #292b33); outline: 2px solid light-dark(#414bd0, #b3afff); }
+header a:focus-visible { background-color: light-dark(#f1f1f4, #292b33); outline: 2px solid light-dark(#02639d, #acdbf8); }
 header a:active { background-color: light-dark(#e9e9ef, #363844); }
 main {
   padding-block: 28px 44px;

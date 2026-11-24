@@ -31,7 +31,7 @@
   transform: translateY(-70%) rotate(45deg); pointer-events: none;
 }
 .room-select-trigger:focus-visible, .room-select-native select:focus-visible {
-  outline: 2px solid var(--accent, light-dark(#414bd0, #b3afff)); outline-offset: 2px;
+  outline: 2px solid var(--accent, light-dark(#02639d, #acdbf8)); outline-offset: 2px;
 }
 .room-select-popup {
   box-sizing: border-box; z-index: 50; min-width: var(--radix-select-trigger-width);
@@ -48,7 +48,7 @@
 }
 .room-select-option[data-highlighted] { outline: none; background: var(--fill, light-dark(#f1f1f4, #292b33)); }
 .room-select-option[data-state=checked] { font-weight: 600; }
-.room-select-option svg { display: block; color: var(--accent, light-dark(#414bd0, #b3afff)); }
+.room-select-option svg { display: block; color: var(--accent, light-dark(#02639d, #acdbf8)); }
 @media (forced-colors: active) {
   .room-select-option[data-highlighted] { outline: 2px solid Highlight; outline-offset: -2px; }
 }

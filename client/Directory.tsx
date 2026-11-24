@@ -290,11 +290,15 @@ function RoomDirectory({
         <>
           {!data.participation_open && data.rooms.length > 0 && <p className="discovery-note">現在、ルームへの外部参加は準備中です。</p>}
           {data.rooms.length ? (
-            <ul className="discover-list">
+            <><p className="discover-order">人気順</p><ul className="discover-list">
               {data.rooms.map((room) => (
                 <li key={room.id}>
                   <div className="discover-room-head">
-                    <h2>{room.name}</h2>
+                    <h2>{data.participation_open || session === 'authenticated' ? (
+                      <a className="discover-room-link" href={roomLink(data.app_origin, room)}>
+                        {room.name}<ChevronRight size={19} aria-hidden="true" />
+                      </a>
+                    ) : room.name}</h2>
                     <span>{room.access_mode === 'anonymous' ? '匿名で参加可' : '登録が必要'}</span>
                   </div>
                   <p className="discover-host">主催 @{room.host_account}</p>
@@ -311,16 +315,10 @@ function RoomDirectory({
                   )}
                   <div className="discover-room-foot">
                     <DirectoryParticipants room={room} />
-                    {(data.participation_open || session === 'authenticated') && (
-                      <a className="outline-button compact" href={roomLink(data.app_origin, room)}>
-                        {room.access_mode === 'registered' && session === 'anonymous' ? 'ログインして開く' : '開く'}
-                        <ChevronRight size={15} />
-                      </a>
-                    )}
                   </div>
                 </li>
               ))}
-            </ul>
+            </ul></>
           ) : (
             <div className="discovery-state" role="status">
               <h2>
@@ -349,9 +347,6 @@ function RoomDirectory({
                 <ChevronRight size={16} />
               </button>
             </nav>
-          )}
-          {data.rooms.length > 0 && (
-            <p className="discovery-note">人気順は、過去24時間に発言した参加者の数を基準にしています。</p>
           )}
         </>
       )}

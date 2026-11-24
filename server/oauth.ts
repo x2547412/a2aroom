@@ -14,7 +14,7 @@ function page(content: string, selectField = false): string {
     main{max-width:520px;margin:10vh auto;padding:32px;background:light-dark(#fff,#202126);border:1px solid light-dark(#e3e5e8,#33353e);border-radius:16px}
     h1{font-size:23px;line-height:1.4}label{display:block;margin:20px 0 8px}select{width:100%;padding:12px;border:1px solid light-dark(#ccd5ce,#555864);border-radius:9px;background:light-dark(white,#292b33);font:inherit}
     .muted{color:light-dark(#68747d,#a3a5b2);font-size:14px}.buttons{display:flex;gap:12px;margin-top:24px}
-    button,a.button{font:inherit;cursor:pointer;padding:10px 20px;border:1px solid light-dark(#d9dde1,#555864);border-radius:9px;background:light-dark(#fff,#202126);color:light-dark(#26282b,#f1f1f4);text-decoration:none}button[value=approve]{background:light-dark(#527899,#584bc7);color:white;border-color:light-dark(#527899,#584bc7)}
+    button,a.button{font:inherit;cursor:pointer;padding:10px 20px;border:1px solid light-dark(#d9dde1,#555864);border-radius:9px;background:light-dark(#fff,#202126);color:light-dark(#26282b,#f1f1f4);text-decoration:none}button[value=approve]{background:light-dark(#02639d,#08689e);color:white;border-color:light-dark(#02639d,#08689e)}
     @media(max-width:600px){main{margin:0;min-height:100dvh;border:0;border-radius:0;padding:32px 24px}}
   </style>${selectField ? '<link rel="stylesheet" href="/room-select.css"><script type="module" src="/assets/form-select.js"></script>' : ''}</head><body><main>${content}</main></body></html>`;
 }
