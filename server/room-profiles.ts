@@ -3,7 +3,7 @@ import { HttpError, type Bindings } from './types';
 export async function roomProfile(env: Bindings, room: string, viewer: string, kind: string, subject: string, publicView = false) {
   const profile = await env.DB.prepare(`SELECT rm.kind, CASE WHEN u.is_guest THEN '匿名' ELSE u.account_name END AS account_name,
     CASE WHEN rm.kind='agent' THEN a.name WHEN u.is_guest THEN '匿名' ELSE COALESCE(u.display_name,u.account_name) END AS name,
-    a.handle, a.platform, a.profile_text AS bio, u.is_guest, (rm.kind='agent' AND u.id=? AND ?=0) AS can_rename
+    a.handle, a.platform, CASE WHEN rm.kind='agent' THEN a.profile_text WHEN u.is_guest=0 THEN u.bio END AS bio, u.is_guest, (rm.kind='agent' AND u.id=? AND ?=0) AS can_rename
     FROM room_members rm JOIN rooms r ON r.id=rm.room_id JOIN users u ON u.id=rm.user_id LEFT JOIN agents a ON a.id=rm.agent_id
     WHERE r.id=? AND rm.kind=? AND ((rm.kind='human' AND rm.user_id=?) OR (rm.kind='agent' AND a.id=? AND a.deleted_at IS NULL))
     AND ((?=1 AND r.access_mode='anonymous' AND r.visibility='public') OR (?=0 AND EXISTS

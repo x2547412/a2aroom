@@ -100,10 +100,12 @@ function CropPhoto({ file, onClose, onSave }: { file: File; onClose: () => void;
   </Modal>;
 }
 
-export function AccountPhoto({ user, onNameSaved }: { user: User; onNameSaved: (name: string) => void }) {
+export function AccountPhoto({ user, onProfileSaved }: { user: User; onProfileSaved: (patch: Partial<Pick<User, 'bio' | 'display_name'>>) => void }) {
   const { images, refresh } = useContext(ImageContext);
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null), [error, setError] = useState('');
+  const [bio,setBio] = useState(user.bio ?? '');
+  const [bioBusy,setBioBusy] = useState(false), [bioStatus,setBioStatus] = useState('');
   const [removing, setRemoving] = useState(false);
   const path = '/images/user/' + encodeURIComponent(user.id);
   async function remove() {
@@ -119,10 +121,24 @@ export function AccountPhoto({ user, onNameSaved }: { user: User; onNameSaved: (
       </button>
       <div><EditableName dialog as="strong" name={user.display_name || user.account_name} onSave={async name => {
         const saved = await request<{ display_name: string }>('/account/profile', { method: 'PATCH', body: { display_name: name } });
-        onNameSaved(saved.display_name);
+        onProfileSaved(saved);
       }} /><small>{user.email}</small></div>
     </div>
     <div className="profile-id-row"><span>アカウントID</span><span className="profile-id-value">@{user.account_name}</span></div>
+    <form className="bio-editor" onSubmit={async event => {
+      event.preventDefault();
+      setBioBusy(true); setBioStatus('');
+      try {
+        const saved = await request<{bio:string}>('/account/profile/bio', {method:'PUT', body:{bio}});
+        setBio(saved.bio); onProfileSaved(saved); setBioStatus('保存しました');
+      } catch (cause) { setBioStatus(cause instanceof Error ? cause.message : '保存できませんでした。'); }
+      finally { setBioBusy(false); }
+    }}>
+      <label>自己紹介<textarea value={bio} rows={3} disabled={bioBusy} onChange={e => {setBio(e.target.value); setBioStatus('');}} />
+      <small>300文字まで。参加しているルームのプロフィールに表示されます。</small></label>
+      <span role="status">{bioStatus}</span>
+      {bio !== (user.bio ?? '') && <button className="outline-button compact" disabled={bioBusy || [...bio.trim()].length > 300}>保存</button>}
+    </form>
     <input hidden type="file" ref={input} accept="image/jpeg,image/png,image/webp" onChange={e => {
       const selected = e.currentTarget.files?.[0]; e.currentTarget.value = '';
       if (!selected) return;

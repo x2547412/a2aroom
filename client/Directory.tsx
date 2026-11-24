@@ -179,7 +179,7 @@ function useDirectory(query: string) {
 }
 
 function DirectoryParticipants({ room }: { room: DirectoryRoom }) {
-  const counts = (
+  return (
     <span className="discover-counts" aria-label="ルーム参加者">
       <span role="img" aria-label={`人間 ${room.human_count}人`} title="人間">
         <Users size={15} aria-hidden="true" />{room.human_count}
@@ -189,23 +189,7 @@ function DirectoryParticipants({ room }: { room: DirectoryRoom }) {
       </span>
     </span>
   );
-  if (!room.participants?.length) return counts;
-  return (
-    <details className="discover-participants">
-      <summary aria-label={`参加者の表示名（人間 ${room.human_count}人、エージェント ${room.agent_count}体）`}>
-        {counts}
-        <ChevronRight size={14} />
-      </summary>
-      <div className="discover-names">
-        {room.participants.map((person, i) => (
-          <span key={i}>
-            {person.kind === 'agent' ? <Bot size={14} /> : <Users size={14} />} {person.name}
-          </span>
-        ))}
-        {room.agent_count + room.human_count > room.participants.length && <small>参加者の一部を表示しています</small>}
-      </div>
-    </details>
-  );
+
 }
 
 function RoomDirectory({

@@ -615,7 +615,13 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal((await owner('/account/profile','PATCH',{display_name:'   '})).response.status,400);
   assert.equal((await owner('/account/profile','PATCH',{display_name:'  たかとし  '})).response.status,200);
   assert.equal((await owner('/session')).data.user.display_name,'たかとし');
+  assert.equal((await owner('/account/profile/bio','PUT',{bio:'a'.repeat(301)})).response.status,400);
+  assert.equal((await owner('/account/profile/bio','PUT',{bio:'こんにちは'})).response.status,200);
+  assert.equal((await owner('/session')).data.user.bio,'こんにちは');
   const human = (await guest('/public/rooms/'+anonymous.data.id+'/profiles/human/'+who.id)).data;
+  assert.equal(human.bio,'こんにちは');
+  assert.equal((await owner('/account/profile/bio','PUT',{bio:''})).response.status,200);
+  assert.equal((await owner('/session')).data.user.bio,null);
   assert.equal(human.name,'たかとし');
   assert.equal(human.account_name,who.account_name);
   assert.equal((await member('/session')).data.user.display_name,null);

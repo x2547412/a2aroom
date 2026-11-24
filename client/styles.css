@@ -512,7 +512,7 @@ a.menu-action { overflow-wrap: anywhere; }
 .discover-room-link:focus-visible { outline: none; }
 .discover-room-link:focus-visible::after { outline: 2px solid var(--accent); }
 .discover-list li:has(.discover-room-link) { padding-right: 28px; }
-.discover-list .discover-tags button, .discover-list .discover-participants { position: relative; z-index: 1; }
+.discover-list .discover-tags button { position: relative; z-index: 1; }
 @media (hover:hover) { .discover-list li:has(.discover-room-link:hover) { background: var(--fill); } }
 .discover-list li { position: relative; isolation: isolate; padding:8px 4px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
 .discover-room-head { align-items:baseline; }.discover-room-head h2 { margin:0; font-size:17px; line-height:1.35; }.discover-room-head > span,.discover-counts,.discovery-note { color:var(--secondary); font-size:13px; }
@@ -533,8 +533,6 @@ a.menu-action { overflow-wrap: anywhere; }
 .member-section .listing-choice,.member-section .room-tags { margin-block:12px; }.listing-choice { display:block; }.listing-choice small { margin-left:24px; }.listing-choice input[type="checkbox"] {display:inline-block; width:auto; margin-right:7px;}
 .inquiry { padding:12px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }.inquiry p { white-space:pre-wrap; }
 
-.discover-participants { min-width:0; }.discover-participants summary { display:flex; align-items:center; gap:5px; min-height:26px; cursor:pointer; list-style:none; color:var(--secondary); }.discover-participants summary::-webkit-details-marker { display:none; }.discover-participants[open] summary > svg { transform:rotate(90deg); }
-.discover-names { display:flex; flex-wrap:wrap; gap:5px 12px; padding:7px 0; color:var(--secondary); font-size:13px; }.discover-names span {display:inline-flex;align-items:center;gap:4px;}.discover-names small {width:100%;}
 
 .external-login, .external-login form { display: grid; gap: 10px; margin-top: 16px; }
 
@@ -588,3 +586,9 @@ a.menu-action { overflow-wrap: anywhere; }
 @media (max-width: 600px) {
   .discovery-state { padding: 32px 0; }
 }
+
+.toolbar-actions.guest-actions { flex: none; gap: 8px; }
+.guest-actions .outline-button { min-height: 44px; gap: 6px; white-space: nowrap; }
+.bio-editor { margin-block: 16px; }
+.bio-editor button { margin-top: 8px; }
+.bio-editor [role="status"] { color: var(--secondary); font-size: 13px; }

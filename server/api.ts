@@ -81,6 +81,14 @@ api.get('/session', async (c) => {
 
 api.patch('/account/id', c => c.json({ error: 'ACCOUNT_ID_FIXED', message: 'アカウントIDは登録後に変更できません。' }, 403));
 
+api.put('/account/profile/bio', async c => {
+  const input = (await jsonBody(c.req.raw)).bio;
+  if (typeof input !== 'string') throw new HttpError(400,'INVALID_BIO','自己紹介を確認してください。');
+  const bio = validateText(input, 300, '自己紹介', 0);
+  await c.env.DB.prepare("UPDATE users SET bio=NULLIF(?,'') WHERE id=?").bind(bio,c.get('user').id).run();
+  return c.json({bio});
+});
+
 api.patch('/account/profile', async c => {
   const name = validateText((await jsonBody(c.req.raw)).display_name, 40, '表示名');
   await c.env.DB.prepare('UPDATE users SET display_name=NULLIF(?,account_name COLLATE BINARY) WHERE id=?').bind(name, c.get('user').id).run();
