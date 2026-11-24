@@ -1,5 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Camera, Minus, Plus } from 'lucide-react';
+import { Camera, ChevronRight, Minus, Plus } from 'lucide-react';
 import { Avatar, ImageContext, imageSource } from './Avatar';
 import { EditableName } from './EditableName';
 import { Modal } from './Modal';
@@ -122,8 +122,11 @@ export function AccountPhoto({ user, onNameSaved, onIdSaved }: { user: User; onI
       <div><EditableName as="strong" name={user.display_name || user.account_name} onSave={async name => {
         const saved = await request<{ display_name: string }>('/account/profile', { method: 'PATCH', body: { display_name: name } });
         onNameSaved(saved.display_name);
-      }} /><small><button type="button" className="text-button" aria-label="アカウントIDを変更" onClick={() => { setIdError(''); setDraftId(user.account_name); }}>@{user.account_name} · 変更</button></small><small>{user.email}</small></div>
+      }} /><small>{user.email}</small></div>
     </div>
+    <button type="button" className="profile-id-row" aria-label="アカウントIDを変更" onClick={() => { setIdError(''); setDraftId(user.account_name); }}>
+      <span>アカウントID</span><span className="profile-id-value">@{user.account_name}</span><ChevronRight size={16} aria-hidden="true" />
+    </button>
     {draftId !== null && <Modal title="アカウントIDを変更" onClose={() => { if (!savingId) setDraftId(null); }}>
       <form className="modal-form" onSubmit={async e => {
         e.preventDefault();

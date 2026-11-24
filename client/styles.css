@@ -397,6 +397,10 @@ a.menu-action { overflow-wrap: anywhere; }
 .agent-name-line .icon-button { flex: none; }
 .edit-agent-name { display: grid; gap: 8px; }
 .dialog-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.profile-id-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 48px; margin-top: 18px; padding: 8px 4px; border-block: 1px solid var(--line); text-align: start; font-size: 14px; }
+.profile-id-value { text-align: end; overflow-wrap: anywhere; }
+.profile-id-value, .profile-id-row svg { color: var(--muted); }
+.profile-id-row:hover { background: var(--fill); }
 .photo-trigger { position: relative; flex: none; border-radius: 50%; padding: 0; display: grid; }
 .photo-trigger > span:last-child { position: absolute; bottom: -1px; right: -3px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--ink); color: var(--paper); border: 2px solid var(--paper); }
 .crop-controls { display: grid; gap: 14px; padding: 2px 22px 20px; }
