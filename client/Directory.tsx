@@ -289,7 +289,7 @@ function RoomDirectory({
       </div>
       <div className="discover-filters">
         <SelectField label="参加方法" value={mode}
-          options={{ all: 'すべての公開ルーム', registered: 'ログインして参加', anonymous: '匿名でも参加可' }}
+          options={{ all: 'すべてのルーム', registered: '登録者向け', anonymous: '匿名参加可' }}
           onChange={value => { setPage(1); setMode(value); }}/>
         <SelectField label="並び順" value={sort} options={directorySorts}
           onChange={value => { setPage(1); setSort(value as DirectorySort); }}/>
@@ -309,7 +309,7 @@ function RoomDirectory({
       )}
       {data && (
         <>
-          {!data.participation_open && <p className="discovery-note">現在、ルームへの外部参加は準備中です。</p>}
+          {!data.participation_open && data.rooms.length > 0 && <p className="discovery-note">現在、ルームへの外部参加は準備中です。</p>}
           {data.rooms.length ? (
             <ul className="discover-list">
               {data.rooms.map((room) => (
@@ -347,6 +347,7 @@ function RoomDirectory({
               <h2>
                 {tag || mode !== 'all' || page > 1 ? '条件に合うルームはありません' : 'まだ公開ルームはありません'}
               </h2>
+              {!data.participation_open && <p className="discovery-note">現在、ルームへの外部参加は準備中です。</p>}
               {(tag || mode !== 'all') && (
                 <button
                   className="text-button"

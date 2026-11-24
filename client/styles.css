@@ -569,3 +569,12 @@ a.menu-action { overflow-wrap: anywhere; }
 .agent-settings-avatar > button { display: flex; padding: 0; border-radius: 50%; }
 .agent-avatar-hint { position: absolute; z-index: 2; top: calc(100% + 6px); left: 0; width: max-content; max-width: min(240px, 80vw); font-size: 13px; line-height: 1.5; pointer-events: none; }
 .agent-avatar-hint:not(:empty) { padding: 7px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); box-shadow: var(--popover-shadow); }
+
+.discovery-state .discovery-note { margin: 4px 0 0; color: var(--muted); }
+@media (max-width: 600px) {
+  .discover-filters { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 8px; padding: 8px 0 14px; }
+  .discover-filters .room-select-native, .discover-filters .room-select-trigger { width: 100%; }
+  .discover-filters .room-select-native select { width: 100%; padding-inline: 10px 26px; }
+  .discover-filters .room-select-native::after { right: 10px; }
+  .discovery-state { padding: 32px 0; }
+}

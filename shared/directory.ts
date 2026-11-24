@@ -11,7 +11,7 @@ export function publicRoomsUrl(origin: string, search = '') {
   return url.href;
 }
 
-export const directorySorts = { popular: '人気順', members: '参加者が多い順', recent: '新着順' } as const;
+export const directorySorts = { popular: '人気順', members: '参加者数順', recent: '新着順' } as const;
 export type DirectorySort = keyof typeof directorySorts;
 export type DirectoryRoom = {
   id: string;
