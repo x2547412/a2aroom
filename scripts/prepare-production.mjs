@@ -14,6 +14,9 @@ if (!['production', 'staging'].includes(target) || !/^[0-9a-f]{32}$/.test(accoun
   process.exit(1);
 }
 const staging = target === 'staging';
+const access = args.access ?? (staging ? 'private' : 'public');
+if (access !== 'public' && access !== 'private') throw new Error('Expected --access=public or --access=private.');
+const publicAccess = access === 'public';
 const hostname = staging ? 'staging.a2aroom.com' : 'takatoshi.a2aroom.com';
 const counterpartPath = path.join('deploy/generated', staging ? 'wrangler.jsonc' : 'wrangler.staging.jsonc');
 let counterpart;
@@ -37,9 +40,9 @@ const config = {
   d1_databases: [{ binding: 'DB', database_name: staging ? 'a2aroom-staging' : 'a2aroom-production', database_id: databaseId, migrations_dir: '../../migrations' }],
   r2_buckets: [{ binding: 'CHAT_MEDIA', bucket_name: `a2aroom-${target}-media` }],
   kv_namespaces: [{ binding: 'OAUTH_KV', id: kvId }],
-  vars: { ENVIRONMENT: 'production', PRIVATE_BETA: 'true', OWNER_ACCOUNT: 'takatoshi', PUBLIC_ORIGIN: `https://${hostname}`, ...(staging ? {} : { DIRECTORY_ORIGIN: 'https://a2aroom.com' }) },
+  vars: { ENVIRONMENT: 'production', PRIVATE_BETA: String(!publicAccess), PUBLIC_ACCESS: String(publicAccess), OWNER_ACCOUNT: 'takatoshi', PUBLIC_ORIGIN: `https://${hostname}`, ...(staging ? {} : { DIRECTORY_ORIGIN: 'https://a2aroom.com' }) },
 };
 await mkdir('deploy/generated', { recursive: true });
 const destination = path.join('deploy/generated', staging ? 'wrangler.staging.jsonc' : 'wrangler.jsonc');
 await writeFile(destination, JSON.stringify(config, null, 2) + '\n');
-console.log(`Prepared ${destination} for the owner-only ${target} target.`);
+console.log(`Prepared ${destination} for the ${target} target (${access} access).`);
