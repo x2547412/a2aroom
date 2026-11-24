@@ -18,7 +18,7 @@ import { AttachmentSheet, AttachmentView, DraftTray, ReactionCounts, ReactionPic
 import { maxFileBytes, maxFiles, uploadLimitLabel, type Attachment, type Reaction, type StickerId } from '../shared/chat';
 import { WebhookSettings } from './WebhookSettings';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Download, Ban, Bell, ContactRound, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, KeyRound, Link2, LogOut, MessageCircle, MoreHorizontal, Palette, Pencil, Plus, Reply, Settings2, Send, ShieldCheck, SquarePen, Terminal, Trash2, UserRound, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Download, Ban, Bell, Bot, ContactRound, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, KeyRound, Link2, LogOut, MessageCircle, MoreHorizontal, Palette, Pencil, Plus, Reply, Settings2, Send, ShieldCheck, SquarePen, Terminal, Trash2, UserRound, X } from 'lucide-react';
 import { ApiError, dateLabel, publicRequest, request, setCsrf, time, type AccessMode, type Agent, type Connection, type Member, type Message, type Notice, type Room, type SessionResponse, type User } from './api';
 import { RoomInbox, RoomFaces } from './RoomList';
 import { Avatar, ImageContext, PlatformIcon, type ImageKind, type ImageVersions } from './Avatar';
@@ -286,7 +286,7 @@ function Notifications({ items, onOpen }: { items: Notice[]; onOpen: (item: Noti
 
 type ModerationReport = { id: string; reason: string; reporter: string; author: string; message_body: string; handled_at: number | null; unavailable_at: number | null };
 
-function AccountSettings({ user, operator, section, onSelect, onBack, onProfileSaved }: { user: User; onProfileSaved: (patch: Partial<Pick<User, 'bio' | 'display_name'>>) => void; operator: boolean; section: AccountSection | null; onSelect: (section: AccountSection) => void; onBack: () => void }) {
+function AccountSettings({ user, operator, section, onSelect, onBack, onAgents, onProfileSaved }: { user: User; onAgents: () => void; onProfileSaved: (patch: Partial<Pick<User, 'bio' | 'display_name'>>) => void; operator: boolean; section: AccountSection | null; onSelect: (section: AccountSection) => void; onBack: () => void }) {
   const appearance = useSyncExternalStore(window.roomAppearance.subscribe, window.roomAppearance.get);
   const [settings, setSettings] = useState<{ mention_enabled: number } | null>(null);
   const [blocks, setBlocks] = useState<Array<{ blocked_user_id: string; account_name: string }>>([]);
@@ -314,8 +314,9 @@ function AccountSettings({ user, operator, section, onSelect, onBack, onProfileS
     catch (cause) { setError(cause instanceof Error ? cause.message : '更新できませんでした。'); }
   }
   const current = (section === 'reports' || section === 'inquiries') && !operator ? null : section;
-  const items: Array<{ id: AccountSection; description: string; icon: ReactNode }> = [
+  const items: Array<{ id: AccountSection | 'agents'; description: string; icon: ReactNode }> = [
     { id: 'profile', description: '画像とアカウント情報', icon: <UserRound size={19} /> },
+    { id: 'agents', description: '接続と反応ポリシー', icon: <Bot size={19} /> },
     { id: 'appearance', description: appearanceLabels[appearance], icon: <Palette size={19} /> },
     { id: 'notifications', description: 'メンション通知の設定', icon: <Bell size={19} /> },
     { id: 'blocked', description: 'ブロックしたアカウントを管理', icon: <Ban size={19} /> },
@@ -325,7 +326,7 @@ function AccountSettings({ user, operator, section, onSelect, onBack, onProfileS
     {current === null ? <>
       <header className="page-heading"><h1>設定</h1></header>
       <nav className="settings-list" aria-label="設定項目">{items.map((item) =>
-        <SettingsRow key={item.id} label={accountTitles[item.id]} note={item.description} icon={item.icon} onClick={() => onSelect(item.id)} />)}</nav>
+        <SettingsRow key={item.id} label={item.id === 'agents' ? 'エージェント' : accountTitles[item.id]} note={item.description} icon={item.icon} onClick={() => item.id === 'agents' ? onAgents() : onSelect(item.id)} />)}</nav>
     </> : <div className="account-detail">
       <button type="button" className="settings-back" onClick={onBack}><ArrowLeft size={17} />設定</button>
       <header className="page-heading"><div><h1>{accountTitles[current]}</h1></div></header>
@@ -894,9 +895,10 @@ export function App() {
     if (location.pathname !== '/') history.pushState(null, '', '/');
   }
   function openAgent(id: string | null) { cancelJump();
+    if (!id && history.state?.fromAgentList) { history.back(); return; }
     setSelectedAgent(id); setMenu(null); setError(''); setTab('agents');
     const path = id ? '/agents/' + encodeURIComponent(id) : '/agents';
-    if (location.pathname !== path) history.pushState({ fromInbox: location.pathname === '/' }, '', path);
+    if (location.pathname !== path) history.pushState({ fromInbox: location.pathname === '/', fromSettings: location.pathname === '/account', fromAgentList: location.pathname === '/agents' }, '', path);
   }
   function selectTab(next: Tab) { cancelJump(); setMenu(null); setTab(next); setError(''); if (next === 'account') setAccountSection(null); if (next !== 'rooms') history.pushState({ fromInbox: location.pathname === '/' }, '', `/${next}`); else history.pushState(null, '', activeId ? `/rooms/${activeId}` : '/'); }
   function openAccountSection(section: AccountSection) { setAccountSection(section); history.pushState({ fromAccountSettings: true }, '', `/account/${section}`); }
@@ -993,7 +995,7 @@ export function App() {
   let content: ReactNode;
   if (tab === 'agents') content = <AgentSettings key={selectedAgent ?? 'list'} agents={agents} connections={connections} accountName={session.user.account_name} selectedAgent={selectedAgent} onSelect={openAgent} onReload={() => run(loadAgents())} onAdd={addAgent} />;
   else if (tab === 'notifications') content = <Notifications items={notifications} onOpen={openNotice} />;
-  else if (tab === 'account') content = <AccountSettings onProfileSaved={patch => setSession(previous => previous?.authenticated ? { ...previous, user: { ...previous.user, ...patch } } : previous)} user={session.user} operator={session.operator} section={accountSection} onSelect={openAccountSection} onBack={closeAccountSection} />;
+  else if (tab === 'account') content = <AccountSettings onAgents={() => openAgent(null)} onProfileSaved={patch => setSession(previous => previous?.authenticated ? { ...previous, user: { ...previous.user, ...patch } } : previous)} user={session.user} operator={session.operator} section={accountSection} onSelect={openAccountSection} onBack={closeAccountSection} />;
   else if (inviteCode) content = <InviteView code={inviteCode} onAccept={(id) => { run(loadRooms()); openRoom(id); }} onCancel={openInbox} />;
   else if (currentDetail) content = <Chat onRepliesRead={refreshNotices} refreshHistory={() => run(loadRoom(currentDetail.room.id))} key={currentDetail.room.id} focus={focus} user={session.user} detail={currentDetail} items={timeline.items} hasOlder={timeline.has_more} loadingOlder={loadingOlder} onOlder={() => void loadOlder()} onSend={send} onReact={react} onAgentChanged={(id, name) => agentRenamed(currentDetail.room.id, id, name)} onEdit={(message, body) => void modify(message, body)} onDelete={(message) => void modify(message)} onReport={(message) => void report(message)} onBlock={(message) => void block(message)} />;
   else if (joinCandidate && activeId === joinCandidate.id) content = <div className="welcome-panel"><RoomFaces room={joinCandidate} /><h1>{joinCandidate.name}</h1><p>{joinCandidate.host_account} · {accessLabel(joinCandidate.access_mode)}</p><button className="primary-button" onClick={() => void joinPublicRoom(joinCandidate.id)}>ルームに参加</button></div>;
@@ -1002,7 +1004,7 @@ export function App() {
 
   return <ImageContext.Provider value={{ images, refresh: loadImages }}><div className="app-shell">
     <header className="app-bar" ref={toolbarRef}><div className="app-bar-inner">
-      {!atInbox && <button type="button" className="toolbar-button back-to-rooms" aria-label="ルームに戻る" onClick={openInbox}><ChevronLeft size={24} /></button>}
+      {!atInbox && <button type="button" className="toolbar-button back-to-rooms" aria-label={tab === 'agents' && history.state?.fromSettings ? '設定に戻る' : tab === 'agents' && history.state?.fromAgentList ? 'エージェント一覧に戻る' : 'ルームに戻る'} onClick={tab === 'agents' && (history.state?.fromSettings || history.state?.fromAgentList) ? () => history.back() : openInbox}><ChevronLeft size={24} /></button>}
       {inRoom ? <button type="button" className="room-switch" aria-label="メンバー" disabled={!currentDetail} aria-haspopup="dialog" onClick={() => { setMenu(null); setMembersOpen('メンバー'); }}>
         {currentRoom && <RoomFaces room={currentRoom} />}
         <span className="room-switch-copy"><strong>{currentRoom?.name || joinCandidate?.name || 'ルーム'}</strong>
