@@ -91,7 +91,7 @@ export async function directoryPage(env: Bindings, url: URL, viewer = '') {
     AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=?3 AND b.blocked_user_id=r.host_user_id)
       OR (b.blocked_user_id=?3 AND b.user_id=r.host_user_id))
   ), members AS (
-    SELECT rm.room_id, rm.id, rm.user_id, rm.agent_id, rm.kind, rm.joined_at, u.is_guest, u.account_name
+    SELECT rm.room_id, rm.id, rm.user_id, rm.agent_id, rm.kind, rm.joined_at, u.is_guest, u.account_name, u.display_name
     FROM visible v JOIN room_members rm ON rm.room_id=v.id JOIN users u ON u.id=rm.user_id
     WHERE (u.is_guest=0 OR EXISTS (SELECT 1 FROM guest_sessions g WHERE g.room_id=rm.room_id AND g.user_id=u.id AND g.expires_at>?4))
       AND (rm.kind='human' OR EXISTS (SELECT 1 FROM agents a WHERE a.id=rm.agent_id AND a.deleted_at IS NULL))
@@ -104,7 +104,7 @@ export async function directoryPage(env: Bindings, url: URL, viewer = '') {
   SELECT v.*,
     CASE WHEN v.joined=1 OR (?8=1 AND v.access_mode='anonymous') THEN
       (SELECT json_group_array(json_object('kind',kind,'name',display_name)) FROM (
-        SELECT m.kind, CASE WHEN m.is_guest=1 THEN '匿名' WHEN m.kind='agent' THEN a.name ELSE m.account_name END AS display_name
+        SELECT m.kind, CASE WHEN m.is_guest=1 THEN COALESCE(m.display_name,'匿名') WHEN m.kind='agent' THEN a.name ELSE m.account_name END AS display_name
         FROM members m LEFT JOIN agents a ON a.id=m.agent_id WHERE m.room_id=v.id
         AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=?3 AND b.blocked_user_id=m.user_id) OR (b.blocked_user_id=?3 AND b.user_id=m.user_id))
         ORDER BY m.joined_at,m.id LIMIT 6)) ELSE NULL END AS participants,

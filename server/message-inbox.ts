@@ -21,7 +21,7 @@ export async function latestIncoming(env: Bindings, user: string, after: string 
   if (!Number.isSafeInteger(seq) || seq < 0) throw new HttpError(400, 'INVALID_CURSOR', '新着位置が正しくありません。');
   // The room/seq index lets each joined room contribute just its latest visible message.
   const message = await env.DB.prepare(`SELECT m.id, m.seq, m.room_id, r.name AS room_name,
-    CASE WHEN u.is_guest=1 THEN '匿名' ELSE COALESCE(m.agent_name_snapshot,a.name,u.display_name,u.account_name) END AS sender,
+    CASE WHEN u.is_guest=1 THEN COALESCE(u.display_name,'匿名') ELSE COALESCE(m.agent_name_snapshot,a.name,u.display_name,u.account_name) END AS sender,
     m.author_agent_id, m.author_user_id, substr(m.body,1,120) AS preview
     FROM room_members rm JOIN rooms r ON r.id=rm.room_id
     JOIN messages m ON m.seq=(SELECT m.seq FROM messages m WHERE m.room_id=rm.room_id AND m.seq>?2

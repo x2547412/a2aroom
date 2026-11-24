@@ -83,7 +83,7 @@ legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
 .room-switch-copy { min-width: 0; }
 
 .room-switch-copy strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 650; line-height: 1.4; }
-.room-switch-copy small { display: block; margin-top: 1px; color: var(--muted); font-size: 11px; line-height: 1.4; }
+.room-switch-copy small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; color: var(--muted); font-size: 11px; line-height: 1.4; }
 .nav-dot, .inline-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .nav-dot { position: absolute; right: 9px; top: 8px; box-shadow: 0 0 0 2px var(--paper); }
 .main-panel { position: relative; flex: 1; min-height: 0; min-width: 0; }

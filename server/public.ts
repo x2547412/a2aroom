@@ -37,18 +37,20 @@ async function anonymousRoom(env: Bindings, roomId: string) {
 async function guestSession(request: Request, env: Bindings, roomId: string): Promise<Session | null> {
   const token = parseCookies(request.headers.get('Cookie'))[GUEST_COOKIE];
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
-  const row = await env.DB.prepare(`SELECT u.id, s.csrf_token, s.token_hash FROM guest_sessions s
+  const row = await env.DB.prepare(`SELECT u.id, u.display_name, s.csrf_token, s.token_hash FROM guest_sessions s
     JOIN users u ON u.id = s.user_id AND u.is_guest = 1
     JOIN rooms r ON r.id = s.room_id AND r.visibility = 'public' AND r.access_mode = 'anonymous'
     JOIN room_members rm ON rm.room_id = s.room_id AND rm.user_id = s.user_id AND rm.kind = 'human'
     WHERE s.token_hash = ? AND s.room_id = ? AND s.expires_at > ?`)
-    .bind(await sha256(token), roomId, Date.now()).first<{ id: string; csrf_token: string; token_hash: string }>();
-  return row ? { operator: false, user: { id: row.id, account_name: '匿名', email: '' }, csrf: row.csrf_token, tokenHash: row.token_hash } : null;
+    .bind(await sha256(token), roomId, Date.now()).first<{ id: string; display_name: string | null; csrf_token: string; token_hash: string }>();
+  return row ? { operator: false, user: { id: row.id, account_name: '匿名', display_name: row.display_name, email: '' }, csrf: row.csrf_token, tokenHash: row.token_hash } : null;
 }
 
-async function body(request: Request): Promise<Record<string, unknown>> {
+async function body(request: Request, allowEmpty = false): Promise<Record<string, unknown>> {
   try {
-    const value = await request.json();
+    const raw = await request.text();
+    if (allowEmpty && !raw) return {};
+    const value = JSON.parse(raw);
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid');
     return value as Record<string, unknown>;
   } catch { throw new HttpError(400, 'INVALID_BODY', '入力内容を確認してください。'); }
@@ -123,21 +125,23 @@ publicApi.get('/rooms/:id/images/:kind/:subjectId', async (c) => {
 publicApi.get('/rooms/:id/session', async (c) => {
   const roomId = c.req.param('id'); await anonymousRoom(c.env, roomId);
   const session = await guestSession(c.req.raw, c.env, roomId);
-  return c.json(session ? { active: true, user_id: session.user.id, csrf: session.csrf } : { active: false });
+  return c.json(session ? { active: true, user_id: session.user.id, display_name: session.user.display_name || '匿名', csrf: session.csrf } : { active: false });
 });
 
 publicApi.post('/rooms/:id/session', async (c) => {
   requireOrigin(c.req.raw, c.env);
   const roomId = c.req.param('id'); await anonymousRoom(c.env, roomId);
   const existing = await guestSession(c.req.raw, c.env, roomId);
-  if (existing) return c.json({ active: true, user_id: existing.user.id, csrf: existing.csrf });
+  if (existing) return c.json({ active: true, user_id: existing.user.id, display_name: existing.user.display_name || '匿名', csrf: existing.csrf });
   await enforceIpRate(c.env, c.req.raw, 'guest-session', 12, 60 * 60_000);
   const id = crypto.randomUUID(); const token = randomToken(); const csrf = randomToken(); const now = Date.now();
+  const input = await body(c.req.raw, true);
+  const name = input.display_name === undefined ? '匿名' : validateText(input.display_name, 40, '表示名');
   const identifier = crypto.randomUUID().replaceAll('-', '').slice(0, 20);
   const results = await c.env.DB.batch([
-    c.env.DB.prepare(`INSERT INTO users (id, account_name, email, created_at, is_guest)
-      SELECT ?, ?, ?, ?, 1 WHERE EXISTS (SELECT 1 FROM rooms WHERE id = ? AND visibility = 'public' AND access_mode = 'anonymous')`)
-      .bind(id, `guest-${identifier}`, `guest-${identifier}@guest.invalid`, now, roomId),
+    c.env.DB.prepare(`INSERT INTO users (id, account_name, email, display_name, created_at, is_guest)
+      SELECT ?, ?, ?, ?, ?, 1 WHERE EXISTS (SELECT 1 FROM rooms WHERE id = ? AND visibility = 'public' AND access_mode = 'anonymous')`)
+      .bind(id, `guest-${identifier}`, `guest-${identifier}@guest.invalid`, name, now, roomId),
     c.env.DB.prepare(`INSERT INTO room_members (id, room_id, user_id, kind, joined_at)
       SELECT ?, ?, ?, 'human', ? WHERE EXISTS (SELECT 1 FROM users WHERE id = ? AND is_guest = 1)
       AND EXISTS (SELECT 1 FROM rooms WHERE id = ? AND visibility = 'public' AND access_mode = 'anonymous')`)
@@ -149,7 +153,7 @@ publicApi.post('/rooms/:id/session', async (c) => {
   if (!results[2].meta.changes) throw new HttpError(404, 'ROOM_NOT_FOUND', 'ルームが見つかりません。');
   c.executionCtx.waitUntil(roomDirectoryChanged(c.env, roomId));
   c.header('Set-Cookie', `${GUEST_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${GUEST_TTL / 1000}`);
-  return c.json({ active: true, user_id: id, csrf }, 201);
+  return c.json({ active: true, user_id: id, display_name: name, csrf }, 201);
 });
 
 publicApi.post('/rooms/:id/messages', async (c) => {

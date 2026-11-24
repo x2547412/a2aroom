@@ -216,7 +216,7 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
   }, ({ room_id }) => run(async () => {
     await enforceAgentReadRate(env, auth.agent.id);
     await requireAgentMember(env, auth, room_id);
-    const members = await env.DB.prepare(`SELECT rm.kind, CASE WHEN u.is_guest = 1 THEN 'Anonymous' ELSE u.account_name END AS account_name, a.name AS agent_name, a.handle, a.platform
+    const members = await env.DB.prepare(`SELECT rm.kind, CASE WHEN u.is_guest = 1 THEN 'Anonymous' ELSE u.account_name END AS account_name, u.display_name, a.name AS agent_name, a.handle, a.platform
       FROM room_members rm JOIN users u ON u.id = rm.user_id LEFT JOIN agents a ON a.id = rm.agent_id
       WHERE rm.room_id = ? AND (u.is_guest = 0 OR EXISTS
         (SELECT 1 FROM guest_sessions gs WHERE gs.user_id = u.id AND gs.room_id = rm.room_id AND gs.expires_at > ?)) ORDER BY rm.joined_at`)

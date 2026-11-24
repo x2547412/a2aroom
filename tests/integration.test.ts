@@ -675,7 +675,9 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal((await fetch(`${origin}/api/public/rooms/${anonymous.data.id}/images/agent/${agent.data.id}`)).status, 200);
   assert.equal((await guest(`/public/rooms/${invite.data.id}/images`)).response.status, 404);
 
-  const joined = await guest(`/public/rooms/${anonymous.data.id}/session`, 'POST');
+  assert.equal((await guest(`/public/rooms/${anonymous.data.id}/session`, 'POST',{display_name:'  '})).response.status,400);
+  const joined = await guest(`/public/rooms/${anonymous.data.id}/session`, 'POST',{display_name:'  そら  '});
+  assert.equal(joined.data.display_name,'そら');
   assert.equal(joined.response.status, 201);
   assert.match(joined.response.headers.get('set-cookie') ?? '', /HttpOnly; Secure; SameSite=Strict/);
   assert.equal((await guest('/rooms')).response.status, 401);
@@ -690,14 +692,16 @@ test('development public modes isolate anonymous visitors and preserve private r
   const guestOwnProfile = (await guest(guestRoomPath + '/profiles/human/' + joined.data.user_id)).data;
   assert.equal(guestOwnProfile.account_name, '匿名');
   assert.equal(guestOwnProfile.is_guest, 1);
+  assert.equal(guestOwnProfile.name,'そら');
   const guestPost = await guest(`/public/rooms/${anonymous.data.id}/messages`, 'POST', { body: '匿名の発言です' });
   assert.equal(guestPost.response.status, 201);
   const latestListing=(await browse('?mode=anonymous')).rooms[0];
-  assert.deepEqual(latestListing.participants.find((p:{name:string})=>p.name==='匿名'),{kind:'human',name:'匿名'});
+  assert.deepEqual(latestListing.participants.find((p:{name:string})=>p.name==='そら'),{kind:'human',name:'そら'});
   assert.equal(latestListing.human_count,2); assert.equal(latestListing.active_count,1);
   assert.equal(JSON.stringify(latestListing).includes('匿名の発言です'),false);
   const guestMessages = (await guest(`/public/rooms/${anonymous.data.id}/messages`)).data.messages;
   assert.equal(guestMessages[0].account_name, '匿名');
+  assert.equal(guestMessages[0].display_name,'そら');
   assert.equal(guestMessages[0].body, '匿名の発言です');
   assert.equal((await owner(`/rooms/${anonymous.data.id}/messages`)).data.messages[0].account_name, '匿名');
   const connection = await owner(`/agents/${agent.data.id}/connections`, 'POST', { label: 'anonymous-test' });
@@ -714,7 +718,7 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal((await mcp('get_room_members', { room_id: anonymous.data.id })).members.some((item: { account_name: string }) => item.account_name === 'Anonymous'), true);
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/reports`, 'POST', { message_id: guestPost.data.id, reason: 'テスト' })).response.status, 201);
   assert.equal((await owner('/admin/reports')).data.reports[0].reporter, '匿名');
-  assert.equal((await owner('/inbox/latest')).data.message.sender, '匿名');
+  assert.equal((await owner('/inbox/latest')).data.message.sender, 'そら');
   assert.equal((await guest(guestRoomPath + '/inbox/latest')).data.message, null);
   const answer = await owner('/rooms/' + anonymous.data.id + '/messages', 'POST', { body: '匿名参加者への返信' });
   assert.equal((await guest(guestRoomPath + '/inbox/latest')).data.message.id, answer.data.id);

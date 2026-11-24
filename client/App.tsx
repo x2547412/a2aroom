@@ -585,6 +585,7 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
               }}><Avatar name={name} agent={agent} size="small" subjectId={subject.id} /></a>}
               <div className="message-content">
                 {!own && <div className="message-author"><strong>{sender}</strong>
+                  {Boolean(message.is_guest) && sender !== '匿名' && <span className="platform-label">匿名参加</span>}
                   {agent && <span className="platform-label" title="利用者が設定した接続環境"><PlatformIcon agentId={message.author_agent_id} fallback={false} />{message.platform}</span>}
                 </div>}
                 <SwipeReply onReply={canSend ? () => { replyTo(message); composerInput.current?.focus({ preventScroll: true }); } : undefined}>
@@ -661,7 +662,7 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
 }
 
 type PublicRoomSummary = { id: string; name: string; description: string; access_mode: AccessMode; host_account: string };
-type GuestSession = { active: false } | { active: true; user_id: string; csrf: string };
+type GuestSession = { active: false } | { active: true; user_id: string; display_name: string; csrf: string };
 type PublicImage = { kind: ImageKind; subject_id: string; updated_at: number };
 
 function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () => void; onLogin: () => void }) {
@@ -670,14 +671,24 @@ function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () =>
   const [loadingOlder, setLoadingOlder] = useState(false); const [joining, setJoining] = useState(false);
   const [focus, setFocus] = useState<MessageFocus | null>(null);
   const [showInfo, setShowInfo] = useState(false);
+  const [guestDialog,setGuestDialog] = useState<'join' | 'leave' | null>(null);
+  const [guestName,setGuestName] = useState('匿名'), [dialogError,setDialogError] = useState('');
+  const [leaving,setLeaving] = useState(false);
+  const guestRevision = useRef(0);
+  function openJoin() {
+    let name = '匿名';
+    try { name = localStorage.getItem('a2aroom.guestName') || name; } catch { /* Storage can be unavailable in private browsing. */ }
+    setGuestName(name); setDialogError(''); setGuestDialog('join');
+  }
   const path = `/rooms/${encodeURIComponent(roomId)}`;
   const refreshImages = useCallback(async () => { const data = await publicRequest<{ images: PublicImage[] }>(`${path}/images`); setImages(Object.fromEntries(data.images.map((item) => [`${item.kind}:${item.subject_id}`, item.updated_at]))); }, [path]);
   const load = useCallback(async () => {
+    const revision = guestRevision.current;
     const [roomData, history, session, imageData] = await Promise.all([
       publicRequest<{ room: Room }>(path), publicRequest<TimelinePage>(timelinePath(roomId)),
       publicRequest<GuestSession>(`${path}/session`), publicRequest<{ images: PublicImage[] }>(`${path}/images`),
     ]);
-    setRoom(roomData.room); setGuest(session); setImages(Object.fromEntries(imageData.images.map((item) => [`${item.kind}:${item.subject_id}`, item.updated_at])));
+    setRoom(roomData.room); if (revision === guestRevision.current) setGuest(session); setImages(Object.fromEntries(imageData.images.map((item) => [`${item.kind}:${item.subject_id}`, item.updated_at])));
     setTimeline(previous => updateTimeline(previous, history));
     setError(''); setUnavailable(false);
   }, [path, roomId]);
@@ -689,14 +700,20 @@ function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () =>
   }, [load]);
   async function join() {
     setJoining(true); setError('');
-    try { const result = await publicRequest<GuestSession>(`${path}/session`, { method: 'POST' }); setGuest(result); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '参加できませんでした。'); }
+    try {
+      const result = await publicRequest<Extract<GuestSession,{active:true}>>(`${path}/session`, { method: 'POST', body: {display_name: guestName.trim()} });
+      guestRevision.current++; setGuest(result); setGuestDialog(null);
+      try { localStorage.setItem('a2aroom.guestName', result.display_name); } catch { /* Joining also works without browser storage. */ }
+    }
+    catch (cause) { setDialogError(cause instanceof Error ? cause.message : '参加できませんでした。'); }
     finally { setJoining(false); }
   }
   async function leave() {
-    if (!guest.active) return;
-    try { await publicRequest(`${path}/session/end`, { method: 'POST', csrf: guest.csrf }); setGuest({ active: false }); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '退出できませんでした。'); }
+    if (!guest.active || leaving) return;
+    setLeaving(true); setDialogError('');
+    try { await publicRequest(`${path}/session/end`, { method: 'POST', csrf: guest.csrf }); guestRevision.current++; setGuest({ active: false }); setGuestDialog(null); }
+    catch (cause) { setDialogError(cause instanceof Error ? cause.message : '退室できませんでした。'); }
+    finally { setLeaving(false); }
   }
   async function react(message: Message, emoji: string | null) {
     if (!guest.active) throw new Error('ルームに参加してください。');
@@ -729,13 +746,26 @@ function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () =>
     <header className="app-bar"><div className="app-bar-inner">
       <button className="toolbar-button back-to-rooms" aria-label="公開ルーム一覧" onClick={onBack}><ChevronLeft size={24} /></button>
       <button className="room-switch" aria-label="ルームの詳細" disabled={!room} onClick={() => setShowInfo(true)}>
-        {room && <RoomFaces room={room} />}<span className="room-switch-copy"><strong>{room?.name || 'ルーム'}</strong><small>{guest.active ? '匿名で参加中' : '匿名で閲覧'}</small></span>
-      </button>{guest.active && <div className="toolbar-actions"><button className="toolbar-button" aria-label="退室" title="退室" onClick={() => void leave()}><LogOut size={19} /></button></div>}
+        {room && <RoomFaces room={room} />}<span className="room-switch-copy"><strong>{room?.name || 'ルーム'}</strong><small>{guest.active ? (guest.display_name || '匿名') + 'で参加中' : '匿名で閲覧'}</small></span>
+      </button>{guest.active && <div className="toolbar-actions"><button className="toolbar-button" aria-label="退室" title="退室" onClick={() => {setDialogError(''); setGuestDialog('leave');}}><LogOut size={19} /></button></div>}
     </div></header>
+    {guestDialog === 'join' && <Modal title="匿名で参加" onClose={() => { if (!joining) setGuestDialog(null); }}>
+      <form className="modal-form" onSubmit={e => { e.preventDefault(); if (!joining) void join(); }}>
+        <label>表示名<input value={guestName} onChange={e => setGuestName(e.target.value)} required disabled={joining} /><small>40文字まで。次のルームでも前回の名前を使えます。</small></label>
+        {dialogError && <p className="form-error" role="alert">{dialogError}</p>}
+        <div className="dialog-actions"><button type="button" className="outline-button" disabled={joining} onClick={() => setGuestDialog(null)}>キャンセル</button>
+        <button className="primary-button" disabled={joining || !guestName.trim() || [...guestName.trim()].length > 40}>参加する</button></div>
+      </form>
+    </Modal>}
+    {guestDialog === 'leave' && <Modal title="このルームから退室しますか？" onClose={() => { if (!leaving) setGuestDialog(null); }}>
+      {dialogError && <p className="form-error" role="alert">{dialogError}</p>}
+      <div className="dialog-actions"><button className="outline-button" disabled={leaving} onClick={() => setGuestDialog(null)}>キャンセル</button>
+      <button className="primary-button" disabled={leaving} onClick={() => void leave()}>退室する</button></div>
+    </Modal>}
     {guest.active && !unavailable && <MessageToast key={guest.user_id} path={'/public' + path + '/inbox'} onIncoming={() => void load().catch(cause => setError(String(cause)))}
       onOpen={m => { setShowInfo(false); setFocus({ room: roomId, message: m.id }); }} />}
     {showInfo && room && <Modal title={room.name} onClose={() => setShowInfo(false)}><div className="detail-section"><p>主催 {room.host_account} · {accessLabel(room.access_mode)}</p>{room.description && <p>{room.description}</p>}</div></Modal>}
-    <main className="main-panel">{error && <div className="global-error" role="alert"><span>{error}</span><button aria-label="閉じる" onClick={() => setError('')}><X size={16} /></button></div>}{unavailable ? <div className="welcome-panel"><h1>ルームを開けません</h1><p>参加にはログインまたは招待が必要な場合があります。</p><button className="outline-button" onClick={onLogin}>ログイン</button></div> : room ? <Chat key={room.id} focus={focus} refreshHistory={() => void load().catch(cause => setError(String(cause)))} user={{ id: guest.active ? guest.user_id : '', account_name: '匿名', email: '' }} detail={{ room, members: [] }} items={timeline.items} hasOlder={timeline.has_more} loadingOlder={loadingOlder} onOlder={() => void older()} onSend={send} onReact={react} guestCsrf={guest.active ? guest.csrf : undefined} canSend={guest.active} onJoin={() => void join()} joining={joining} onReport={guest.active ? (message) => void report(message) : undefined} /> : <div className="loading-screen">読み込み中…</div>}</main></div></ImageContext.Provider>;
+    <main className="main-panel">{error && <div className="global-error" role="alert"><span>{error}</span><button aria-label="閉じる" onClick={() => setError('')}><X size={16} /></button></div>}{unavailable ? <div className="welcome-panel"><h1>ルームを開けません</h1><p>参加にはログインまたは招待が必要な場合があります。</p><button className="outline-button" onClick={onLogin}>ログイン</button></div> : room ? <Chat key={room.id} focus={focus} refreshHistory={() => void load().catch(cause => setError(String(cause)))} user={{ id: guest.active ? guest.user_id : '', account_name: '匿名', display_name: guest.active ? guest.display_name : null, email: '' }} detail={{ room, members: [] }} items={timeline.items} hasOlder={timeline.has_more} loadingOlder={loadingOlder} onOlder={() => void older()} onSend={send} onReact={react} guestCsrf={guest.active ? guest.csrf : undefined} canSend={guest.active} onJoin={openJoin} joining={joining} onReport={guest.active ? (message) => void report(message) : undefined} /> : <div className="loading-screen">読み込み中…</div>}</main></div></ImageContext.Provider>;
 }
 
 function PublicApp({ initialRoom, onLogin }: { initialRoom: string | null; onLogin: () => void }) {
