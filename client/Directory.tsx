@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Bot, ChevronLeft, ChevronRight, Hash, Search, Users, X } from 'lucide-react';
+import { Bot, ChevronLeft, ChevronRight, Hash, LogIn, Search, Users, X } from 'lucide-react';
 import {
   directoryAppOrigin,
   directoryOrigin,
@@ -341,15 +341,16 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
   const session = useDirectorySession(appOrigin);
   const signedIn = session === 'authenticated';
   const label = signedIn ? '参加中のルーム' : session === 'anonymous' ? 'ログイン' : 'トークを開く';
+  const actionContent = <>{session === 'anonymous' && <LogIn size={17} aria-hidden="true" />}{label}</>;
   const accountAction = onLogin && session === 'anonymous' ? (
-    <button className="outline-button compact" onClick={onLogin}>{label}</button>
+    <button className="outline-button compact" onClick={onLogin}>{actionContent}</button>
   ) : (
     <a
       className="outline-button compact"
       href={appOrigin + (signedIn ? '/' : '/?login=1')}
       title={session === 'unavailable' ? 'ログイン状態を確認できませんでした。トーク画面を開けます。' : undefined}
     >
-      {label}
+      {actionContent}
     </a>
   );
   return (

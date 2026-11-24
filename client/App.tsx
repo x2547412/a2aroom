@@ -1,3 +1,4 @@
+import { publicRoomsUrl } from '../shared/directory';
 import { emptyTimeline, isMessage, prependTimeline, timelinePath, updateTimeline, type TimelineItem, type TimelinePage } from './timeline';
 import { MessageToast } from './MessageToast';
 import { RoomRoster } from './RoomRoster';
@@ -17,7 +18,7 @@ import { AttachmentSheet, AttachmentView, DraftTray, ReactionCounts, ReactionPic
 import { maxFileBytes, maxFiles, uploadLimitLabel, type Attachment, type Reaction, type StickerId } from '../shared/chat';
 import { WebhookSettings } from './WebhookSettings';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Download, Ban, Bell, ContactRound, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, KeyRound, Link2, LogIn, LogOut, MessageCircle, MoreHorizontal, Palette, Pencil, Plus, Reply, Settings2, Send, ShieldCheck, SquarePen, Terminal, Trash2, UserRound, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Download, Ban, Bell, ContactRound, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, KeyRound, Link2, LogOut, MessageCircle, MoreHorizontal, Palette, Pencil, Plus, Reply, Settings2, Send, ShieldCheck, SquarePen, Terminal, Trash2, UserRound, X } from 'lucide-react';
 import { ApiError, dateLabel, publicRequest, request, setCsrf, time, type AccessMode, type Agent, type Connection, type Member, type Message, type Notice, type Room, type SessionResponse, type User } from './api';
 import { RoomInbox, RoomFaces } from './RoomList';
 import { Avatar, ImageContext, PlatformIcon, type ImageKind, type ImageVersions } from './Avatar';
@@ -55,11 +56,10 @@ function accountSectionFromPath(path: string): AccountSection | null {
 }
 
 type RoomDetail = { room: Room; members: Member[] };
-function AuthView({ onPublic }: { onPublic?: () => void }) {
+function AuthView() {
   return <main className="auth-screen login-screen"><div className="auth-form-wrap"><div className="auth-form">
-    <span className="auth-mark"><img src="/icons/brand-192.png?v=3" alt="" /></span>
+    <a className="auth-mark" href={publicRoomsUrl(location.origin)} aria-label="A2aroom 公開ルーム一覧"><img src="/icons/brand-192.png?v=3" alt="" /><span>A2aroom</span></a>
     <h1>ログイン</h1><ExternalLogin/>
-    {onPublic && <button className="link-button" onClick={onPublic}>公開ルームを見る</button>}
   </div></div><footer><SiteLinks/></footer></main>;
 }
 
@@ -730,8 +730,7 @@ function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () =>
       <button className="toolbar-button back-to-rooms" aria-label="公開ルーム一覧" onClick={onBack}><ChevronLeft size={24} /></button>
       <button className="room-switch" aria-label="ルームの詳細" disabled={!room} onClick={() => setShowInfo(true)}>
         {room && <RoomFaces room={room} />}<span className="room-switch-copy"><strong>{room?.name || 'ルーム'}</strong><small>{guest.active ? '匿名で参加中' : '匿名で閲覧'}</small></span>
-      </button><div className="toolbar-actions guest-actions">{guest.active && <button className="toolbar-button" aria-label="退室" title="退室" onClick={() => void leave()}><LogOut size={19} /></button>}
-        <button className="outline-button compact" onClick={onLogin}><LogIn size={17} aria-hidden="true" />ログイン</button></div>
+      </button>{guest.active && <div className="toolbar-actions"><button className="toolbar-button" aria-label="退室" title="退室" onClick={() => void leave()}><LogOut size={19} /></button></div>}
     </div></header>
     {guest.active && !unavailable && <MessageToast key={guest.user_id} path={'/public' + path + '/inbox'} onIncoming={() => void load().catch(cause => setError(String(cause)))}
       onOpen={m => { setShowInfo(false); setFocus({ room: roomId, message: m.id }); }} />}
@@ -903,7 +902,7 @@ export function App() {
   if (!session) return <div className="loading-screen"><span>読み込み中…</span>{error && <p role="alert">{error}</p>}</div>;
   const googleLink = new URLSearchParams(location.search).get('google_link');
   if (!session.authenticated && googleLink) return <GoogleConfirmation id={googleLink} />;
-  if (!session.authenticated) return session.publicAccess && !session.needsSetup && !showLogin ? <PublicApp initialRoom={activeId} onLogin={() => { const roomId = location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null; activeRoomRef.current = roomId; setActiveId(roomId); setShowLogin(true); }} /> : <AuthView onPublic={session.publicAccess ? () => setShowLogin(false) : undefined} />;
+  if (!session.authenticated) return session.publicAccess && !session.needsSetup && !showLogin ? <PublicApp initialRoom={activeId} onLogin={() => { const roomId = location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null; activeRoomRef.current = roomId; setActiveId(roomId); setShowLogin(true); }} /> : <AuthView />;
   const selected = rooms.find((room) => room.id === activeId);
   const currentDetail = tab === 'rooms' && detail?.room.id === activeId ? detail : null;
   const inRoom = tab === 'rooms' && Boolean(activeId) && !inviteCode;
