@@ -1,3 +1,4 @@
+import { emptyTimeline, isMessage, prependTimeline, timelinePath, updateTimeline, type TimelineItem, type TimelinePage } from './timeline';
 import { MessageToast } from './MessageToast';
 import { RoomAgentsButton } from './RoomAgentsDialog';
 import { useReplyStatus } from './useReplyStatus';
@@ -13,7 +14,7 @@ import { SwipeReply, useVisibleReads } from './ChatInteractions';
 import { AttachmentSheet, AttachmentView, DraftTray, ReactionCounts, ReactionPicker, Sticker, StickerPicker, attachmentUrl, chatPost, type MediaDraft } from './ChatMedia';
 import { maxFileBytes, maxFiles, uploadLimitLabel, type Attachment, type Reaction, type StickerId } from '../shared/chat';
 import { WebhookSettings } from './WebhookSettings';
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, Download, Ban, Bell, ContactRound, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, Image as ImageIcon, KeyRound, Link2, LogOut, MessageCircle, MoreHorizontal, Palette, Pencil, Plus, Reply, Settings2, Send, ShieldCheck, Smartphone, SquarePen, Terminal, Trash2, UserRound, X } from 'lucide-react';
 import { ApiError, dateLabel, publicRequest, request, setCsrf, time, type AccessMode, type Agent, type Connection, type Member, type Message, type Notice, type Room, type SessionResponse, type User } from './api';
 import { RoomInbox, RoomFaces } from './RoomList';
@@ -462,7 +463,7 @@ function MessageBubble({ children, onActions, stickerOnly = false }: { children:
 
 type MessageFocus = { room: string; message: string };
 
-function Chat({ refreshHistory, user, detail, messages, focus, hasOlder, loadingOlder, onOlder, onSend, onReact, onAgentChanged, onRepliesRead, guestCsrf, onEdit, onDelete, onReport, onBlock, canSend = true, onJoin, joining = false }: { refreshHistory: () => void; focus?: MessageFocus | null; user: User; detail: RoomDetail; messages: Message[]; hasOlder: boolean; loadingOlder: boolean; onOlder: () => void; onSend: (body: string, replyTo: string | null, media?: MediaDraft) => Promise<boolean>; onReact: (message: Message, emoji: string | null) => Promise<void>; onAgentChanged?: () => void; onRepliesRead?: () => void; guestCsrf?: string; onEdit?: (message: Message, body: string) => void; onDelete?: (message: Message) => void; onReport?: (message: Message) => void; onBlock?: (message: Message) => void; canSend?: boolean; onJoin?: () => void; joining?: boolean }) {
+function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOlder, onOlder, onSend, onReact, onAgentChanged, onRepliesRead, guestCsrf, onEdit, onDelete, onReport, onBlock, canSend = true, onJoin, joining = false }: { refreshHistory: () => void; focus?: MessageFocus | null; user: User; detail: RoomDetail; items: TimelineItem[]; hasOlder: boolean; loadingOlder: boolean; onOlder: () => void; onSend: (body: string, replyTo: string | null, media?: MediaDraft) => Promise<boolean>; onReact: (message: Message, emoji: string | null) => Promise<void>; onAgentChanged?: () => void; onRepliesRead?: () => void; guestCsrf?: string; onEdit?: (message: Message, body: string) => void; onDelete?: (message: Message) => void; onReport?: (message: Message) => void; onBlock?: (message: Message) => void; canSend?: boolean; onJoin?: () => void; joining?: boolean }) {
   const [body, setBody] = useState('');
   const [reply, setReply] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
@@ -501,17 +502,18 @@ function Chat({ refreshHistory, user, detail, messages, focus, hasOlder, loading
     if (history.state?.fromRoomProfile) history.back();
     else { history.replaceState(null, '', '/rooms/' + encodeURIComponent(detail.room.id)); setProfile(null); }
   }
+  const messages = useMemo(() => items.filter(isMessage), [items]);
   const readError = useVisibleReads(scroll, composerArea, messages, detail.room.id, user.id, canSend && !profile, guestCsrf, onRepliesRead);
   const group = (detail.room.member_count ?? detail.members.length) > 2;
   const preparing = useReplyStatus(detail.room.id, Boolean(publicRoomId), refreshHistory);
   const follow = useRef(true);
-  const lastSeq = messages.at(-1)?.seq;
+  const lastItem = items.at(-1)?.id;
   const selected = messages.find((item) => item.id === actionId);
   const byId = new Map(messages.map((item) => [item.id, item]));
 
   useLayoutEffect(() => {
     if (!profileAnchor.current && follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [lastSeq, preparing.length]);
+  }, [lastItem, preparing.length]);
   useLayoutEffect(() => {
     const input = composerInput.current;
     if (!input) return;
@@ -619,20 +621,25 @@ function Chat({ refreshHistory, user, detail, messages, focus, hasOlder, loading
       follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
     }}>
       <div className="chat-inner">
-        {!messages.length && <div className="chat-empty"><RoomFaces room={detail.room} /><h2>まだメッセージはありません</h2>{detail.room.description && <p>{detail.room.description}</p>}</div>}
+        {!items.length && <div className="chat-empty"><RoomFaces room={detail.room} /><h2>まだメッセージはありません</h2>{detail.room.description && <p>{detail.room.description}</p>}</div>}
         {hasOlder && <div className="load-older"><button className="outline-button compact" disabled={loadingOlder} onClick={onOlder}>{loadingOlder ? '読み込み中…' : '以前のメッセージを表示'}</button></div>}
-        {messages.map((message, index) => {
+        {items.map((message, index) => {
+          const previous = items[index - 1];
+          const showDay = !previous || new Date(previous.created_at).toDateString() !== new Date(message.created_at).toDateString();
+          const day = showDay && <div className="date-divider"><time dateTime={new Date(message.created_at).toISOString()}>{dayFormatter.format(message.created_at)}</time></div>;
+          if (!isMessage(message)) return <div key={message.id}>
+            {day}
+            <p className="membership-event"><bdi>{message.agent_name}</bdi>{message.action === 'joined' ? 'が参加しました' : 'が退室しました'}</p>
+          </div>;
           const agent = Boolean(message.author_agent_id);
           const own = !agent && message.author_user_id === user.id;
-          const previous = messages[index - 1];
-          const showDay = !previous || new Date(previous.created_at).toDateString() !== new Date(message.created_at).toDateString();
           const sender = agent ? `${message.account_name}の${message.agent_name}` : message.account_name;
           const subject = { kind: agent ? 'agent' as const : 'human' as const, id: message.author_agent_id || message.author_user_id };
           const profilePath = '/rooms/' + encodeURIComponent(detail.room.id) + '/profiles/' + subject.kind + '/' + encodeURIComponent(subject.id);
           const readCount = message.read_count ?? message.read_by?.length ?? 0;
           const target = message.reply_to ? byId.get(message.reply_to) : undefined;
           return <div key={message.id}>
-            {showDay && <div className="date-divider"><time dateTime={new Date(message.created_at).toISOString()}>{dayFormatter.format(message.created_at)}</time></div>}
+            {day}
             <article data-message-id={message.id} className={`message-row${own ? ' own' : ''}`} aria-label={agent ? `${sender}（${message.platform}）のメッセージ` : sender + 'のメッセージ'}>
               {!own && <a className="sender-avatar" href={profilePath} aria-label={sender + 'のプロフィール'} onClick={event => {
                 if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -722,23 +729,22 @@ type GuestSession = { active: false } | { active: true; user_id: string; csrf: s
 type PublicImage = { kind: ImageKind; subject_id: string; updated_at: number };
 
 function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () => void; onLogin: () => void }) {
-  const [room, setRoom] = useState<Room | null>(null); const [messages, setMessages] = useState<Message[]>([]); const [guest, setGuest] = useState<GuestSession>({ active: false });
+  const [room, setRoom] = useState<Room | null>(null); const [timeline, setTimeline] = useState(emptyTimeline); const [guest, setGuest] = useState<GuestSession>({ active: false });
   const [images, setImages] = useState<ImageVersions>({}); const [error, setError] = useState(''); const [unavailable, setUnavailable] = useState(false);
-  const [hasOlder, setHasOlder] = useState(false); const [loadingOlder, setLoadingOlder] = useState(false); const [joining, setJoining] = useState(false); const historyLoaded = useRef(false);
+  const [loadingOlder, setLoadingOlder] = useState(false); const [joining, setJoining] = useState(false);
   const [focus, setFocus] = useState<MessageFocus | null>(null);
   const [showInfo, setShowInfo] = useState(false);
   const path = `/rooms/${encodeURIComponent(roomId)}`;
   const refreshImages = useCallback(async () => { const data = await publicRequest<{ images: PublicImage[] }>(`${path}/images`); setImages(Object.fromEntries(data.images.map((item) => [`${item.kind}:${item.subject_id}`, item.updated_at]))); }, [path]);
   const load = useCallback(async () => {
     const [roomData, history, session, imageData] = await Promise.all([
-      publicRequest<{ room: Room }>(path), publicRequest<{ messages: Message[]; has_more: boolean }>(`${path}/messages`),
+      publicRequest<{ room: Room }>(path), publicRequest<TimelinePage>(timelinePath(roomId)),
       publicRequest<GuestSession>(`${path}/session`), publicRequest<{ images: PublicImage[] }>(`${path}/images`),
     ]);
     setRoom(roomData.room); setGuest(session); setImages(Object.fromEntries(imageData.images.map((item) => [`${item.kind}:${item.subject_id}`, item.updated_at])));
-    setMessages((previous) => history.messages.length ? [...previous.filter((message) => message.seq < history.messages[0].seq), ...history.messages] : []);
-    if (!historyLoaded.current) setHasOlder(history.has_more);
+    setTimeline(previous => updateTimeline(previous, history));
     setError(''); setUnavailable(false);
-  }, [path]);
+  }, [path, roomId]);
   useEffect(() => {
     let active = true;
     const update = () => void load().catch((cause) => { if (!active) return; if (cause instanceof ApiError && cause.status === 404) setUnavailable(true); else setError(cause instanceof Error ? cause.message : '読み込めませんでした。'); });
@@ -759,7 +765,7 @@ function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () =>
   async function react(message: Message, emoji: string | null) {
     if (!guest.active) throw new Error('ルームに参加してください。');
     const result = await publicRequest<{ reactions: Reaction[] }>(`${path}/messages/${message.id}/reaction`, { method: 'PUT', csrf: guest.csrf, body: { emoji } });
-    setMessages(previous => previous.map(m => m.id === message.id ? { ...m, reactions: result.reactions } : m));
+    setTimeline(previous => ({ ...previous, items: previous.items.map(m => m.id === message.id ? { ...m, reactions: result.reactions } : m) }));
   }
   async function send(text: string, replyTo: string | null, media?: MediaDraft): Promise<boolean> {
     if (!guest.active) return false;
@@ -768,9 +774,13 @@ function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () =>
     catch (cause) { setError(cause instanceof Error ? cause.message : '送信できませんでした。'); return false; }
   }
   async function older() {
-    if (!messages.length) return;
+    const before = timeline.items[0];
+    if (!before) return;
     setLoadingOlder(true);
-    try { const page = await publicRequest<{ messages: Message[]; has_more: boolean }>(`${path}/messages?before=${encodeURIComponent(messages[0].id)}`); historyLoaded.current = true; setHasOlder(page.has_more); setMessages((previous) => { const ids = new Set(previous.map((message) => message.id)); return [...page.messages.filter((message) => !ids.has(message.id)), ...previous]; }); }
+    try {
+      const page = await publicRequest<TimelinePage>(timelinePath(roomId, before));
+      setTimeline(previous => prependTimeline(previous, page, before));
+    }
     catch (cause) { setError(cause instanceof Error ? cause.message : '履歴を読み込めませんでした。'); }
     finally { setLoadingOlder(false); }
   }
@@ -790,7 +800,7 @@ function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () =>
     {guest.active && !unavailable && <MessageToast key={guest.user_id} path={'/public' + path + '/inbox'} onIncoming={() => void load().catch(cause => setError(String(cause)))}
       onOpen={m => { setShowInfo(false); setFocus({ room: roomId, message: m.id }); }} />}
     {showInfo && room && <Modal title={room.name} onClose={() => setShowInfo(false)}><div className="detail-section"><p>主催 {room.host_account} · {accessLabel(room.access_mode)}</p>{room.description && <p>{room.description}</p>}</div></Modal>}
-    <main className="main-panel">{error && <div className="global-error" role="alert"><span>{error}</span><button aria-label="閉じる" onClick={() => setError('')}><X size={16} /></button></div>}{unavailable ? <div className="welcome-panel"><h1>ルームを開けません</h1><p>参加にはログインまたは招待が必要な場合があります。</p><button className="outline-button" onClick={onLogin}>ログイン</button></div> : room ? <Chat key={room.id} focus={focus} refreshHistory={() => void load().catch(cause => setError(String(cause)))} user={{ id: guest.active ? guest.user_id : '', account_name: '匿名', email: '' }} detail={{ room, members: [] }} messages={messages} hasOlder={hasOlder} loadingOlder={loadingOlder} onOlder={() => void older()} onSend={send} onReact={react} guestCsrf={guest.active ? guest.csrf : undefined} canSend={guest.active} onJoin={() => void join()} joining={joining} onReport={guest.active ? (message) => void report(message) : undefined} /> : <div className="loading-screen">読み込み中…</div>}</main></div></ImageContext.Provider>;
+    <main className="main-panel">{error && <div className="global-error" role="alert"><span>{error}</span><button aria-label="閉じる" onClick={() => setError('')}><X size={16} /></button></div>}{unavailable ? <div className="welcome-panel"><h1>ルームを開けません</h1><p>参加にはログインまたは招待が必要な場合があります。</p><button className="outline-button" onClick={onLogin}>ログイン</button></div> : room ? <Chat key={room.id} focus={focus} refreshHistory={() => void load().catch(cause => setError(String(cause)))} user={{ id: guest.active ? guest.user_id : '', account_name: '匿名', email: '' }} detail={{ room, members: [] }} items={timeline.items} hasOlder={timeline.has_more} loadingOlder={loadingOlder} onOlder={() => void older()} onSend={send} onReact={react} guestCsrf={guest.active ? guest.csrf : undefined} canSend={guest.active} onJoin={() => void join()} joining={joining} onReport={guest.active ? (message) => void report(message) : undefined} /> : <div className="loading-screen">読み込み中…</div>}</main></div></ImageContext.Provider>;
 }
 
 function PublicApp({ initialRoom, onLogin }: { initialRoom: string | null; onLogin: () => void }) {
@@ -815,11 +825,11 @@ export function App() {
   const toolbarRef = useRef<HTMLElement>(null);
   const [activeId, setActiveId] = useState<string | null>(() => location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null);
   const [inviteCode, setInviteCode] = useState<string | null>(() => location.pathname.match(/^\/invite\/([^/]+)/)?.[1] ?? null);
-  const [detail, setDetail] = useState<RoomDetail | null>(null); const [messages, setMessages] = useState<Message[]>([]); const [newRoom, setNewRoom] = useState(false); const [membersOpen, setMembersOpen] = useState<'メンバー' | 'トーク設定' | null>(null); const [error, setError] = useState('');
+  const [detail, setDetail] = useState<RoomDetail | null>(null); const [timeline, setTimeline] = useState(emptyTimeline); const [newRoom, setNewRoom] = useState(false); const [membersOpen, setMembersOpen] = useState<'メンバー' | 'トーク設定' | null>(null); const [error, setError] = useState('');
   const jumpGeneration = useRef(0);
   const [focus, setFocus] = useState<MessageFocus | null>(null);
   function cancelJump() { jumpGeneration.current++; setFocus(null); }
-  const [hasOlder, setHasOlder] = useState(false); const [loadingOlder, setLoadingOlder] = useState(false); const historyLoaded = useRef(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const activeRoomRef = useRef(activeId); const roomRequest = useRef(0); const appliedRoomRequest = useRef(0);
   const user = session?.authenticated ? session.user : null;
   const publicAccess = Boolean(session?.authenticated && session.publicAccess);
@@ -846,8 +856,8 @@ export function App() {
   }
   const loadRoom = useCallback(async (id: string) => {
     const sequence = ++roomRequest.current;
-    let room: RoomDetail; let data: { messages: Message[]; has_more: boolean };
-    try { [room, data] = await Promise.all([request<RoomDetail>(`/rooms/${id}`), request<{ messages: Message[]; has_more: boolean }>(`/rooms/${id}/messages`)]); }
+    let room: RoomDetail; let data: TimelinePage;
+    try { [room, data] = await Promise.all([request<RoomDetail>(`/rooms/${id}`), request<TimelinePage>(timelinePath(id))]); }
     catch (cause) {
       if (publicAccess && cause instanceof ApiError && cause.status === 403) {
         const directory = await request<{ room: PublicRoomSummary }>(`/directory/rooms/${encodeURIComponent(id)}`);
@@ -858,9 +868,8 @@ export function App() {
     }
     if (activeRoomRef.current !== id || sequence < appliedRoomRequest.current) return;
     appliedRoomRequest.current = sequence;
-    setJoinCandidate(null); setDetail(room); setMessages((previous) => data.messages.length ? [...previous.filter((message) => message.room_id === id && message.seq < data.messages[0].seq), ...data.messages] : []);
-    if (!historyLoaded.current) setHasOlder(data.has_more);
-    const last = data.messages.at(-1);
+    setJoinCandidate(null); setDetail(room); setTimeline(previous => updateTimeline(previous, data));
+    const last = data.items.filter(isMessage).at(-1);
     if (last) await request(`/rooms/${id}/read`, { method: 'POST', body: { message_id: last.id } });
     await loadRooms();
   }, [publicAccess, loadRooms]);
@@ -876,7 +885,7 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [user?.id, tab, activeId, loadRooms, run]);
   useEffect(() => { if (!user || !activeId || tab !== 'rooms' || joinCandidate?.id === activeId) return; run(loadRoom(activeId)); const timer = window.setInterval(() => run(loadRoom(activeId)), 20_000); return () => window.clearInterval(timer); }, [user?.id, activeId, tab, joinCandidate?.id, loadRoom, run]);
-  useEffect(() => { const listener = () => { cancelJump(); const nextId = location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null; if (activeRoomRef.current !== nextId) historyLoaded.current = false; activeRoomRef.current = nextId; setActiveId(nextId); setInviteCode(location.pathname.match(/^\/invite\/([^/]+)/)?.[1] ?? null); setAccountSection(accountSectionFromPath(location.pathname)); setSelectedAgent(agentIdFromPath(location.pathname)); setMembersOpen(null); setNewRoom(false); setAddingAgent(false); setError(''); setTab(tabFromPath(location.pathname)); setMenu(null); }; window.addEventListener('popstate', listener); return () => window.removeEventListener('popstate', listener); }, []);
+  useEffect(() => { const listener = () => { cancelJump(); const nextId = location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null; if (activeRoomRef.current !== nextId) setTimeline(emptyTimeline); activeRoomRef.current = nextId; setActiveId(nextId); setInviteCode(location.pathname.match(/^\/invite\/([^/]+)/)?.[1] ?? null); setAccountSection(accountSectionFromPath(location.pathname)); setSelectedAgent(agentIdFromPath(location.pathname)); setMembersOpen(null); setNewRoom(false); setAddingAgent(false); setError(''); setTab(tabFromPath(location.pathname)); setMenu(null); }; window.addEventListener('popstate', listener); return () => window.removeEventListener('popstate', listener); }, []);
   useEffect(() => {
     if (!menu) return;
     toolbarRef.current?.querySelector<HTMLButtonElement>(`#menu-${menu} button`)?.focus({ preventScroll: true });
@@ -899,12 +908,12 @@ export function App() {
       if (detail?.room.id !== id) run(loadRoom(id));
       return;
     }
-    activeRoomRef.current = id; setTab('rooms'); setActiveId(id); setJoinCandidate(null); setDetail(null); setMessages([]); setHasOlder(false); historyLoaded.current = false; history.pushState({ fromInbox: location.pathname === '/' }, '', `/rooms/${id}`);
+    activeRoomRef.current = id; setTab('rooms'); setActiveId(id); setJoinCandidate(null); setDetail(null); setTimeline(emptyTimeline); history.pushState({ fromInbox: location.pathname === '/' }, '', `/rooms/${id}`);
   }
   function openInbox() { cancelJump();
     setMenu(null); setError(''); setMembersOpen(null);
     if (history.state?.fromInbox) { history.back(); return; }
-    activeRoomRef.current = null; historyLoaded.current = false;
+    activeRoomRef.current = null;
     setActiveId(null); setInviteCode(null); setDetail(null); setJoinCandidate(null); setTab('rooms');
     if (location.pathname !== '/') history.pushState(null, '', '/');
   }
@@ -922,7 +931,7 @@ export function App() {
   async function joinPublicRoom(id: string) { try { await request(`/rooms/${encodeURIComponent(id)}/join`, { method: 'POST' }); setJoinCandidate(null); await Promise.all([loadRoom(id), loadRooms(), loadImages()]); } catch (cause) { setError(cause instanceof Error ? cause.message : '参加できませんでした。'); } }
   async function react(message: Message, emoji: string | null) {
     const result = await request<{ reactions: Reaction[] }>(`/rooms/${message.room_id}/messages/${message.id}/reaction`, { method: 'PUT', body: { emoji } });
-    setMessages(previous => previous.map(m => m.id === message.id ? { ...m, reactions: result.reactions } : m));
+    setTimeline(previous => ({ ...previous, items: previous.items.map(m => m.id === message.id ? { ...m, reactions: result.reactions } : m) }));
   }
   async function send(body: string, replyTo: string | null, media?: MediaDraft): Promise<boolean> {
     if (!activeId) return false;
@@ -931,9 +940,19 @@ export function App() {
     try { await request(`/rooms/${activeId}` + post.path, { method: 'POST', body: post.body }); await loadRoom(activeId); return true; } catch (cause) { setError(cause instanceof Error ? cause.message : '送信できませんでした。'); return false; } }
   async function modify(message: Message, body?: string) { try { await request(`/messages/${message.id}`, body === undefined ? { method: 'DELETE' } : { method: 'PATCH', body: { body } }); if (activeId) await loadRoom(activeId); await loadRooms(); } catch (cause) { setError(cause instanceof Error ? cause.message : '変更できませんでした。'); } }
   async function report(message: Message) { const reason = window.prompt('通報する理由を入力してください。'); if (!reason?.trim()) return; try { await request('/reports', { method: 'POST', body: { message_id: message.id, reason } }); } catch (cause) { setError(cause instanceof Error ? cause.message : '通報できませんでした。'); } }
-  async function block(message: Message) { if (!window.confirm(`${message.account_name}をブロックしますか？ お互いの発言が見えなくなります。`)) return; try { await request('/blocks', { method: 'POST', body: { account_name: message.account_name } }); setMessages([]); historyLoaded.current = false; if (activeId) await loadRoom(activeId); await Promise.all([loadRooms(), loadNotifications(), loadImages()]); } catch (cause) { setError(cause instanceof Error ? cause.message : 'ブロックできませんでした。'); } }
-  async function loadOlder() { if (!activeId || !messages.length) return; const id = activeId; setLoadingOlder(true); try { const page = await request<{ messages: Message[]; has_more: boolean }>(`/rooms/${id}/messages?before=${encodeURIComponent(messages[0].id)}`); if (activeRoomRef.current !== id) return; historyLoaded.current = true; setHasOlder(page.has_more); setMessages((previous) => { const existing = new Set(previous.map((message) => message.id)); return [...page.messages.filter((message) => !existing.has(message.id)), ...previous]; }); } catch (cause) { setError(cause instanceof Error ? cause.message : '履歴を読み込めませんでした。'); } finally { setLoadingOlder(false); } }
-  async function logout() { if (logoutBusy) return; setLogoutBusy(true); setLogoutError(''); cancelJump(); try { await request('/logout', { method: 'POST' }); setConfirmLogout(false); setCsrf(''); setSession({ authenticated: false, needsSetup: false, publicAccess }); activeRoomRef.current = null; setActiveId(null); setInviteCode(null); setDetail(null); setJoinCandidate(null); setMessages([]); roomsRequest.current++; setRooms([]); setRoomsLoaded(false); setAgents([]); setConnections([]); setNotifications([]); setImages({}); setSelectedAgent(null); setShowLogin(false); setTab('rooms'); history.replaceState(null, '', '/'); } catch (cause) { setLogoutError(cause instanceof Error ? cause.message : 'ログアウトできませんでした。'); } finally { setLogoutBusy(false); } }
+  async function block(message: Message) { if (!window.confirm(`${message.account_name}をブロックしますか？ お互いの発言が見えなくなります。`)) return; try { await request('/blocks', { method: 'POST', body: { account_name: message.account_name } }); setTimeline(emptyTimeline); if (activeId) await loadRoom(activeId); await Promise.all([loadRooms(), loadNotifications(), loadImages()]); } catch (cause) { setError(cause instanceof Error ? cause.message : 'ブロックできませんでした。'); } }
+  async function loadOlder() {
+    const before = timeline.items[0];
+    if (!activeId || !before) return;
+    const id = activeId;
+    setLoadingOlder(true);
+    try {
+      const page = await request<TimelinePage>(timelinePath(id, before));
+      if (activeRoomRef.current === id) setTimeline(previous => prependTimeline(previous, page, before));
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '履歴を読み込めませんでした。'); }
+    finally { setLoadingOlder(false); }
+  }
+  async function logout() { if (logoutBusy) return; setLogoutBusy(true); setLogoutError(''); cancelJump(); try { await request('/logout', { method: 'POST' }); setConfirmLogout(false); setCsrf(''); setSession({ authenticated: false, needsSetup: false, publicAccess }); activeRoomRef.current = null; setActiveId(null); setInviteCode(null); setDetail(null); setJoinCandidate(null); setTimeline(emptyTimeline); roomsRequest.current++; setRooms([]); setRoomsLoaded(false); setAgents([]); setConnections([]); setNotifications([]); setImages({}); setSelectedAgent(null); setShowLogin(false); setTab('rooms'); history.replaceState(null, '', '/'); } catch (cause) { setLogoutError(cause instanceof Error ? cause.message : 'ログアウトできませんでした。'); } finally { setLogoutBusy(false); } }
   if (!session) return <div className="loading-screen"><span>読み込み中…</span>{error && <p role="alert">{error}</p>}</div>;
   const googleLink = new URLSearchParams(location.search).get('google_link');
   if (!session.authenticated && googleLink) return <GoogleConfirmation id={googleLink} />;
@@ -957,29 +976,28 @@ export function App() {
     setMembersOpen(null); setNewRoom(false); setAddingAgent(false); setConfirmLogout(false);
     openRoom(room);
     const generation = jumpGeneration.current;
-    const fetched: Message[][] = [];
-    let before: string | undefined;
+    const fetched: TimelineItem[][] = [];
+    let before: TimelineItem | undefined;
     try {
       do {
-        const query: string = before ? '?before=' + encodeURIComponent(before) : '';
-        const page: { messages: Message[]; has_more: boolean } = await request(`/rooms/${room}/messages${query}`);
+        const page = await request<TimelinePage>(timelinePath(room, before));
         if (generation !== jumpGeneration.current || activeRoomRef.current !== room) return;
-        fetched.push(page.messages);
-        if (page.messages.some(m => m.id === message)) {
-          const history = fetched.reverse().flat();
-          historyLoaded.current = true;
-          setHasOlder(page.has_more);
-          setMessages(previous => {
-            const byId = new Map(history.map(m => [m.id, m]));
-            for (const m of previous) if (m.room_id === room && (m.seq < history[0].seq || m.seq > history[history.length - 1].seq)) byId.set(m.id, m);
-            return [...byId.values()].sort((a, b) => a.seq - b.seq);
+        fetched.push(page.items);
+        if (page.items.some(item => item.id === message)) {
+          const items = fetched.reverse().flat();
+          setTimeline(previous => {
+            const last = items[items.length - 1];
+            const end = previous.items.findIndex(item => item.room_id === room && item.id === last.id);
+            const loaded = updateTimeline(previous, { items, has_more: page.has_more });
+            return end < 0 ? loaded : { ...loaded, items: [...loaded.items, ...previous.items.slice(end + 1)] };
           });
           setFocus({ room, message });
           found?.();
           return;
         }
-        const first = page.messages[0];
-        before = page.has_more && first && (seq === null || first.seq > seq) ? first.id : undefined;
+        const first: TimelineItem | undefined = page.items[0];
+        // Events with the target's anchor sequence follow that message.
+        before = page.has_more && first && (seq === null || first.seq > seq || (first.seq === seq && !isMessage(first))) ? first : undefined;
       } while (before);
       setError('この通知の発言は表示できません。');
     } catch (cause) {
@@ -998,7 +1016,7 @@ export function App() {
   else if (tab === 'notifications') content = <Notifications items={notifications} onOpen={openNotice} />;
   else if (tab === 'account') content = <AccountSettings user={session.user} operator={session.operator} section={accountSection} onSelect={openAccountSection} onBack={closeAccountSection} />;
   else if (inviteCode) content = <InviteView code={inviteCode} onAccept={(id) => { run(loadRooms()); openRoom(id); }} onCancel={openInbox} />;
-  else if (currentDetail) content = <Chat onRepliesRead={refreshNotices} refreshHistory={() => run(loadRoom(currentDetail.room.id))} key={currentDetail.room.id} focus={focus} user={session.user} detail={currentDetail} messages={messages} hasOlder={hasOlder} loadingOlder={loadingOlder} onOlder={() => void loadOlder()} onSend={send} onReact={react} onAgentChanged={() => run(Promise.all([loadAgents(), loadRoom(currentDetail.room.id)]))} onEdit={(message, body) => void modify(message, body)} onDelete={(message) => void modify(message)} onReport={(message) => void report(message)} onBlock={(message) => void block(message)} />;
+  else if (currentDetail) content = <Chat onRepliesRead={refreshNotices} refreshHistory={() => run(loadRoom(currentDetail.room.id))} key={currentDetail.room.id} focus={focus} user={session.user} detail={currentDetail} items={timeline.items} hasOlder={timeline.has_more} loadingOlder={loadingOlder} onOlder={() => void loadOlder()} onSend={send} onReact={react} onAgentChanged={() => run(Promise.all([loadAgents(), loadRoom(currentDetail.room.id)]))} onEdit={(message, body) => void modify(message, body)} onDelete={(message) => void modify(message)} onReport={(message) => void report(message)} onBlock={(message) => void block(message)} />;
   else if (joinCandidate && activeId === joinCandidate.id) content = <div className="welcome-panel"><RoomFaces room={joinCandidate} /><h1>{joinCandidate.name}</h1><p>{joinCandidate.host_account} · {accessLabel(joinCandidate.access_mode)}</p><button className="primary-button" onClick={() => void joinPublicRoom(joinCandidate.id)}>ルームに参加</button></div>;
   else if (activeId) content = <div className="welcome-panel" role="status"><p>{error ? '会話を開けませんでした。' : '会話を読み込み中…'}</p></div>;
   else content = <RoomInbox rooms={rooms} loaded={roomsLoaded} onOpen={openRoom} onCreate={createRoom} />;

@@ -15,7 +15,7 @@ import { changeTags, parseTags, readTags, writeTags, directoryPage } from './dir
 import { agentDirectoryChanged, broadcastDirectory, roomDirectoryChanged, messageDirectoryChanged } from './directory-hub';
 import { publicAccessEnabled } from './public-access';
 import { roomProfile } from './room-profiles';
-import { recordHumanReads, roomMessagePage } from './messages';
+import { recordHumanReads, roomMessagePage, roomTimelinePage } from './messages';
 
 type Context = { Bindings: Bindings; Variables: { session: Session; user: User } };
 export const api = new Hono<Context>();
@@ -474,6 +474,7 @@ api.get('/rooms/:id/reply-status', async c => {
 api.get('/rooms/:id/messages', async (c) => {
   const user = c.get('user');
   const room = await requireHumanMember(c.env, user, c.req.param('id'));
+  if (c.req.query('view') === 'timeline') return c.json(await roomTimelinePage(c.env, user.id, room.id, c.req.query('before')));
   return c.json(await roomMessagePage(c.env, user.id, room.id, c.req.query('since'), c.req.query('before')));
 });
 

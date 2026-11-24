@@ -795,6 +795,47 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.ok((await notice(owner, sibling)).read_at);
   assert.equal((await notice(owner, firstReply)).read_at, readAt);
   assert.equal((await notice(owner, mention)).read_at, null);
+  await t.test('agent membership events stay ordered, paginated and visible only to the room audience', async () => {
+    const registeredRoom = (await owner('/rooms', 'POST', { name: '会話履歴', access_mode: 'registered' })).data.id;
+    const path = '/rooms/' + registeredRoom;
+    const timeline = path + '/messages?view=timeline';
+    assert.equal((await member(timeline)).response.status, 403);
+    assert.equal((await guest('/public' + timeline)).response.status, 404);
+    await member(path + '/join', 'POST');
+    const agentId = (await member('/agents', 'POST', { name: '参加テスト', handle: 'room-agent', platform: 'Muse' })).data.id;
+    const join = () => member(path + '/agents', 'POST', { agent_id: agentId });
+    const leave = () => member(path + '/agents/' + agentId, 'DELETE');
+    assert.equal((await join()).response.status, 201);
+    assert.equal((await join()).response.status, 409);
+    const text = await postAs(owner, registeredRoom, '会話の途中');
+    await member('/agents/' + agentId, 'PATCH', { name: '変更後' });
+    const joined = (await owner(path)).data.members.find((m: { agent_id: string }) => m.agent_id === agentId);
+    assert.equal((await owner(path + '/members/' + joined.id, 'DELETE')).response.status, 200);
+    assert.equal((await leave()).response.status, 404);
+    const original = (await owner(timeline)).data.items;
+    assert.deepEqual(original.map((e: { action?: string; body?: string }) => e.action ?? e.body), ['joined', '会話の途中', 'left']);
+    assert.equal(original[0].agent_name, '参加テスト');
+    assert.equal(original[2].agent_name, '変更後');
+    for (let i = 0; i < 25; i++) {
+      assert.equal((await join()).response.status, 201);
+      assert.equal((await leave()).response.status, 200);
+    }
+    const latest = (await owner(timeline)).data;
+    assert.equal(latest.items.length, 50);
+    assert.equal(latest.has_more, true);
+    const first = latest.items[0];
+    const older = (await owner(timeline + '&before=' + first.seq + '.' + first.event_order)).data;
+    assert.deepEqual(older.items, original);
+    assert.equal(older.has_more, false);
+    assert.deepEqual((await owner(path + '/messages')).data.messages.map((m: {id:string}) => m.id), [text]);
+    assert.equal((await owner('/rooms')).data.rooms.find((r: {id:string}) => r.id === registeredRoom).unread_count, 0);
+    await member('/blocks', 'POST', { account_name: 'takatoshi' });
+    assert.deepEqual((await owner(timeline)).data.items.map((m: {id:string}) => m.id), [text]);
+    assert.equal((await member(timeline)).data.items.some((m: {id:string}) => m.id === text), false);
+    await member('/blocks/' + ownerId, 'DELETE');
+    await join();
+    assert.equal((await owner(path, 'DELETE')).response.status, 200);
+  });
 });
 
 test('room media, stickers, ranges, reactions and deletion respect room visibility', { timeout: 120_000 }, async (t) => {

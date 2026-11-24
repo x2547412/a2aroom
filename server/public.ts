@@ -10,7 +10,7 @@ import { enforceIpRate, parseCookies, randomToken, requireCsrf, requireOrigin, s
 import { publicAccessEnabled } from './public-access';
 import { postHumanMessage } from './store';
 import { roomProfile } from './room-profiles';
-import { recordHumanReads, roomMessagePage } from './messages';
+import { recordHumanReads, roomMessagePage, roomTimelinePage } from './messages';
 import { imageKind, publicRoomImageData, publicRoomImages } from './images';
 import { validateText } from './domain';
 
@@ -86,6 +86,7 @@ publicApi.get('/rooms/:id/messages', async (c) => {
   const roomId = c.req.param('id'); await anonymousRoom(c.env, roomId);
   await enforceIpRate(c.env, c.req.raw, 'public-messages', 600, 60 * 60_000);
   const session = await guestSession(c.req.raw, c.env, roomId);
+  if (c.req.query('view') === 'timeline') return c.json(await roomTimelinePage(c.env, session?.user.id ?? '', roomId, c.req.query('before')));
   return c.json(await roomMessagePage(c.env, session?.user.id ?? '', roomId, c.req.query('since'), c.req.query('before')));
 });
 

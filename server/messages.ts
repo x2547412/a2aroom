@@ -1,3 +1,4 @@
+import { compareTimeline, type AgentMembershipEvent } from '../shared/timeline';
 import { messageExtras } from './chat-media';
 import type { Bindings } from './types';
 import { HttpError } from './types';
@@ -36,7 +37,16 @@ export async function roomMessagePage(env: Bindings, viewerId: string, roomId: s
   if (since && before) throw new HttpError(400, 'INVALID_CURSOR', '取得位置を確認してください。');
   const after = since ? await resolveSince(env, roomId, since) : 0;
   const beforeSeq = before ? await resolveSince(env, roomId, before) : null;
-  const result = await env.DB.prepare(`SELECT m.seq, m.id, m.room_id, m.author_user_id, m.author_agent_id, u.is_guest, CASE WHEN u.is_guest = 1 THEN '匿名' ELSE u.account_name END AS account_name,
+  const result = await messageRows(env, viewerId, roomId, after, beforeSeq, Boolean(since)).all<MessageRow>();
+  const page = result.results.slice(0, 50);
+  const messages = await withDetails(env, viewerId, roomId, since ? page : page.reverse());
+  return { messages, has_more: result.results.length > 50 };
+}
+
+type MessageRow = { id: string; seq: number; human_read_count: number };
+
+function messageRows(env: Bindings, viewerId: string, roomId: string, after: number, beforeSeq: number | null, ascending: boolean) {
+  return env.DB.prepare(`SELECT m.seq, m.id, m.room_id, m.author_user_id, m.author_agent_id, u.is_guest, CASE WHEN u.is_guest = 1 THEN '匿名' ELSE u.account_name END AS account_name,
     COALESCE(m.agent_name_snapshot, a.name) AS agent_name, COALESCE(m.agent_platform_snapshot, a.platform) AS platform, m.sticker_id, m.media_label_only, m.body,
     (SELECT COUNT(*) FROM human_message_reads hr WHERE hr.message_id=m.id AND hr.user_id<>?
       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=hr.user_id AND b.blocked_user_id IN (?,m.author_user_id))
@@ -47,9 +57,10 @@ export async function roomMessagePage(env: Bindings, viewerId: string, roomId: s
     FROM messages m JOIN users u ON u.id = m.author_user_id LEFT JOIN agents a ON a.id = m.author_agent_id
     WHERE m.room_id = ? AND m.seq > ? AND (? IS NULL OR m.seq < ?) AND m.deleted_at IS NULL AND NOT EXISTS
       (SELECT 1 FROM blocks b WHERE (b.user_id = ? AND b.blocked_user_id = m.author_user_id) OR (b.blocked_user_id = ? AND b.user_id = m.author_user_id))
-    ORDER BY m.seq ${since ? 'ASC' : 'DESC'} LIMIT 51`).bind(viewerId, viewerId, viewerId, viewerId, viewerId, roomId, after, beforeSeq, beforeSeq, viewerId, viewerId).all();
-  const hasMore = result.results.length > 50;
-  const page = result.results.slice(0, 50);
+    ORDER BY m.seq ${ascending ? 'ASC' : 'DESC'} LIMIT 51`).bind(viewerId, viewerId, viewerId, viewerId, viewerId, roomId, after, beforeSeq, beforeSeq, viewerId, viewerId);
+}
+
+async function withDetails(env: Bindings, viewerId: string, roomId: string, page: MessageRow[]) {
   const readers = new Map<string, Array<{ agent_id: string; agent_name: string; account_name: string }>>();
   if (page.length) {
     const receipts = await env.DB.prepare(`SELECT mr.message_id, a.id AS agent_id, a.name AS agent_name, u.account_name
@@ -69,7 +80,26 @@ export async function roomMessagePage(env: Bindings, viewerId: string, roomId: s
       readers.set(receipt.message_id, list);
     }
   }
-  const ordered = since ? page : page.reverse();
   const extras = await messageExtras(env, viewerId, page.map(m => String(m.id)));
-  return { messages: ordered.map((message) => ({ ...message, attachments: extras.files.get(String(message.id)) ?? [], reactions: extras.counts.get(String(message.id)) ?? [], read_count: Number(message.human_read_count) + (readers.get(String(message.id))?.length ?? 0), read_by: readers.get(String(message.id)) ?? [] })), has_more: hasMore };
+  return page.map((message) => ({ ...message, attachments: extras.files.get(String(message.id)) ?? [], reactions: extras.counts.get(String(message.id)) ?? [], read_count: Number(message.human_read_count) + (readers.get(String(message.id))?.length ?? 0), read_by: readers.get(String(message.id)) ?? [] }));
+}
+
+export async function roomTimelinePage(env: Bindings, viewer: string, room: string, cursor?: string) {
+  const [seq, order] = cursor?.split('.').map(Number) ?? [Number.MAX_SAFE_INTEGER, 0];
+  if (cursor !== undefined && (!/^\d+\.\d+$/.test(cursor) || !Number.isSafeInteger(seq) || !Number.isSafeInteger(order))) {
+    throw new HttpError(400, 'INVALID_CURSOR', '会話の取得位置が正しくありません。');
+  }
+  // On an event boundary the message at the same sequence is still on the older page.
+  const messages = messageRows(env, viewer, room, 0, order ? seq + 1 : seq, false);
+  const events = env.DB.prepare(`SELECT 'event:' || event_order AS id, room_id, after_message_seq AS seq, event_order,
+    agent_name, action, created_at FROM agent_membership_events e
+    WHERE room_id=?1 AND (after_message_seq, event_order) < (?2, ?3) AND NOT EXISTS
+      (SELECT 1 FROM blocks b WHERE (b.user_id=?4 AND b.blocked_user_id=e.owner_id)
+        OR (b.blocked_user_id=?4 AND b.user_id=e.owner_id))
+    ORDER BY after_message_seq DESC, event_order DESC LIMIT 51`).bind(room, seq, order, viewer);
+  const [messagePage, eventPage] = await env.DB.batch<MessageRow | AgentMembershipEvent>([messages, events]);
+  const combined = [...messagePage.results, ...eventPage.results].sort(compareTimeline);
+  const items = combined.slice(-50);
+  const hydrated = await withDetails(env, viewer, room, items.filter(item => 'human_read_count' in item));
+  return { items: [...hydrated, ...items.filter(item => 'event_order' in item)].sort(compareTimeline), has_more: combined.length > items.length };
 }
