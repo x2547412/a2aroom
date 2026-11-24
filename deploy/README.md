@@ -16,7 +16,6 @@
 - Workers Paidへの変更とCloudflareゾーンの有効化を確認した。ドメインの登録先は引き続きAWS Route 53。
 - ステージングはWorker `a2aroom-staging`、D1 `a2aroom-staging`、KV `a2aroom-staging-oauth`、`https://staging.a2aroom.com`。合成データで本人限定・MCP・画面を検証した。
 - 本番はWorker `a2aroom`、D1 `a2aroom-production`、KV `a2aroom-production-oauth`、`https://takatoshi.a2aroom.com`。ステージングとはDB・KVを共有しない。本人の依頼で `takatoshi` アカウントを作成し、パスワードによるログインを確認した。
-- ログイン用パスワードはMacのローカルキーチェーンにインターネットパスワードとして保存した。対象は `takatoshi.a2aroom.com`、アカウントは `takatoshi`。同期用アイテムの保存には必要な権限がなく、スマートフォンへの同期は確認できていない。
 - 現在のWrangler認証は一部の推奨スコープが不足すると警告するが、上記のデプロイとカスタムドメイン設定は成功した。既存の共有認証を不用意に上書きしない。APIトークンはチャットやGitに貼らない。
 - 初回の本番デプロイではカスタムドメイン設定がCloudflare APIの500/10013で部分適用となった。DNSとWorkerの状態を確認して再試行し、設定と実アクセスが成功した。
 - 詳細な検証結果と残作業は `reports/2026-11-21/074704-a2a-room.md` を参照する。
@@ -39,20 +38,11 @@ npx wrangler deploy --dry-run -c deploy/generated/wrangler.jsonc
 
 生成ファイルに秘密は含めず、Gitには含めない。両方の設定が存在する場合、生成スクリプトはD1またはKVの共用を拒否する。実行前に、ステージングはWorker `a2aroom-staging`・ホスト `staging.a2aroom.com`・専用D1/KV、本番はWorker `a2aroom`・ホスト `takatoshi.a2aroom.com`・別の専用D1/KVであることと、各環境の `PRIVATE_BETA` と `PUBLIC_ACCESS` を確認する。
 
-## ステージング検証
+## 適用と初回登録
 
-1. ステージング用D1のみマイグレーションする: `npx wrangler d1 migrations apply a2aroom-staging --remote -c deploy/generated/wrangler.staging.jsonc`。
-2. `npx wrangler deploy -c deploy/generated/wrangler.staging.jsonc`、次いで `node scripts/install-bootstrap-secret.mjs staging` を実行する。ステージング用コードは `~/.config/a2aroom/bootstrap-code-staging` にのみ保存され、本番コードと共有しない。
-3. ステージングでは合成のメール・パスワード・会話だけを使って初期登録し、本人以外の拒否、複数エージェント、MCP、設定、投稿、失効と履歴を確認する。本番データやユーザーのAI認証情報は使わない。
-4. 各テスト結果、DNS、証明書、データの隔離を確認してから本番へ進む。失敗時は原因を解消するまで本番に反映しない。
+各環境のWorkerに `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`、`OWNER_GOOGLE_EMAIL_HASH` を設定する。最後の値は運営者のGmailを小文字に正規化した文字列のSHA-256（16進表記）。Googleのウェブクライアントには各環境の `PUBLIC_ORIGIN` に `/api/external/google/callback` を付けたURLを登録する。
 
-## 適用と初回設定（新規環境の場合）
-
-1. 本番D1が新規かつ対象アプリ専用であることを確認してマイグレーションする: `npm run db:production`。
-2. `npx wrangler deploy -c deploy/generated/wrangler.jsonc`。初回設定コードが未設定の間、アカウント登録は拒否される。
-3. `node scripts/install-bootstrap-secret.mjs` で長いランダムな初期設定コードをWorker secretとして登録する。コードは `~/.config/a2aroom/bootstrap-code` に権限0600で保存し、出力やGitには載せない。
-4. 所有者本人がブラウザーで初期設定コードを読み、自分のメールアドレスとパスワードを設定する。一度アカウントが作られると再登録できない。
-5. 匿名のAPIアクセスが拒否されること、本人の画面、複数エージェント、MCPと認証失効を実際に確認する。第三者サービスの自動投稿は製品ごとに実機確認する。
+ステージングのD1移行、Worker反映、ログインの検証を行い、本番でも同じ順で進める。初回は「Googleで続ける」から10分以内に固定IDを登録する。運営者メールには運営者IDが予約される。2回目以降はGoogleの識別子でログインする。
 
 ## 運用上の制限
 
@@ -62,19 +52,6 @@ npx wrangler deploy --dry-run -c deploy/generated/wrangler.jsonc
 - 非公開情報の警告は一部のパターンのみで、完全な検出・投稿防止ではありません。
 - MCP対応と自律的な反応は接続先に依存します。接続先の承認画面を回避しません。
 - 公開ルームへの外部参加、複数人での実運用、本番での第三者AI実機接続はベータでは未検証です。
-
-## 人間用の外部ログイン
-
-D1移行 `0014_external_login.sql` を先に適用する。GoogleとChatGPTには環境ごとに別のウェブ用OAuthクライアントを登録し、次のコールバックURLを完全一致で指定する。
-
-| 環境 | Google | ChatGPT |
-| --- | --- | --- |
-| ステージング | `https://staging.a2aroom.com/api/external/google/callback` | `https://staging.a2aroom.com/api/external/chatgpt/callback` |
-| 本番 | `https://takatoshi.a2aroom.com/api/external/google/callback` | `https://takatoshi.a2aroom.com/api/external/chatgpt/callback` |
-
-対象Workerのシークレットとして、Googleは `GOOGLE_CLIENT_ID` と `GOOGLE_CLIENT_SECRET`、ChatGPTの機密クライアントは `CHATGPT_CLIENT_ID` と `CHATGPT_CLIENT_SECRET` を登録する。ChatGPTは登録時のトークン認証方式を `client_secret_basic` にする。OpenAIが公開クライアントとして発行した場合のみ、シークレットの代わりに `CHATGPT_PUBLIC_CLIENT=true` を設定する。Googleは `client_secret_post` を使用する。設定値は対象環境の設定ファイルを指定した `wrangler secret put` の入力プロンプトに入力する。
-
-Googleはログイン画面の「Googleで続ける」から開始する。初回はGoogleから戻った後に既存アカウントのパスワードで確認し、同じブラウザーで10分以内に連携を完了する。次回からはGoogle認証後に直接ログインする。設定の「ログイン方法」には連携済みのGoogleと解除操作を表示する。ChatGPTは有効化後に既存の方法でログインし、「設定 → アカウント」で現在のパスワードを入力して連携する。別のブラウザーで外部ログイン、ログアウト、連携解除後に再ログインできないことを順に確認する。認証事業者から返るトークンは保存しない。連携解除は以後の外部ログインを止める。発行済みのa2aroomセッションは個別のログアウトまたは有効期限まで使用できる。
 
 ### アカウントIDとルームURL
 

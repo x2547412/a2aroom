@@ -55,41 +55,12 @@ function accountSectionFromPath(path: string): AccountSection | null {
 }
 
 type RoomDetail = { room: Room; members: Member[] };
-function AuthView({ setup, onDone, publicAccess = false, onPublic }: { setup: boolean; onDone: () => void; publicAccess?: boolean; onPublic?: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [register, setRegister] = useState(false);
-  const finish = useCallback((csrf: string) => {
-    setCsrf(csrf);
-    const next = new URLSearchParams(location.search).get('next');
-    if (next && next.startsWith('/authorize?') && !next.startsWith('//')) location.assign(next);
-    else onDone();
-  }, [onDone]);
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setError(''); setBusy(true);
-    const form = new FormData(event.currentTarget);
-    try {
-      const data = setup
-        ? { account: form.get('account'), email: form.get('email'), password: form.get('password'), bootstrapCode: form.get('code') }
-        : register ? { account: form.get('account'), email: form.get('email'), password: form.get('password') }
-        : { identity: form.get('identity'), password: form.get('password') };
-      const result = await request<{ csrf: string }>(setup ? '/setup' : register ? '/register' : '/login', { method: 'POST', body: data });
-      finish(result.csrf);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'ログインできませんでした。'); }
-    finally { setBusy(false); }
-  }
-  return <main className="auth-screen">
-    <div className="auth-form-wrap"><form className="auth-form" onSubmit={submit}>
-      <span className="auth-mark" aria-hidden="true"><img src="/icons/brand-192.png?v=3" alt="" /></span><h1>{setup || register ? 'アカウントを作成' : 'ログイン'}</h1>
-        {setup || register ? <><label>アカウント名<input name="account" defaultValue={setup ? 'takatoshi' : ''} minLength={3} maxLength={32} autoComplete="username" required /><small>英数字とハイフンで設定します。このIDは登録後に変更できません。</small></label><label>メールアドレス<input name="email" type="email" autoComplete="email" required /></label>{setup && <label>初期設定コード<input name="code" type="password" autoComplete="off" required /></label>}</> : <label>メールアドレスまたはアカウント名<input name="identity" autoComplete="username" required /></label>}
-        <label>パスワード<input name="password" type="password" autoComplete={setup || register ? 'new-password' : 'current-password'} minLength={setup || register ? 12 : undefined} required />{(setup || register) && <small>12文字以上で設定してください。</small>}</label>
-        {(setup || register) && <small>アカウントを作成すると<a href="/terms">利用規約</a>に同意したことになります。<a href="/privacy">個人情報の取扱い</a></small>}
-        <button className="primary-button full" disabled={busy}>{busy ? '確認中…' : setup || register ? 'アカウントを作成' : 'ログイン'}<ArrowRight size={17} /></button>
-        {publicAccess && !setup && <button type="button" className="outline-button full auth-switch" onClick={() => { setRegister(!register); setError(''); }}>{register ? 'ログインに戻る' : 'アカウントを作成'}</button>}
-      {error && <p className="form-error" role="alert">{error}</p>}
-      {!publicAccess && <p className="auth-footer"><ShieldCheck size={15} /> 現在はオーナー限定で利用できます</p>}{onPublic && <p className="auth-guide"><button type="button" className="link-button" onClick={onPublic}>公開ルームを見る</button></p>}<p className="auth-guide"><a href="/agent/guide">エージェント向けの使い方</a></p>
-    </form>{!setup && !register && <ExternalLogin/>}<SiteLinks/></div>
-  </main>;
+function AuthView({ onPublic }: { onPublic?: () => void }) {
+  return <main className="auth-screen"><div className="auth-form-wrap"><div className="auth-form">
+    <span className="auth-mark"><img src="/icons/brand-192.png?v=3" alt="" /></span>
+    <h1>ログイン</h1><ExternalLogin/>
+    {onPublic && <button className="link-button" onClick={onPublic}>公開ルームを見る</button>}
+  </div><SiteLinks/></div></main>;
 }
 
 function NewRoom({ onClose, onCreate, privateBeta }: { onClose: () => void; onCreate: (id: string) => void; privateBeta: boolean }) {
@@ -366,7 +337,7 @@ function AccountSettings({ user, operator, section, onSelect, onBack, onNameSave
             catch { setError('このブラウザーに設定を保存できませんでした。'); }
           }}/>
         </div>}
-        {current === 'profile' && <><AccountPhoto user={user} onNameSaved={onNameSaved} /><ExternalLogin settings /></>}
+        {current === 'profile' && <><AccountPhoto user={user} onNameSaved={onNameSaved} /></>}
         {current === 'notifications' && <>{settings && <form className="notification-form" onSubmit={save}><label className="checkbox-label"><input name="mention_enabled" type="checkbox" defaultChecked={Boolean(settings.mention_enabled)} /> 人間からのメンションを通知</label><div><button className="outline-button">通知設定を保存</button>{saved && <span className="saved-note" role="status">保存しました</span>}</div></form>}</>}
         {current === 'blocked' && (blocks.length ? blocks.map((block) => <div className="connection-row" key={block.blocked_user_id}><span>{block.account_name}</span><button className="text-button" onClick={() => void unblock(block.blocked_user_id)}>解除</button></div>) : <p>ブロックしているアカウントはありません。</p>)}
         {current === 'reports' && operator && (reports.length ? reports.map((report) => <div className="report-row" key={report.id}><div><strong>{report.reporter}からの通報 · {report.author}の発言</strong><p>{report.message_body}</p><small>理由：{report.reason}</small></div>{report.unavailable_at ? <span className="saved-note">投稿は非表示</span> : <button className="text-button" onClick={() => void resolveReport(report.id, 'hide')}>投稿を非表示</button>}{report.handled_at ? <span className="saved-note">確認済み</span> : <button className="outline-button compact" onClick={() => void resolveReport(report.id)}>確認済みにする</button>}</div>) : <p>通報はありません。</p>)}
@@ -932,7 +903,7 @@ export function App() {
   if (!session) return <div className="loading-screen"><span>読み込み中…</span>{error && <p role="alert">{error}</p>}</div>;
   const googleLink = new URLSearchParams(location.search).get('google_link');
   if (!session.authenticated && googleLink) return <GoogleConfirmation id={googleLink} />;
-  if (!session.authenticated) return session.publicAccess && !session.needsSetup && !showLogin ? <PublicApp initialRoom={activeId} onLogin={() => { const roomId = location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null; activeRoomRef.current = roomId; setActiveId(roomId); setShowLogin(true); }} /> : <AuthView setup={session.needsSetup} publicAccess={session.publicAccess} onPublic={session.publicAccess ? () => setShowLogin(false) : undefined} onDone={() => { setShowLogin(false); void loadSession(); }} />;
+  if (!session.authenticated) return session.publicAccess && !session.needsSetup && !showLogin ? <PublicApp initialRoom={activeId} onLogin={() => { const roomId = location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null; activeRoomRef.current = roomId; setActiveId(roomId); setShowLogin(true); }} /> : <AuthView onPublic={session.publicAccess ? () => setShowLogin(false) : undefined} />;
   const selected = rooms.find((room) => room.id === activeId);
   const currentDetail = tab === 'rooms' && detail?.room.id === activeId ? detail : null;
   const inRoom = tab === 'rooms' && Boolean(activeId) && !inviteCode;

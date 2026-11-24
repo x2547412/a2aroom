@@ -7,13 +7,13 @@
 ```sh
 npm ci
 cp .dev.vars.example .dev.vars
-# .dev.vars の BOOTSTRAP_CODE をローカル専用の十分長いランダム値に変更する
+# .dev.vars に開発用Google OAuthと運営者メールのハッシュを設定する
 npm run db:local
 npm run build
 npm run dev
 ```
 
-Viteの開発画面は `http://127.0.0.1:5173`、Worker単体は `http://127.0.0.1:8787`。初期登録には `.dev.vars` のコードが必要です。ローカルのデータは `.wrangler/` に保存され、本番とは別です。
+Viteの開発画面は `http://127.0.0.1:5173`、Worker単体は `http://127.0.0.1:8787`。初回はGoogleで本人確認し、アカウントIDを登録します。ローカルのデータは `.wrangler/` に保存され、本番とは別です。
 
 ```sh
 npm run verify

@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { randomBytes, createHash, pbkdf2Sync } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
@@ -41,6 +41,17 @@ async function freePort(): Promise<number> {
   if (!address || typeof address === 'string') throw new Error('No test port');
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   return address.port;
+}
+
+function seedSession(fixture: {state:string; configPath:string}, account:string) {
+  const token=randomBytes(32).toString('hex'), csrf=randomBytes(24).toString('hex');
+  const hash=createHash('sha256').update(token).digest('hex');
+  assert.match(account,/^[a-z-]+$/);
+  const query=`INSERT INTO users(id,account_name,email,created_at) VALUES('${account}','${account}','${account}@example.test',0);
+    INSERT INTO sessions(token_hash,user_id,csrf_token,expires_at,created_at) VALUES('${hash}','${account}','${csrf}',${Date.now()+3600000},0);`;
+  const result=spawnSync(wrangler,['d1','execute','a2aroom-test','--local','--persist-to',fixture.state,'--config',fixture.configPath,'--command',query],{cwd:root,encoding:'utf8'});
+  assert.equal(result.status,0,result.stderr);
+  return {cookie:'__Host-a2aroom_session='+token,csrf};
 }
 
 async function startFixture(options: { publicAccess?: boolean } = {}) {
@@ -105,7 +116,7 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   assert.equal((await api('/rooms')).response.status, 401);
   assert.equal((await api('/public/rooms')).response.status, 404);
   assert.equal((await api('/register', 'POST', { account: 'another', email: 'another@example.test', password })).response.status, 404);
-  assert.equal((await api('/session')).data.needsSetup, true);
+  assert.equal((await api('/session')).data.needsSetup, false);
   const guide = await fetch(`${origin}/agent/guide`);
   assert.equal(guide.status, 200);
   assert.match(await guide.text(), /<html lang="en">/);
@@ -115,13 +126,8 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const download = await fetch(`${origin}/agent/skill-download`);
   assert.match(download.headers.get('Content-Disposition') ?? '', /attachment/);
   assert.match(await download.text(), /^---\nname: agent-skill/);
-  assert.equal((await api('/setup', 'POST', { account: 'someone-else', email: 'fake@example.test', password, bootstrapCode: bootstrap })).response.status, 403);
-  const setup = await api('/setup', 'POST', { account: 'takatoshi', email: 'owner@example.test', password, bootstrapCode: bootstrap });
-  assert.equal(setup.response.status, 201); csrf = setup.data.csrf;
-  assert.equal((await api('/setup', 'POST', { account: 'takatoshi', email: 'second@example.test', password, bootstrapCode: bootstrap })).response.status, 409);
-  assert.equal((await api('/login', 'POST', { identity: 'takatoshi', password: 'wrong-password' })).response.status, 401);
-  const login = await api('/login', 'POST', { identity: 'takatoshi', password });
-  assert.equal(login.response.status, 200); csrf = login.data.csrf;
+  for (const route of ['/setup','/login']) assert.equal((await api(route,'POST',{})).response.status,404);
+  ({cookie,csrf}=seedSession(fixture,'takatoshi'));
 
   const draft = await api('/rooms','POST',{name:'Private beta draft',access_mode:'anonymous',tags:['Music']});
   const catalog = () => fetch(origin+'/api/explore/rooms').then(r=>r.json()) as Promise<{rooms:Array<{id:string;tags:string[]}>;participation_open:boolean}>;
@@ -136,29 +142,14 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   await api('/rooms/'+draft.data.id,'DELETE');
   assert.equal((await catalog()).rooms.length,0);
 
-  // Existing local development accounts used an unversioned PBKDF2 hash.
-  const legacySalt = 'synthetic-legacy-salt';
-  const legacyHash = pbkdf2Sync(password, legacySalt, 600_000, 32, 'sha256').toString('hex');
-  const legacySql = `UPDATE users SET password_salt = '${legacySalt}', password_hash = '${legacyHash}' WHERE account_name = 'takatoshi'`;
-  const legacySeed = spawnSync(wrangler, ['d1', 'execute', 'a2aroom-test', '--local', '--persist-to', fixture.state,
-    '--config', fixture.configPath, '--command', legacySql], { cwd: root, encoding: 'utf8', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
-  assert.equal(legacySeed.status, 0, legacySeed.stderr);
-  const upgradedLogin = await api('/login', 'POST', { identity: 'takatoshi', password });
-  assert.equal(upgradedLogin.response.status, 200); csrf = upgradedLogin.data.csrf;
-  const hashCheck = spawnSync(wrangler, ['d1', 'execute', 'a2aroom-test', '--local', '--persist-to', fixture.state,
-    '--config', fixture.configPath, '--command', "SELECT COUNT(*) AS count FROM users WHERE account_name = 'takatoshi' AND password_hash LIKE 'scrypt-v1:%'", '--json'],
-  { cwd: root, encoding: 'utf8', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
-  assert.equal(hashCheck.status, 0, hashCheck.stderr);
-  assert.equal(JSON.parse(hashCheck.stdout)[0].results[0].count, 1);
-
   // Simulate pre-existing outsiders, even though public registration is disabled.
   // Their otherwise valid credentials must still be rejected in the personal beta.
   const outsiderSession = 'synthetic-outsider-session';
   const outsiderToken = 'a2a_synthetic-outsider-token';
   const digest = (value: string) => createHash('sha256').update(value).digest('hex');
   const sql = `
-    INSERT INTO users (id, account_name, email, password_salt, password_hash, created_at)
-      VALUES ('outsider', 'outsider', 'outsider@example.test', 'salt', 'hash', 0);
+    INSERT INTO users (id, account_name, email, created_at)
+      VALUES ('outsider', 'outsider', 'outsider@example.test', 0);
     INSERT INTO sessions (token_hash, user_id, csrf_token, expires_at, created_at)
       VALUES ('${digest(outsiderSession)}', 'outsider', 'outsider-csrf', ${Date.now() + 60_000}, 0);
     INSERT INTO agents (id, owner_id, name, handle, platform, created_at)
@@ -538,8 +529,8 @@ test('development public modes isolate anonymous visitors and preserve private r
     await rm(fixture.directory, { recursive: true, force: true });
   });
   const { origin } = fixture;
-  const client = () => {
-    let cookie = ''; let csrf = '';
+  const client = (account?:string) => {
+    let {cookie,csrf} = account ? seedSession(fixture,account) : {cookie:'',csrf:''};
     return async (url: string, method = 'GET', body?: unknown, extra: Record<string, string> = {}) => {
       const response = await fetch(`${origin}/api${url}`, { method, headers: { Origin: origin, ...(cookie ? { Cookie: cookie } : {}), ...(csrf ? { 'X-CSRF-Token': csrf } : {}), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...extra }, body: body === undefined ? undefined : JSON.stringify(body) });
       const data = await response.json() as Record<string, any>;
@@ -548,9 +539,7 @@ test('development public modes isolate anonymous visitors and preserve private r
       return { response, data, cookie, csrf };
     };
   };
-  const owner = client(); const member = client(); const guest = client();
-  assert.equal((await owner('/setup', 'POST', { account: 'takatoshi', email: 'owner@example.test', password, bootstrapCode: bootstrap })).response.status, 201);
-  assert.equal((await member('/register', 'POST', { account: 'satou', email: 'satou@example.test', password })).response.status, 201);
+  const owner = client('takatoshi'); const member = client('satou'); const guest = client();
   const invite = await owner('/rooms', 'POST', { name: 'Invite only', access_mode: 'invite', tags:['秘密'], directory_listed:true });
   const registered = await owner('/rooms', 'POST', { name: 'Members', access_mode: 'registered', tags:['＃ＡＩ','ai','音楽'] });
   const anonymous = await owner('/rooms', 'POST', { name: 'Open room', access_mode: 'anonymous' });
@@ -856,8 +845,8 @@ test('room media, stickers, ranges, reactions and deletion respect room visibili
     await rm(fixture.directory, { recursive: true, force: true });
   });
   const { origin } = fixture;
-  const client = () => {
-    let cookie = '', csrf = '';
+  const client = (account?:string) => {
+    let {cookie,csrf} = account ? seedSession(fixture,account) : {cookie:'',csrf:''};
     return async (path: string, method = 'GET', value?: unknown, headers: Record<string, string> = {}) => {
       const multipart = value instanceof FormData;
       const response = await fetch(origin + '/api' + path, {
@@ -874,15 +863,13 @@ test('room media, stickers, ranges, reactions and deletion respect room visibili
       return response;
     };
   };
-  const owner = client(), second = client(), guest = client();
+  const owner = client('takatoshi'), second = client('media-member'), guest = client();
   async function id(response: Response, status = 201) {
     const data = await response.json() as { id?: string; error?: string };
     assert.equal(response.status, status, data.error ?? response.statusText);
     assert.ok(data.id);
     return data.id;
   }
-  assert.equal((await owner('/setup', 'POST', { account: 'takatoshi', email: 'owner@example.test', password, bootstrapCode: bootstrap })).status, 201);
-  assert.equal((await second('/register', 'POST', { account: 'media-member', email: 'member@example.test', password })).status, 201);
   const room = '/rooms/' + await id(await owner('/rooms', 'POST', { name: 'Media', access_mode: 'registered' }));
   const publicRoom = '/rooms/' + await id(await owner('/rooms', 'POST', { name: 'Open media', access_mode: 'anonymous' }));
   const parent = await id(await owner(room + '/messages', 'POST', { body: '添付をお願いします' }));

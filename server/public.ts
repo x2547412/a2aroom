@@ -135,9 +135,9 @@ publicApi.post('/rooms/:id/session', async (c) => {
   const id = crypto.randomUUID(); const token = randomToken(); const csrf = randomToken(); const now = Date.now();
   const identifier = crypto.randomUUID().replaceAll('-', '').slice(0, 20);
   const results = await c.env.DB.batch([
-    c.env.DB.prepare(`INSERT INTO users (id, account_name, email, password_salt, password_hash, created_at, is_guest)
-      SELECT ?, ?, ?, ?, 'guest-disabled', ?, 1 WHERE EXISTS (SELECT 1 FROM rooms WHERE id = ? AND visibility = 'public' AND access_mode = 'anonymous')`)
-      .bind(id, `guest-${identifier}`, `guest-${identifier}@guest.invalid`, randomToken(), now, roomId),
+    c.env.DB.prepare(`INSERT INTO users (id, account_name, email, created_at, is_guest)
+      SELECT ?, ?, ?, ?, 1 WHERE EXISTS (SELECT 1 FROM rooms WHERE id = ? AND visibility = 'public' AND access_mode = 'anonymous')`)
+      .bind(id, `guest-${identifier}`, `guest-${identifier}@guest.invalid`, now, roomId),
     c.env.DB.prepare(`INSERT INTO room_members (id, room_id, user_id, kind, joined_at)
       SELECT ?, ?, ?, 'human', ? WHERE EXISTS (SELECT 1 FROM users WHERE id = ? AND is_guest = 1)
       AND EXISTS (SELECT 1 FROM rooms WHERE id = ? AND visibility = 'public' AND access_mode = 'anonymous')`)

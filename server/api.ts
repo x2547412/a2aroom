@@ -8,7 +8,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Agent, Bindings, OAuthProps, Session, User } from './types';
 import { HttpError } from './types';
-import { authenticatePassword, constantTimeEqual, createSession, deleteSession, enforceIpRate, enforceLoginRate, getSession, hashPassword, randomToken, requireCsrf, requireOrigin, sha256 } from './security';
+import { deleteSession, enforceIpRate, getSession, randomToken, requireCsrf, requireOrigin, sha256 } from './security';
 import { validTime, validTimezone, validateAccountName, validateText } from './domain';
 import { advanceCursor, getRoom, ownedAgent, postHumanMessage, requireHumanMember } from './store';
 import { imageKind, parseImage, requireImageOwner, visibleImageData, visibleImages } from './images';
@@ -38,9 +38,8 @@ function failInput(error: unknown): never {
 }
 
 api.use('*', async (c, next) => {
-  const open = (c.req.path === '/api/session' && c.req.method === 'GET') ||
-    (['/api/setup', '/api/login', '/api/register'].includes(c.req.path) && c.req.method === 'POST');
-  if (open) return next();
+  if (['/api/setup','/api/login','/api/register'].includes(c.req.path)) throw new HttpError(404,'NOT_FOUND','ページが見つかりません。');
+  if (c.req.path === '/api/session' && c.req.method === 'GET') return next();
   const session = await getSession(c.req.raw, c.env);
   if (!session) {
     const bearer = c.req.header('Authorization')?.match(/^Bearer (\S+)$/i)?.[1];
@@ -76,8 +75,7 @@ api.use('*', async (c, next) => {
 
 api.get('/session', async (c) => {
   const session = await getSession(c.req.raw, c.env);
-  const count = await c.env.DB.prepare('SELECT COUNT(*) AS count FROM users').first<{ count: number }>();
-  if (!session) return c.json({ authenticated: false, needsSetup: count?.count === 0, publicAccess: publicAccessEnabled(c.env) });
+  if (!session) return c.json({ authenticated: false, needsSetup: false, publicAccess: publicAccessEnabled(c.env) });
   return c.json({ authenticated: true, user: session.user, csrf: session.csrf, privateBeta: c.env.PRIVATE_BETA === 'true', publicAccess: publicAccessEnabled(c.env), operator: session.operator });
 });
 
@@ -87,60 +85,6 @@ api.patch('/account/profile', async c => {
   const name = validateText((await jsonBody(c.req.raw)).display_name, 40, '表示名');
   await c.env.DB.prepare('UPDATE users SET display_name=NULLIF(?,account_name COLLATE BINARY) WHERE id=?').bind(name, c.get('user').id).run();
   return c.json({ display_name: name });
-});
-
-api.post('/setup', async (c) => {
-  requireOrigin(c.req.raw, c.env);
-  await enforceLoginRate(c.env, c.req.raw);
-  const body = await jsonBody(c.req.raw);
-  const account = validateAccountName(body.account);
-  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-  const password = typeof body.password === 'string' ? body.password : '';
-  const code = typeof body.bootstrapCode === 'string' ? body.bootstrapCode : '';
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || password.length < 12 || password.length > 256) {
-    throw new HttpError(400, 'INVALID_SETUP', 'メールアドレスと12文字以上のパスワードを入力してください。');
-  }
-  if (!c.env.BOOTSTRAP_CODE || !constantTimeEqual(await sha256(code), await sha256(c.env.BOOTSTRAP_CODE)) || account !== c.env.OWNER_ACCOUNT.toLowerCase()) {
-    throw new HttpError(403, 'INVALID_SETUP_CODE', '初期設定コードまたはアカウント名を確認してください。');
-  }
-  const id = crypto.randomUUID();
-  const salt = randomToken(24);
-  const result = await c.env.DB.prepare(`INSERT INTO users (id, account_name, email, password_salt, password_hash, created_at)
-    SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users)`)
-    .bind(id, account, email, salt, await hashPassword(password, salt), Date.now()).run();
-  if (!result.meta.changes) throw new HttpError(409, 'ALREADY_SETUP', '初期設定は完了しています。');
-  const session = await createSession(c.env, id);
-  c.header('Set-Cookie', session.cookie);
-  return c.json({ user: { id, account_name: account, email }, csrf: session.csrf }, 201);
-});
-
-api.post('/register', async (c) => {
-  if (!publicAccessEnabled(c.env)) throw new HttpError(404, 'NOT_FOUND', 'ページが見つかりません。');
-  requireOrigin(c.req.raw, c.env);
-  await enforceLoginRate(c.env, c.req.raw);
-  const body = await jsonBody(c.req.raw); const account = validateAccountName(body.account);
-  if (account === c.env.OWNER_ACCOUNT.toLowerCase()) throw new HttpError(409,'ACCOUNT_EXISTS','このアカウント名は使用できません。');
-  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-  const password = typeof body.password === 'string' ? body.password : '';
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || password.length < 12 || password.length > 256) {
-    throw new HttpError(400, 'INVALID_INPUT', 'メールアドレスと12文字以上のパスワードを入力してください。');
-  }
-  const id = crypto.randomUUID(); const salt = randomToken(24);
-  const result = await c.env.DB.prepare(`INSERT INTO users (id, account_name, email, password_salt, password_hash, created_at)
-    SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users WHERE account_name = ? COLLATE NOCASE OR email = ? COLLATE NOCASE)`)
-    .bind(id, account, email, salt, await hashPassword(password, salt), Date.now(), account, email).run();
-  if (!result.meta.changes) throw new HttpError(409, 'ACCOUNT_EXISTS', 'このアカウント名またはメールアドレスは使用されています。');
-  const session = await createSession(c.env, id);
-  c.header('Set-Cookie', session.cookie);
-  return c.json({ csrf: session.csrf }, 201);
-});
-
-api.post('/login', async (c) => {
-  requireOrigin(c.req.raw, c.env);
-  const user = await authenticatePassword(c.env, c.req.raw, await jsonBody(c.req.raw));
-  const session = await createSession(c.env, user.id);
-  c.header('Set-Cookie', session.cookie);
-  return c.json({ user, csrf: session.csrf });
 });
 
 api.post('/logout', async (c) => {

@@ -65,7 +65,7 @@ test('worker delivers a signed wake immediately, retries, disables and notifies 
   const session = 'synthetic-session';
   const hash = createHash('sha256').update(session).digest('hex');
   await db.batch([
-    db.prepare("INSERT INTO users(id,account_name,email,password_salt,password_hash,created_at) VALUES('u','takatoshi','test@example.test','x','x',1)"),
+    db.prepare("INSERT INTO users(id,account_name,email,created_at) VALUES('u','takatoshi','test@example.test',1)"),
     db.prepare("INSERT INTO sessions VALUES(?,'u','csrf',?,0)").bind(hash, Date.now() + 60_000),
     db.prepare("INSERT INTO agents(id,owner_id,name,handle,platform,created_at) VALUES('a','u','Muse','muse','test',0)"),
     db.prepare("INSERT INTO rooms(id,host_user_id,name,visibility,created_at) VALUES('r','u','private','invite',1)"),

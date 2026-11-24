@@ -1,15 +1,12 @@
 import { configuredOwnerId } from './account-names';
 import { directoryAppOrigin, directorySessionPath } from '../shared/directory';
 import { isDirectoryHost, publicAccessEnabled } from './public-access';
-import { scryptSync } from 'node:crypto';
 import type { Bindings, Session } from './types';
 import { HttpError } from './types';
 
 const encoder = new TextEncoder();
 const SESSION_COOKIE = '__Host-a2aroom_session';
 const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
-const LEGACY_PASSWORD_ITERATIONS = 600_000;
-const SCRYPT_PREFIX = 'scrypt-v1:';
 
 export function contentSecurityPolicy({ formOrigin, directoryHome = false }: { formOrigin?: string; directoryHome?: boolean } = {}): string {
   // Redirect origins come from registered OAuth clients. Reject CSP metacharacters
@@ -38,44 +35,6 @@ export function constantTimeEqual(a: string, b: string): boolean {
   const length = Math.max(aa.length, bb.length);
   for (let i = 0; i < length; i++) mismatch |= (aa[i] ?? 0) ^ (bb[i] ?? 0);
   return mismatch === 0;
-}
-
-export async function hashPassword(password: string, salt: string): Promise<string> {
-  // OWASP's 32 MiB scrypt profile also fits within the Workers scrypt cost limit.
-  const hash = scryptSync(password, salt, 32, { N: 32_768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 });
-  return `${SCRYPT_PREFIX}${hash.toString('hex')}`;
-}
-
-export async function verifyPassword(password: string, salt: string, stored: string): Promise<{ valid: boolean; needsUpgrade: boolean }> {
-  if (!/^[a-f0-9]{64}$/.test(stored)) {
-    return { valid: constantTimeEqual(await hashPassword(password, salt), stored), needsUpgrade: false };
-  }
-  // Compatibility for development databases created before scrypt was introduced.
-  // A successful login upgrades the legacy hash; new deployments start with an empty DB.
-  const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
-  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: encoder.encode(salt), iterations: LEGACY_PASSWORD_ITERATIONS }, key, 256);
-  const candidate = Array.from(new Uint8Array(bits), (byte) => byte.toString(16).padStart(2, '0')).join('');
-  return { valid: constantTimeEqual(candidate, stored), needsUpgrade: true };
-}
-
-export async function authenticatePassword(env: Bindings, request: Request, body: Record<string, unknown>) {
-  await enforceLoginRate(env, request);
-  const identity = typeof body.identity === 'string' ? body.identity.trim().toLowerCase() : '';
-  const password = typeof body.password === 'string' ? body.password : '';
-  if (identity.length > 254 || password.length > 256) throw new HttpError(400, 'INVALID_LOGIN', 'ログイン情報を確認してください。');
-  const row = await env.DB.prepare(`SELECT id, account_name, email, password_salt, password_hash FROM users
-    WHERE is_guest = 0 AND (account_name=? COLLATE NOCASE OR email = ? COLLATE NOCASE) AND (? <> 'true' OR id=${configuredOwnerId})`).bind(identity, identity, env.PRIVATE_BETA, env.OWNER_ACCOUNT)
-    .first<{id:string;account_name:string;email:string;password_salt:string;password_hash:string}>();
-  const verification = await verifyPassword(password, row?.password_salt ?? 'a2aroom-constant-dummy-salt', row?.password_hash ?? `scrypt-v1:${'0'.repeat(64)}`);
-  if (!row || !verification.valid) {
-    throw new HttpError(401, 'INVALID_LOGIN', 'ログイン情報を確認してください。');
-  }
-  if (verification.needsUpgrade) {
-    const salt = randomToken(24);
-    await env.DB.prepare('UPDATE users SET password_salt = ?, password_hash = ? WHERE id = ? AND password_hash = ?')
-      .bind(salt, await hashPassword(password, salt), row.id, row.password_hash).run();
-  }
-  return {id:row.id, account_name:row.account_name, email:row.email};
 }
 
 export function parseCookies(header: string | null): Record<string, string> {
@@ -160,8 +119,4 @@ export async function enforceIpRate(env: Bindings, request: Request, bucket: str
     SELECT ?, ? WHERE (SELECT COUNT(*) FROM login_attempts WHERE subject_hash = ? AND created_at > ?) < ?`)
     .bind(key, now, key, now - windowMs, limit).run();
   if (!result.meta.changes) throw new HttpError(429, 'LOGIN_RATE_LIMIT', 'しばらく待ってから再度お試しください。');
-}
-
-export async function enforceLoginRate(env: Bindings, request: Request): Promise<void> {
-  return enforceIpRate(env, request, 'login', 8, 15 * 60_000);
 }

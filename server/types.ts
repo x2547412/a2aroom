@@ -11,15 +11,12 @@ export type Bindings = {
   ASSETS: Fetcher;
   ENVIRONMENT: string;
   PRIVATE_BETA: string;
+  OWNER_GOOGLE_EMAIL_HASH?: string;
   OWNER_ACCOUNT: string;
   PUBLIC_ORIGIN: string;
   DEV_ORIGIN?: string;
-  BOOTSTRAP_CODE?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
-  CHATGPT_CLIENT_ID?: string;
-  CHATGPT_CLIENT_SECRET?: string;
-  CHATGPT_PUBLIC_CLIENT?: string;
   PUBLIC_ACCESS?: string;
 };
 

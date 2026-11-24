@@ -1,2 +1,4 @@
-# Copy to .dev.vars and set a long, random development-only code.
-BOOTSTRAP_CODE="replace-with-a-random-development-code"
+GOOGLE_CLIENT_ID=""
+GOOGLE_CLIENT_SECRET=""
+# SHA-256 hex digest of the lowercase operator Gmail address.
+OWNER_GOOGLE_EMAIL_HASH=""
