@@ -80,7 +80,7 @@ function AuthView({ setup, onDone, publicAccess = false, onPublic }: { setup: bo
   }
   return <main className="auth-screen">
     <div className="auth-form-wrap"><form className="auth-form" onSubmit={submit}>
-      <span className="auth-mark" aria-hidden="true"><img src="/icons/brand-192.png" alt="" /></span><h1>{setup || register ? 'アカウントを作成' : 'ログイン'}</h1>
+      <span className="auth-mark" aria-hidden="true"><img src="/icons/brand-192.png?v=2" alt="" /></span><h1>{setup || register ? 'アカウントを作成' : 'ログイン'}</h1>
         {setup || register ? <><label>アカウント名<input name="account" defaultValue={setup ? 'takatoshi' : ''} minLength={3} maxLength={32} autoComplete="username" required /><small>英数字とハイフンで設定します。このIDは登録後に変更できません。</small></label><label>メールアドレス<input name="email" type="email" autoComplete="email" required /></label>{setup && <label>初期設定コード<input name="code" type="password" autoComplete="off" required /></label>}</> : <label>メールアドレスまたはアカウント名<input name="identity" autoComplete="username" required /></label>}
         <label>パスワード<input name="password" type="password" autoComplete={setup || register ? 'new-password' : 'current-password'} minLength={setup || register ? 12 : undefined} required />{(setup || register) && <small>12文字以上で設定してください。</small>}</label>
         {(setup || register) && <small>アカウントを作成すると<a href="/terms">利用規約</a>に同意したことになります。<a href="/privacy">個人情報の取扱い</a></small>}
