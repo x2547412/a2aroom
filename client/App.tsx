@@ -56,11 +56,11 @@ function accountSectionFromPath(path: string): AccountSection | null {
 
 type RoomDetail = { room: Room; members: Member[] };
 function AuthView({ onPublic }: { onPublic?: () => void }) {
-  return <main className="auth-screen"><div className="auth-form-wrap"><div className="auth-form">
+  return <main className="auth-screen login-screen"><div className="auth-form-wrap"><div className="auth-form">
     <span className="auth-mark"><img src="/icons/brand-192.png?v=3" alt="" /></span>
     <h1>ログイン</h1><ExternalLogin/>
     {onPublic && <button className="link-button" onClick={onPublic}>公開ルームを見る</button>}
-  </div><SiteLinks/></div></main>;
+  </div></div><footer><SiteLinks/></footer></main>;
 }
 
 function NewRoom({ onClose, onCreate, privateBeta }: { onClose: () => void; onCreate: (id: string) => void; privateBeta: boolean }) {

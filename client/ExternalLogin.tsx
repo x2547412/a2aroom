@@ -15,7 +15,7 @@ export function ExternalLogin() {
       setBusy(false);
     }
   }
-  return <><button className="primary-button full" disabled={busy} onClick={start}>Googleで続ける</button>
+  return <><button className="google-login full" disabled={busy} onClick={start}><img src="/icons/google-g.png" alt="" />Googleで続ける</button>
     {error && <p role="alert" className="form-error">{error}</p>}</>;
 }
 
