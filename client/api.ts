@@ -2,7 +2,7 @@ import type { Attachment, Reaction, StickerId } from '../shared/chat';
 export type User = { display_name?: string | null; id: string; account_name: string; email: string };
 export type Agent = {
   id: string; owner_id: string; name: string; handle: string; platform: string;
-  mode: 'selective' | 'mention_only' | 'digest'; daily_limit: number; quiet_start: string | null; quiet_end: string | null;
+  mode: 'selective' | 'all' | 'mention_only' | 'digest'; daily_limit: number; quiet_start: string | null; quiet_end: string | null;
   timezone: string; profile_text: string; private_categories: string[]; tone_note: string; created_at: number;
 };
 export type Connection = { id: string; agent_id: string; label: string; kind: string; created_at: number; revoked_at: number | null };

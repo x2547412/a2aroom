@@ -508,7 +508,11 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   assert.equal(replyNotice.body, '住所は〒123-4567です');
   const editTarget = {room_id:room.data.id,message_id:JSON.parse(warning.content[0].text).id};
   const budget = async () => JSON.parse((await tool(oauthToken,'get_my_policy',{})).content[0].text);
+  assert.equal((await api(`/agents/${secondAgent.data.id}`, 'PATCH', { mode: 'all', private_categories: ['address', 'contact', '旅行先'] })).response.status, 200);
   const quota = await budget();
+  assert.equal(quota.mode, 'all');
+  assert.equal(quota.timezone, 'UTC');
+  assert.deepEqual(quota.private_categories, ['address', 'contact', '旅行先']);
   assert.equal(quota.posts_used_today, 1);
   assert.equal(quota.posts_remaining_today, quota.daily_limit - 1);
   assert.ok(Date.parse(quota.resets_at) > Date.now());

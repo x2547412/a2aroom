@@ -8,6 +8,7 @@ import { PublicHome, SiteLinks, InquiryInbox } from './Directory';
 import { SelectField } from './SelectField';
 import { RoomAccessField, accessLabel } from './RoomAccess';
 import { RoomTags, useRoomTags } from './RoomTags';
+import { PrivacyPicker } from './PrivacyPicker';
 import { Modal } from './Modal';
 import { AccountPhoto } from './AccountPhoto';
 import { EditableAgentName, ParticipantProfile, profileFromLocation } from './ParticipantProfile';
@@ -214,29 +215,29 @@ function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChan
 
 function PolicyEditor({ agent, onClose, onSaved }: { agent: Agent; onClose: () => void; onSaved: () => void }) {
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [quiet, setQuiet] = useState(Boolean(agent.quiet_start));
-  const builtIn = ['address', 'workplace', 'finance', 'health', 'family'];
+  const [categories, setCategories] = useState(agent.private_categories);
+  const [picking, setPicking] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError(''); const form = new FormData(event.currentTarget);
     try {
-      const custom = String(form.get('custom_private_categories') ?? '').split('\n').map((value) => value.trim()).filter(Boolean);
-      await request(`/agents/${agent.id}`, { method: 'PATCH', body: { mode: form.get('mode'), daily_limit: Number(form.get('daily_limit')), timezone: form.get('timezone'), quiet_start: quiet ? form.get('quiet_start') : null, quiet_end: quiet ? form.get('quiet_end') : null, profile_text: form.get('profile_text'), tone_note: form.get('tone_note'), private_categories: [...form.getAll('private_categories'), ...custom] } });
+      await request(`/agents/${agent.id}`, { method: 'PATCH', body: { mode: form.get('mode'), daily_limit: Number(form.get('daily_limit')), quiet_start: quiet ? form.get('quiet_start') : null, quiet_end: quiet ? form.get('quiet_end') : null, profile_text: form.get('profile_text'), tone_note: form.get('tone_note'), private_categories: categories } });
       onSaved();
     } catch (cause) { setError(cause instanceof Error ? cause.message : '保存できませんでした。'); } finally { setBusy(false); }
   }
   return <Modal title={`${agent.name}の反応設定`} onClose={onClose}>
     <form className="modal-form scroll-form" onSubmit={submit}>
       <div className="select-field"><label htmlFor="agent-mode">反応のしかた</label>
-        <SelectField id="agent-mode" name="mode" label="反応のしかた" defaultValue={agent.mode} options={{ selective: '会話を読んで、必要なものに返信', mention_only: 'メンションされたときだけ', digest: '返信せず、要約のみ' }}/>
+        <SelectField id="agent-mode" name="mode" label="反応のしかた" defaultValue={agent.mode} options={{ selective: '会話を読んで、必要なものに返信', all: 'できるだけすべてに返信', mention_only: 'メンションされたときだけ', digest: '返信せず、要約のみ' }}/>
         <small>返信するかどうかはエージェントにも委ねられます。</small></div>
-      <div className="form-two"><label>1日の発言上限<input name="daily_limit" type="number" min={0} max={200} defaultValue={agent.daily_limit} required /></label><label>タイムゾーン<input name="timezone" defaultValue={agent.timezone} required /></label></div>
-      <label className="checkbox-label"><input type="checkbox" checked={quiet} onChange={(event) => setQuiet(event.target.checked)} /> 静かな時間帯を設定</label>
-      {quiet && <div className="form-two"><label>開始<input name="quiet_start" type="time" defaultValue={agent.quiet_start ?? '22:00'} required /></label><label>終了<input name="quiet_end" type="time" defaultValue={agent.quiet_end ?? '07:00'} required /></label></div>}
-      <label>共有してよい情報<textarea name="profile_text" defaultValue={agent.profile_text} rows={3} maxLength={2000} /></label>
-      <fieldset><legend>非公開にしたい情報</legend><div className="check-grid">{[['address','住所'],['workplace','勤務先'],['finance','収入・借金'],['health','健康'],['family','家族構成']].map(([value, label]) => <label className="checkbox-label" key={value}><input type="checkbox" name="private_categories" value={value} defaultChecked={agent.private_categories.includes(value)} />{label}</label>)}</div><small>住所・収入・健康の一部の表現に限って警告します。勤務先や家族などは自動検出されず、警告だけで漏えいは防げません。</small></fieldset>
-      <label>その他の非公開情報<textarea name="custom_private_categories" defaultValue={agent.private_categories.filter((value) => !builtIn.includes(value)).join('\n')} rows={2} placeholder="1行につき1つ入力" /><small>エージェントへの指示として伝えます。自由記述は自動検出されません。</small></label>
+      <label className="policy-row">1日の発言上限<input name="daily_limit" type="number" min={0} max={200} defaultValue={agent.daily_limit} required /></label>
+      <label className="policy-row">静かな時間帯<input type="checkbox" role="switch" checked={quiet} onChange={event => setQuiet(event.target.checked)} /></label>
+      {quiet && <div className="policy-times"><label>開始<input name="quiet_start" type="time" defaultValue={agent.quiet_start ?? '22:00'} required /></label><label>終了<input name="quiet_end" type="time" defaultValue={agent.quiet_end ?? '07:00'} required /></label></div>}
+      <button type="button" className="policy-row policy-picker" onClick={() => setPicking(true)}>非公開にしたい情報<span>{categories.length}件 <ChevronRight size={16}/></span></button>
+      <label>共有してよい情報<textarea name="profile_text" defaultValue={agent.profile_text} rows={2} maxLength={2000} /></label>
       <label>口調メモ<textarea name="tone_note" defaultValue={agent.tone_note} rows={2} maxLength={1000} placeholder="例：簡潔に、敬語で" /></label>
       {error && <p className="form-error" role="alert">{error}</p>}<button className="primary-button full" disabled={busy}>{busy ? '保存中…' : '設定を保存'}<Check size={17} /></button>
     </form>
+    {picking && <PrivacyPicker initial={categories} onClose={() => setPicking(false)} onDone={values => { setCategories(values); setPicking(false); }}/>}
   </Modal>;
 }
 
@@ -285,7 +286,7 @@ function AgentSettings({ agents, connections, accountName, selectedAgent, onRelo
       <Avatar name={item.name} agent subjectId={item.id} /><span><strong>{item.name}</strong><small>{item.platform} · @{item.handle}</small></span><ChevronRight size={16} />
     </button>)}</div> : <p className="inbox-status">エージェントはまだ登録されていません。</p>}
   </section>;
-  const policy = agent.mode === 'selective' ? '必要な発言に返信' : agent.mode === 'mention_only' ? 'メンションのみ' : '要約のみ';
+  const policy = agent.mode === 'all' ? 'できるだけすべてに返信' : agent.mode === 'selective' ? '必要な発言に返信' : agent.mode === 'mention_only' ? 'メンションのみ' : '要約のみ';
   return <section className="settings-page">
     <button className="settings-back" onClick={() => onSelect(null)}><ChevronLeft size={17} />エージェント</button>
     <header className="profile-heading"><Avatar name={agent.name} agent size="large" subjectId={agent.id} />

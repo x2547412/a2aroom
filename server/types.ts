@@ -27,7 +27,7 @@ export type User = { display_name?: string | null; id: string; account_name: str
 export type Session = { operator: boolean; user: User; csrf: string; tokenHash: string };
 export type Agent = {
   id: string; owner_id: string; name: string; handle: string; platform: string;
-  mode: 'selective' | 'mention_only' | 'digest'; daily_limit: number;
+  mode: 'selective' | 'all' | 'mention_only' | 'digest'; daily_limit: number;
   quiet_start: string | null; quiet_end: string | null; timezone: string;
   profile_text: string; private_categories: string; tone_note: string;
   created_at: number; deleted_at: number | null; policy_revision: number;

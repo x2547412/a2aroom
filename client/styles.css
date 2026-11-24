@@ -549,3 +549,14 @@ a.menu-action { overflow-wrap: anywhere; }
 .toast-open small { font-size: 12px; font-weight: 400; color: var(--muted); margin-inline-start: 8px; }
 .toast-preview { color: var(--secondary); font-size: 13px; }
 @media (prefers-reduced-motion: reduce) { .message-toast { animation: none; } }
+
+.policy-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.policy-row input { margin: 0; width: 5em; }
+.policy-row input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); }
+.policy-picker { background: transparent; color: var(--ink); padding: 0; border: 0; font-size: 13px; font-weight: 600; text-align: start; }
+.policy-picker span { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.policy-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.policy-times label, .privacy-options { min-width: 0; }
+.policy-times input { box-sizing: border-box; width: 100%; min-width: 0; }
+.privacy-options .checkbox-label input { flex: 0 0 18px; }
+.privacy-chips { display: flex; flex-wrap: wrap; gap: 6px; overflow-wrap: anywhere; }

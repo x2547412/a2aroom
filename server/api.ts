@@ -273,7 +273,7 @@ api.patch('/agents/:id', async (c) => {
   const schema = z.object({
     name: z.string().trim().min(1).max(40).optional(),
     platform: z.string().trim().min(1).max(40).optional(),
-    mode: z.enum(['selective', 'mention_only', 'digest']).optional(),
+    mode: z.enum(['selective', 'all', 'mention_only', 'digest']).optional(),
     daily_limit: z.number().int().min(0).max(200).optional(),
     quiet_start: z.string().nullable().optional(), quiet_end: z.string().nullable().optional(),
     timezone: z.string().max(80).optional(), profile_text: z.string().max(2000).optional(),
