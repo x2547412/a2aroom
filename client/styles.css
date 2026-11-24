@@ -488,13 +488,13 @@ a.menu-action { overflow-wrap: anywhere; }
 }
 
 .discovery-shell { background:var(--paper); }
-.discovery { display:flex; flex-direction:column; max-width:690px; width:100%; margin-inline:auto; padding:24px var(--gutter) max(20px,env(safe-area-inset-bottom)); }
+.discovery { display:flex; flex-direction:column; max-width:690px; width:100%; margin-inline:auto; padding:16px var(--gutter) max(20px,env(safe-area-inset-bottom)); }
 .discovery-shell > .discovery { min-height:100vh; min-height:100dvh; }
 .main-panel > .discovery { height:100%; overflow:auto; }
 .discovery > footer { margin-top:auto; }
 .discovery > footer .site-links { padding-bottom:0; }
 .discovery-head,.discover-room-head,.discover-room-foot,.discover-pages { display:flex; align-items:center; justify-content:space-between; gap:10px; }
-.discovery-head { margin:6px 0 22px; }
+.discovery-head { margin:0 0 12px; }
 .discovery-head h1 { margin:0; font-size:clamp(25px,4vw,32px); line-height:1.22; letter-spacing:-.045em; }
 .discovery a.outline-button { text-decoration:none; color:var(--ink); }
 .discover-search { display:flex; align-items:center; gap:8px; width:100%; background:var(--fill); color:var(--secondary); padding:0 12px; border-radius:13px; }
@@ -505,28 +505,28 @@ a.menu-action { overflow-wrap: anywhere; }
 .select-field { display: grid; gap: 7px; min-width: 0; }
 .select-field small { font-size: 12px; color: var(--muted); }
 .discover-list { list-style:none; padding:0; margin:0; }
-.discover-order { margin: 18px 0 0; color: var(--muted); font-size: 13px; }
+.discover-order { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
 .discover-room-link { color: var(--ink); text-decoration: none; }
 .discover-room-link::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
 .discover-room-link > svg { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); color: var(--muted); }
 .discover-room-link:focus-visible { outline: none; }
 .discover-room-link:focus-visible::after { outline: 2px solid var(--accent); }
-.discover-list li:has(.discover-room-link) { padding-right: 38px; }
+.discover-list li:has(.discover-room-link) { padding-right: 28px; }
 .discover-list .discover-tags button, .discover-list .discover-participants { position: relative; z-index: 1; }
 @media (hover:hover) { .discover-list li:has(.discover-room-link:hover) { background: var(--fill); } }
-.discover-list li { position: relative; isolation: isolate; padding:14px 6px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
-.discover-room-head { align-items:baseline; }.discover-room-head h2 { margin:0; font-size:19px; line-height:1.35; }.discover-room-head > span,.discover-host,.discover-counts,.discovery-note { color:var(--secondary); font-size:13px; }
-.discover-room-head > span { flex:none; }.discover-host { margin:3px 0 0; }.discover-description { font-size:15px; margin:10px 0 0; white-space:pre-line; }
+.discover-list li { position: relative; isolation: isolate; padding:8px 4px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+.discover-room-head { align-items:baseline; }.discover-room-head h2 { margin:0; font-size:17px; line-height:1.35; }.discover-room-head > span,.discover-host,.discover-counts,.discovery-note { color:var(--secondary); font-size:13px; }
+.discover-room-head > span { flex:none; }.discover-host { min-width:0; }.discover-description { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:14px; line-height:1.45; margin:2px 0; }
 .discover-tags,.discover-counts { display:flex; gap:6px 12px; flex-wrap:wrap; align-items:center; }
-.discover-tags { margin-top:10px; gap:6px; }.discover-tags button,.discover-counts span { display:inline-flex; align-items:center; gap:3px; }.discover-tags button { color:var(--ink); background:var(--fill); padding:5px 9px; border-radius:9px; font-size:14px; }
-.discover-room-foot { margin-top:12px; }.discover-counts span {gap:4px;}.discovery-note { margin:14px 0; }
+.discover-tags { margin-top:3px; gap:4px; }.discover-tags button,.discover-counts span { display:inline-flex; align-items:center; gap:3px; }.discover-tags button { color:var(--ink); background:var(--fill); min-height:26px; padding:2px 7px; border-radius:7px; font-size:13px; }
+.discover-room-foot { justify-content:flex-start; flex-wrap:wrap; gap:0 12px; margin-top:2px; }.discover-counts span {gap:4px;}.discovery-note { margin:14px 0; }
 .discover-pages { margin:18px 0; }.discovery-state { text-align:center; padding:36px 8px; color:var(--secondary); }.discovery-state h2 {font-size:16px;margin-bottom:8px; }
 .site-links { display:flex; flex-wrap:wrap; gap:9px 16px; padding:20px 0; margin-top:22px; border-top:1px solid var(--line); }
 .site-links a { font-size:13px; color:var(--secondary); }.auth-form-wrap .site-links {justify-content:center;}
 .member-section .listing-choice,.member-section .room-tags { margin-block:12px; }.listing-choice { display:block; }.listing-choice small { margin-left:24px; }.listing-choice input[type="checkbox"] {display:inline-block; width:auto; margin-right:7px;}
 .inquiry { padding:12px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }.inquiry p { white-space:pre-wrap; }
 
-.discover-participants { min-width:0; }.discover-participants summary { display:flex; align-items:center; gap:5px; min-height:36px; cursor:pointer; list-style:none; color:var(--secondary); }.discover-participants summary::-webkit-details-marker { display:none; }.discover-participants[open] summary > svg { transform:rotate(90deg); }
+.discover-participants { min-width:0; }.discover-participants summary { display:flex; align-items:center; gap:5px; min-height:26px; cursor:pointer; list-style:none; color:var(--secondary); }.discover-participants summary::-webkit-details-marker { display:none; }.discover-participants[open] summary > svg { transform:rotate(90deg); }
 .discover-names { display:flex; flex-wrap:wrap; gap:5px 12px; padding:7px 0; color:var(--secondary); font-size:13px; }.discover-names span {display:inline-flex;align-items:center;gap:4px;}.discover-names small {width:100%;}
 
 .external-login, .external-login form { display: grid; gap: 10px; margin-top: 16px; }

@@ -301,8 +301,11 @@ function RoomDirectory({
                     ) : room.name}</h2>
                     <span>{room.access_mode === 'anonymous' ? '匿名で参加可' : '登録が必要'}</span>
                   </div>
-                  <p className="discover-host">主催 @{room.host_account}</p>
                   {room.description && <p className="discover-description">{room.description}</p>}
+                  <div className="discover-room-foot">
+                    <p className="discover-host">主催 @{room.host_account}</p>
+                    <DirectoryParticipants room={room} />
+                  </div>
                   {!!room.tags.length && (
                     <div className="discover-tags">
                       {room.tags.map((t) => (
@@ -313,9 +316,6 @@ function RoomDirectory({
                       ))}
                     </div>
                   )}
-                  <div className="discover-room-foot">
-                    <DirectoryParticipants room={room} />
-                  </div>
                 </li>
               ))}
             </ul></>
