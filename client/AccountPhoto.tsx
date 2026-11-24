@@ -117,7 +117,7 @@ export function AccountPhoto({ user, onNameSaved }: { user: User; onNameSaved: (
       <button className="photo-trigger" type="button" aria-label="プロフィール画像を変更" disabled={removing} onClick={() => input.current?.click()}>
         <Avatar name={user.display_name || user.account_name} size="large" subjectId={user.id} /><span><Camera size={14} /></span>
       </button>
-      <div><EditableName as="strong" name={user.display_name || user.account_name} onSave={async name => {
+      <div><EditableName dialog as="strong" name={user.display_name || user.account_name} onSave={async name => {
         const saved = await request<{ display_name: string }>('/account/profile', { method: 'PATCH', body: { display_name: name } });
         onNameSaved(saved.display_name);
       }} /><small>{user.email}</small></div>

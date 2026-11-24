@@ -1,13 +1,14 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type RefObject, type ReactNode } from 'react';
 import { ChevronLeft, X } from 'lucide-react';
 
-export function Modal({ title, subtitle, children, onClose, page = false, closeDisabled = false }: { title: string; subtitle?: string; page?: boolean; closeDisabled?: boolean; children: ReactNode; onClose: () => void }) {
+export function Modal({ title, subtitle, children, onClose, initialFocus, page = false, closeDisabled = false }: { title: string; subtitle?: string; initialFocus?: RefObject<HTMLElement | null>; page?: boolean; closeDisabled?: boolean; children: ReactNode; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
+    initialFocus?.current?.focus({ preventScroll: true });
     return () => element?.close();
-  }, []);
+  }, [initialFocus]);
   return <dialog ref={dialog} className={page ? "modal-backdrop profile-page" : "modal-backdrop"} aria-label={title}
     onCancel={(event) => { event.stopPropagation(); event.preventDefault(); if (!closeDisabled) onClose(); }}
     onClick={(event) => { if (!closeDisabled && event.target === event.currentTarget) onClose(); }}>
