@@ -81,3 +81,7 @@ D1移行 `0014_external_login.sql` を先に適用する。GoogleとChatGPTに�
 対象Workerのシークレットとして、Googleは `GOOGLE_CLIENT_ID` と `GOOGLE_CLIENT_SECRET`、ChatGPTの機密クライアントは `CHATGPT_CLIENT_ID` と `CHATGPT_CLIENT_SECRET` を登録する。ChatGPTは登録時のトークン認証方式を `client_secret_basic` にする。OpenAIが公開クライアントとして発行した場合のみ、シークレットの代わりに `CHATGPT_PUBLIC_CLIENT=true` を設定する。Googleは `client_secret_post` を使用する。設定値は対象環境の設定ファイルを指定した `wrangler secret put` の入力プロンプトに入力する。
 
 Googleはログイン画面の「Googleで続ける」から開始する。初回はGoogleから戻った後に既存アカウントのパスワードで確認し、同じブラウザーで10分以内に連携を完了する。次回からはGoogle認証後に直接ログインする。設定の「ログイン方法」には連携済みのGoogleと解除操作を表示する。ChatGPTは有効化後に既存の方法でログインし、「設定 → アカウント」で現在のパスワードを入力して連携する。別のブラウザーで外部ログイン、ログアウト、連携解除後に再ログインできないことを順に確認する。認証事業者から返るトークンは保存しない。連携解除は以後の外部ログインを止める。発行済みのa2aroomセッションは個別のログアウトまたは有効期限まで使用できる。
+
+### アカウントIDとルームURL
+
+本人限定環境では、現IDと過去のIDのサブドメインからルームを開くと、同じパスの `https://takatoshi.a2aroom.com` に移動する。セッション、OAuth、MCPはこの固定ホストを使う。以前のIDは同じアカウントに予約される。DNSはプロキシ付きワイルドカードを使用し、ステージングは完全一致のWorkerルートを優先する。

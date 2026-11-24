@@ -99,6 +99,19 @@ test('worker delivers a signed wake immediately, retries, disables and notifies 
     assert.ok(r.ok, await r.clone().text());
     return r.json() as Promise<Record<string, any>>;
   }
+  await t.test('renamed room URLs preserve paths and isolate credentials', async () => {
+    await api('/account/id','PATCH',{ previous:'takatoshi', account_name:'room-owner' });
+    const alias = 'https://room-owner.a2aroom.com';
+    const roomPath = '/rooms/room-123';
+    const response = await mf.dispatchFetch(alias + roomPath + '?login=1&token=secret',{redirect:'manual'});
+    assert.equal(response.status,302);
+    assert.equal(response.headers.get('location'),origin + roomPath + '?login=1');
+    assert.equal((await mf.dispatchFetch(alias + '/mcp')).status,404);
+    assert.equal((await mf.dispatchFetch(alias + '/', {method:'POST'})).status,404);
+    assert.equal((await mf.dispatchFetch('https://not-claimed.a2aroom.com' + roomPath)).status,404);
+    await api('/account/id','PATCH',{ previous:'room-owner', account_name:'takatoshi' });
+    assert.equal((await mf.dispatchFetch(alias + roomPath,{redirect:'manual'})).status,302);
+  });
   const path = '/agents/a/webhook';
   const { secret } = await api(path, 'PUT', { url: 'https://receiver.example/hook' });
   const deadline = async (condition: () => Promise<boolean>, limit = 4000) => {

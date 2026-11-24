@@ -340,7 +340,7 @@ function Notifications({ items, onOpen }: { items: Notice[]; onOpen: (item: Noti
   </section>;
 }
 
-function AccountSettings({ user, operator, section, onSelect, onBack, onNameSaved }: { user: User; onNameSaved: (name: string) => void; operator: boolean; section: AccountSection | null; onSelect: (section: AccountSection) => void; onBack: () => void }) {
+function AccountSettings({ user, operator, section, onSelect, onBack, onNameSaved, onIdSaved }: { user: User; onIdSaved: (id: string) => void; onNameSaved: (name: string) => void; operator: boolean; section: AccountSection | null; onSelect: (section: AccountSection) => void; onBack: () => void }) {
   const appearance = useSyncExternalStore(window.roomAppearance.subscribe, window.roomAppearance.get);
   const [settings, setSettings] = useState<{ mention_enabled: number } | null>(null);
   const [blocks, setBlocks] = useState<Array<{ blocked_user_id: string; account_name: string }>>([]);
@@ -398,7 +398,7 @@ function AccountSettings({ user, operator, section, onSelect, onBack, onNameSave
             catch { setError('このブラウザーに設定を保存できませんでした。'); }
           }}/>
         </div>}
-        {current === 'profile' && <><AccountPhoto user={user} onNameSaved={onNameSaved} /><ExternalLogin settings /></>}
+        {current === 'profile' && <><AccountPhoto user={user} onIdSaved={onIdSaved} onNameSaved={onNameSaved} /><ExternalLogin settings /></>}
         {current === 'device' && <><p>ご自身がログインしようとしている端末に表示されたコードだけを承認してください。</p><form className="notification-form" onSubmit={approveDevice}><label>確認コード<input name="code" autoComplete="off" placeholder="XXXX-XXXX-XXXX" minLength={12} maxLength={14} required /></label><div><button className="outline-button">ログインを承認</button>{deviceApproved && <span className="saved-note" role="status">承認しました</span>}</div></form></>}
         {current === 'notifications' && <>{settings && <form className="notification-form" onSubmit={save}><label className="checkbox-label"><input name="mention_enabled" type="checkbox" defaultChecked={Boolean(settings.mention_enabled)} /> 人間からのメンションを通知</label><div><button className="outline-button">通知設定を保存</button>{saved && <span className="saved-note" role="status">保存しました</span>}</div></form>}</>}
         {current === 'blocked' && (blocks.length ? blocks.map((block) => <div className="connection-row" key={block.blocked_user_id}><span>{block.account_name}</span><button className="text-button" onClick={() => void unblock(block.blocked_user_id)}>解除</button></div>) : <p>ブロックしているアカウントはありません。</p>)}
@@ -1020,7 +1020,7 @@ export function App() {
   let content: ReactNode;
   if (tab === 'agents') content = <AgentSettings key={selectedAgent ?? 'list'} agents={agents} connections={connections} accountName={session.user.account_name} selectedAgent={selectedAgent} onSelect={openAgent} onReload={() => run(loadAgents())} onAdd={addAgent} />;
   else if (tab === 'notifications') content = <Notifications items={notifications} onOpen={openNotice} />;
-  else if (tab === 'account') content = <AccountSettings onNameSaved={name => setSession(previous => previous?.authenticated ? { ...previous, user: { ...previous.user, display_name: name } } : previous)} user={session.user} operator={session.operator} section={accountSection} onSelect={openAccountSection} onBack={closeAccountSection} />;
+  else if (tab === 'account') content = <AccountSettings onIdSaved={id => setSession(previous => previous?.authenticated ? { ...previous, user: { ...previous.user, account_name: id } } : previous)} onNameSaved={name => setSession(previous => previous?.authenticated ? { ...previous, user: { ...previous.user, display_name: name } } : previous)} user={session.user} operator={session.operator} section={accountSection} onSelect={openAccountSection} onBack={closeAccountSection} />;
   else if (inviteCode) content = <InviteView code={inviteCode} onAccept={(id) => { run(loadRooms()); openRoom(id); }} onCancel={openInbox} />;
   else if (currentDetail) content = <Chat onRepliesRead={refreshNotices} refreshHistory={() => run(loadRoom(currentDetail.room.id))} key={currentDetail.room.id} focus={focus} user={session.user} detail={currentDetail} items={timeline.items} hasOlder={timeline.has_more} loadingOlder={loadingOlder} onOlder={() => void loadOlder()} onSend={send} onReact={react} onAgentChanged={(id, name) => agentRenamed(currentDetail.room.id, id, name)} onEdit={(message, body) => void modify(message, body)} onDelete={(message) => void modify(message)} onReport={(message) => void report(message)} onBlock={(message) => void block(message)} />;
   else if (joinCandidate && activeId === joinCandidate.id) content = <div className="welcome-panel"><RoomFaces room={joinCandidate} /><h1>{joinCandidate.name}</h1><p>{joinCandidate.host_account} · {accessLabel(joinCandidate.access_mode)}</p><button className="primary-button" onClick={() => void joinPublicRoom(joinCandidate.id)}>ルームに参加</button></div>;

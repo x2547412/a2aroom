@@ -1,3 +1,4 @@
+import { configuredOwnerId } from './account-names';
 import { cleanupMedia } from './chat-media';
 import { maxUploadBody } from '../shared/chat';
 import { directoryOrigin, directoryAppOrigin, directorySessionPath, publicRoomsUrl } from '../shared/directory';
@@ -113,9 +114,9 @@ function createProvider(origin: string): OAuthProvider<Bindings> {
       if (!token.startsWith('a2a_')) return null;
       const connection = await env.DB.prepare(`SELECT c.id AS connection_id, a.id AS agent_id, a.owner_id, u.account_name
         FROM agent_connections c JOIN agents a ON a.id = c.agent_id JOIN users u ON u.id = a.owner_id
-        WHERE c.token_hash = ? AND c.kind = 'token' AND c.revoked_at IS NULL AND a.deleted_at IS NULL`)
-        .bind(await sha256(token)).first<{ connection_id: string; agent_id: string; owner_id: string; account_name: string }>();
-      if (!connection || (env.PRIVATE_BETA === 'true' && connection.account_name !== env.OWNER_ACCOUNT)) return null;
+        WHERE c.token_hash = ? AND c.kind = 'token' AND c.revoked_at IS NULL AND a.deleted_at IS NULL AND (? <> 'true' OR a.owner_id=${configuredOwnerId})`)
+        .bind(await sha256(token), env.PRIVATE_BETA, env.OWNER_ACCOUNT).first<{ connection_id: string; agent_id: string; owner_id: string; account_name: string }>();
+      if (!connection) return null;
       return { props: { userId: connection.owner_id, agentId: connection.agent_id, connectionId: connection.connection_id, authKind: 'token' }, audience: resource };
     },
   });
@@ -123,6 +124,21 @@ function createProvider(origin: string): OAuthProvider<Bindings> {
 
 export default {
   async fetch(request: Request, env: Bindings, ctx: ExecutionContext): Promise<Response> {
+    const incoming = new URL(request.url);
+    if (env.ENVIRONMENT === 'production' && env.PRIVATE_BETA === 'true' && env.PUBLIC_ORIGIN === directoryAppOrigin
+        && env.DIRECTORY_ORIGIN === directoryOrigin && incoming.hostname !== new URL(directoryAppOrigin).hostname) {
+      const alias = /^([a-z0-9-]{3,32})\.a2aroom\.com$/.exec(incoming.hostname)?.[1];
+      if (alias && incoming.protocol === 'https:' && !incoming.port && ['GET','HEAD'].includes(request.method)
+          && /^\/(?:rooms\/[a-zA-Z0-9-]+)?$/.test(incoming.pathname)) {
+        const claimed = await env.DB.prepare(`SELECT 1 FROM account_names WHERE name=? AND user_id=${configuredOwnerId}`)
+          .bind(alias, env.OWNER_ACCOUNT).first();
+        if (claimed) {
+          const target = new URL(incoming.pathname, directoryAppOrigin);
+          if (incoming.searchParams.get('login') === '1') target.searchParams.set('login', '1');
+          return new Response(null, { status: 302, headers: { Location: target.href, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+        }
+      }
+    }
     try { validateHost(request, env); }
     catch (error) {
       if (error instanceof HttpError) return Response.json({ error: error.code }, { status: error.status });

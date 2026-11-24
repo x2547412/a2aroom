@@ -231,6 +231,18 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const token = tokenResponse.data.token as string;
   assert.match(token, /^a2a_/);
   const ownId = (await api('/session')).data.user.id as string;
+  const changeId = (previous: string, account_name: string) => api('/account/id', 'PATCH', { previous, account_name });
+  assert.equal((await changeId('takatoshi', 'dotted.id')).response.status, 400);
+  assert.equal((await changeId('takatoshi', 'room-owner')).response.status, 200);
+  assert.equal((await changeId('takatoshi', 'stale-update')).response.status, 409);
+  assert.equal((await api('/session')).data.operator, true);
+  assert.equal((await api('/session')).data.user.id, ownId);
+  assert.equal((await api('/admin/reports')).response.status, 200);
+  assert.equal((await rpc(token, 'tools/list')).response.status, 200);
+  assert.equal((await api('/rooms')).data.rooms.some((item: { id: string }) => item.id === room.data.id), true);
+  const relogin = await api('/login', 'POST', { identity: 'room-owner', password });
+  assert.equal(relogin.response.status, 200); csrf = relogin.data.csrf;
+  assert.equal((await changeId('room-owner', 'takatoshi')).response.status, 200);
   const imageData = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
   const imageBody = { mime: 'image/png', data: imageData };
   assert.equal((await api(`/images/user/${ownId}`, 'PUT', imageBody)).response.status, 200);

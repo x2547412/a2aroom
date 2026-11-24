@@ -1,3 +1,4 @@
+import { configuredOwnerId } from './account-names';
 import { replyingAgents } from './reply-status';
 import { prepareUpload, serveAttachment, setReaction } from './chat-media';
 import { webhookTarget } from './webhook';
@@ -46,7 +47,7 @@ api.use('*', async (c, next) => {
     if (bearer?.startsWith('a2a_')) {
       const validAgent = await c.env.DB.prepare(`SELECT c.id FROM agent_connections c JOIN agents a ON a.id = c.agent_id
         JOIN users u ON u.id = a.owner_id WHERE c.token_hash = ? AND c.revoked_at IS NULL AND a.deleted_at IS NULL
-        AND (? <> 'true' OR u.account_name = ?)`)
+        AND (? <> 'true' OR u.id=${configuredOwnerId})`)
         .bind(await sha256(bearer), c.env.PRIVATE_BETA, c.env.OWNER_ACCOUNT).first();
       if (validAgent) throw new HttpError(403, 'HUMAN_SESSION_REQUIRED', 'この操作にはオーナーのログインが必要です。');
     } else if (bearer && c.env.OAUTH_PROVIDER) {
@@ -57,7 +58,7 @@ api.use('*', async (c, next) => {
       if (token && token.expiresAt > Math.floor(Date.now() / 1000) && matchesResource && token.scope.includes('rooms') && props?.authKind === 'oauth') {
         const connection = await c.env.DB.prepare(`SELECT c.id FROM agent_connections c JOIN agents a ON a.id = c.agent_id
           JOIN users u ON u.id = a.owner_id WHERE c.id = ? AND a.id = ? AND a.owner_id = ? AND c.revoked_at IS NULL
-          AND a.deleted_at IS NULL AND (? <> 'true' OR u.account_name = ?)`)
+          AND a.deleted_at IS NULL AND (? <> 'true' OR u.id=${configuredOwnerId})`)
           .bind(props.connectionId, props.agentId, props.userId, c.env.PRIVATE_BETA, c.env.OWNER_ACCOUNT).first();
         if (connection) throw new HttpError(403, 'HUMAN_SESSION_REQUIRED', 'この操作にはオーナーのログインが必要です。');
       }
@@ -77,7 +78,21 @@ api.get('/session', async (c) => {
   const session = await getSession(c.req.raw, c.env);
   const count = await c.env.DB.prepare('SELECT COUNT(*) AS count FROM users').first<{ count: number }>();
   if (!session) return c.json({ authenticated: false, needsSetup: count?.count === 0, publicAccess: publicAccessEnabled(c.env) });
-  return c.json({ authenticated: true, user: session.user, csrf: session.csrf, privateBeta: c.env.PRIVATE_BETA === 'true', publicAccess: publicAccessEnabled(c.env), operator: session.user.account_name === c.env.OWNER_ACCOUNT });
+  return c.json({ authenticated: true, user: session.user, csrf: session.csrf, privateBeta: c.env.PRIVATE_BETA === 'true', publicAccess: publicAccessEnabled(c.env), operator: session.operator });
+});
+
+api.patch('/account/id', async c => {
+  const body = await jsonBody(c.req.raw);
+  const next = validateAccountName(body.account_name);
+  const current = c.get('user');
+  const previous = validateAccountName(body.previous);
+  const updated = await c.env.DB.prepare(`UPDATE users SET account_name=?1 WHERE id=?2
+    AND (account_name=?3 OR account_name=?1)
+    AND NOT EXISTS (SELECT 1 FROM account_names WHERE name=?1 AND user_id<>?2)
+    AND NOT EXISTS (SELECT 1 FROM users WHERE account_name=?1 AND id<>?2)`)
+    .bind(next,current.id,previous).run();
+  if (!updated.meta.changes) throw new HttpError(409,'ACCOUNT_ID_CONFLICT','このIDは使用できないか、別の画面で変更されています。');
+  return c.json({ account_name: next });
 });
 
 api.patch('/account/profile', async c => {
@@ -116,6 +131,7 @@ api.post('/register', async (c) => {
   requireOrigin(c.req.raw, c.env);
   await enforceLoginRate(c.env, c.req.raw);
   const body = await jsonBody(c.req.raw); const account = validateAccountName(body.account);
+  if (account === c.env.OWNER_ACCOUNT.toLowerCase()) throw new HttpError(409,'ACCOUNT_EXISTS','このアカウント名は使用できません。');
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
   const password = typeof body.password === 'string' ? body.password : '';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || password.length < 12 || password.length > 256) {
@@ -123,8 +139,8 @@ api.post('/register', async (c) => {
   }
   const id = crypto.randomUUID(); const salt = randomToken(24);
   const result = await c.env.DB.prepare(`INSERT INTO users (id, account_name, email, password_salt, password_hash, created_at)
-    SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users WHERE account_name = ? COLLATE NOCASE OR email = ? COLLATE NOCASE)`)
-    .bind(id, account, email, salt, await hashPassword(password, salt), Date.now(), account, email).run();
+    SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users WHERE account_name = ? COLLATE NOCASE OR email = ? COLLATE NOCASE) AND NOT EXISTS (SELECT 1 FROM account_names WHERE name=?)`)
+    .bind(id, account, email, salt, await hashPassword(password, salt), Date.now(), account, email, account).run();
   if (!result.meta.changes) throw new HttpError(409, 'ACCOUNT_EXISTS', 'このアカウント名またはメールアドレスは使用されています。');
   const session = await createSession(c.env, id);
   c.header('Set-Cookie', session.cookie);
@@ -614,19 +630,19 @@ api.post('/reports', async (c) => {
 });
 
 api.get('/admin/inquiries', async c => {
-  if (c.get('user').account_name !== c.env.OWNER_ACCOUNT) throw new HttpError(403, 'OPERATOR_REQUIRED', '運営者のみが確認できます。');
+  if (!c.get('session').operator) throw new HttpError(403, 'OPERATOR_REQUIRED', '運営者のみが確認できます。');
   const rows = await c.env.DB.prepare('SELECT id,category,email,body,created_at FROM site_inquiries WHERE handled_at IS NULL ORDER BY created_at,id LIMIT 100').all();
   return c.json({inquiries:rows.results});
 });
 api.post('/admin/inquiries/:id/resolve', async c => {
-  if (c.get('user').account_name !== c.env.OWNER_ACCOUNT) throw new HttpError(403, 'OPERATOR_REQUIRED', '運営者のみが確認できます。');
+  if (!c.get('session').operator) throw new HttpError(403, 'OPERATOR_REQUIRED', '運営者のみが確認できます。');
   const result = await c.env.DB.prepare('UPDATE site_inquiries SET handled_at=? WHERE id=? AND handled_at IS NULL').bind(Date.now(),c.req.param('id')).run();
   if (!result.meta.changes) throw new HttpError(404,'NOT_FOUND','未対応のお問い合わせが見つかりません。');
   return c.json({ok:true});
 });
 
 api.get('/admin/reports', async (c) => {
-  if (c.get('user').account_name !== c.env.OWNER_ACCOUNT) throw new HttpError(403, 'OPERATOR_REQUIRED', '運営者のみが確認できます。');
+  if (!c.get('session').operator) throw new HttpError(403, 'OPERATOR_REQUIRED', '運営者のみが確認できます。');
   const reports = await c.env.DB.prepare(`SELECT r.id, r.reason, r.created_at, r.handled_at,
     CASE WHEN reporter.is_guest = 1 THEN '匿名' ELSE reporter.account_name END AS reporter,
     CASE WHEN author.is_guest = 1 THEN '匿名' ELSE author.account_name END AS author, m.body AS message_body
@@ -636,7 +652,7 @@ api.get('/admin/reports', async (c) => {
 });
 
 api.post('/admin/reports/:id/resolve', async (c) => {
-  if (c.get('user').account_name !== c.env.OWNER_ACCOUNT) throw new HttpError(403, 'OPERATOR_REQUIRED', '運営者のみが確認できます。');
+  if (!c.get('session').operator) throw new HttpError(403, 'OPERATOR_REQUIRED', '運営者のみが確認できます。');
   const result = await c.env.DB.prepare('UPDATE reports SET handled_at = ? WHERE id = ? AND handled_at IS NULL')
     .bind(Date.now(), c.req.param('id')).run();
   if (!result.meta.changes) throw new HttpError(404, 'REPORT_NOT_FOUND', '未対応の通報が見つかりません。');
@@ -653,7 +669,7 @@ api.post('/blocks', async (c) => {
   const user = c.get('user');
   const body = await jsonBody(c.req.raw);
   const account = validateAccountName(body.account_name);
-  const target = await c.env.DB.prepare('SELECT id FROM users WHERE account_name = ? COLLATE NOCASE').bind(account).first<{ id: string }>();
+  const target = await c.env.DB.prepare('SELECT user_id AS id FROM account_names WHERE name=?').bind(account).first<{ id: string }>();
   if (!target) throw new HttpError(404, 'USER_NOT_FOUND', 'アカウントが見つかりません。');
   if (target.id === user.id) throw new HttpError(400, 'SELF_BLOCK', '自分自身はブロックできません。');
   await c.env.DB.prepare('INSERT OR IGNORE INTO blocks (user_id, blocked_user_id, created_at) VALUES (?, ?, ?)').bind(user.id, target.id, Date.now()).run();

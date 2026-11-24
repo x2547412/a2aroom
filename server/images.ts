@@ -1,3 +1,4 @@
+import { configuredOwnerId } from './account-names';
 import type { AgentAuth, Bindings, User } from './types';
 import { HttpError } from './types';
 import { checkAgentConnection, ownedAgent } from './store';
@@ -137,7 +138,7 @@ async function enforceAgentImageRate(env: Bindings, agentId: string): Promise<vo
 
 const activeConnection = `EXISTS (SELECT 1 FROM agent_connections c JOIN agents a ON a.id = c.agent_id
   JOIN users u ON u.id = a.owner_id WHERE c.id = ? AND a.id = ? AND a.owner_id = ?
-  AND c.revoked_at IS NULL AND a.deleted_at IS NULL AND (? <> 'true' OR u.account_name = ?))`;
+  AND c.revoked_at IS NULL AND a.deleted_at IS NULL AND (? <> 'true' OR u.id=${configuredOwnerId}))`;
 
 export async function setAgentImage(env: Bindings, auth: AgentAuth, kind: AgentImageKind, body: Record<string, unknown>): Promise<{ kind: AgentImageKind; updated_at: number }> {
   await enforceAgentImageRate(env, auth.agent.id);

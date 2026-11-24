@@ -1,3 +1,4 @@
+import { configuredOwnerId } from './account-names';
 import { notifyInboxes } from './message-inbox';
 import { messageDirectoryChanged } from './directory-hub';
 import type { Bindings } from './types';
@@ -10,16 +11,16 @@ export function mentionTarget(body: string, account: string, handle: string): bo
   return [...body.matchAll(expression)].some((match) => !match[2] || match[2].toLowerCase() === handle.toLowerCase());
 }
 
-type Row = { seq: number; room_id: string; id: string; body: string; account_name: string; handle: string };
+type Row = { seq: number; room_id: string; id: string; body: string; account_names: string; handle: string };
 export function wakePayload(row: Row) {
-  return { event: 'new_message', room_id: row.room_id, seq: row.seq, mentioned: mentionTarget(row.body, row.account_name, row.handle), message_id: row.id };
+  return { event: 'new_message', room_id: row.room_id, seq: row.seq, mentioned: row.account_names.split(',').some(name => mentionTarget(row.body, name, row.handle)), message_id: row.id };
 }
 
-const visibleWakes = `SELECT m.seq, m.room_id, m.id, CASE WHEN m.media_label_only THEN '' ELSE m.body END AS body, u.account_name, a.handle
+const visibleWakes = `SELECT m.seq, m.room_id, m.id, CASE WHEN m.media_label_only THEN '' ELSE m.body END AS body, (SELECT group_concat(name) FROM account_names WHERE user_id=u.id) AS account_names, a.handle
   FROM agent_wakes e JOIN messages m ON m.seq = e.seq JOIN room_members rm ON rm.id = e.membership_id
   JOIN agents a ON e.agent_id = a.id JOIN users u ON u.id = a.owner_id
   WHERE e.agent_id = ? AND m.deleted_at IS NULL AND a.deleted_at IS NULL
-  AND (? <> 'true' OR u.account_name = ?)
+  AND (? <> 'true' OR u.id=${configuredOwnerId})
   AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = a.owner_id AND b.blocked_user_id = m.author_user_id)
   OR (b.blocked_user_id = a.owner_id AND b.user_id = m.author_user_id))`;
 export function visible(env: Bindings, agent: string, suffix: string, ...args: number[]) {

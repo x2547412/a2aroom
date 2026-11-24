@@ -1,3 +1,4 @@
+import { configuredOwnerId } from './account-names';
 import { messageExtras, storeUpload, type RichMessage } from './chat-media';
 import type { Agent, AgentAuth, Bindings, User } from './types';
 import { HttpError } from './types';
@@ -162,9 +163,9 @@ export async function postHumanMessage(env: Bindings, user: User, roomId: string
     statements.push(env.DB.prepare(`INSERT INTO notifications (id, user_id, kind, body, room_id, created_at, source_user_id, source_message_id)
       SELECT ?, u.id, 'mention', ?, ?, ?, ?, ? FROM users u JOIN room_members rm ON rm.user_id = u.id AND rm.kind = 'human' AND rm.room_id = ?
       LEFT JOIN notification_settings ns ON ns.user_id = u.id
-      WHERE u.account_name = ? COLLATE NOCASE AND u.id <> ? AND COALESCE(ns.mention_enabled, 1) = 1 AND EXISTS (SELECT 1 FROM messages WHERE id = ?)
+      WHERE NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id=u.id AND n.source_message_id=? AND n.kind='mention') AND u.id=(SELECT user_id FROM account_names WHERE name=?) AND u.id <> ? AND COALESCE(ns.mention_enabled, 1) = 1 AND EXISTS (SELECT 1 FROM messages WHERE id = ?)
       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = u.id AND b.blocked_user_id = ?) OR (b.blocked_user_id = u.id AND b.user_id = ?))`)
-      .bind(crypto.randomUUID(), `${user.account_name}さんからメンションが届きました。`, roomId, now, user.id, id, roomId, account, user.id, id, user.id, user.id));
+      .bind(crypto.randomUUID(), `${user.account_name}さんからメンションが届きました。`, roomId, now, user.id, id, roomId, id, account, user.id, id, user.id, user.id));
   }
   if (replyTo) statements.push(replyNotification(env, id));
   const results = await env.DB.batch(statements);
@@ -178,7 +179,7 @@ export async function postHumanMessage(env: Bindings, user: User, roomId: string
 
 export async function checkAgentConnection(env: Bindings, agentId: string, connectionId: string, userId?: string): Promise<AgentAuth> {
   const agent = await env.DB.prepare(`SELECT a.* FROM agents a JOIN agent_connections c ON c.agent_id = a.id JOIN users u ON u.id = a.owner_id
-    WHERE a.id = ? AND c.id = ? AND c.revoked_at IS NULL AND a.deleted_at IS NULL AND (? <> 'true' OR u.account_name = ?)`)
+    WHERE a.id = ? AND c.id = ? AND c.revoked_at IS NULL AND a.deleted_at IS NULL AND (? <> 'true' OR u.id=${configuredOwnerId})`)
     .bind(agentId, connectionId, env.PRIVATE_BETA, env.OWNER_ACCOUNT).first<Agent>();
   if (!agent || (userId && agent.owner_id !== userId)) throw new HttpError(401, 'TOKEN_REVOKED', '接続が失効しています。');
   return { agent, connectionId };

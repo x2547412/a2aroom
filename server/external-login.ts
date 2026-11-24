@@ -1,3 +1,4 @@
+import { configuredOwnerId } from './account-names';
 import { createHash } from 'node:crypto';
 import { Hono } from 'hono';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
@@ -92,7 +93,8 @@ externalLogin.get('/google/confirmation/:id', async c => {
   const key = await confirmationKey(c.req.raw, c.req.param('id'));
   if (!await c.env.DB.prepare(`SELECT 1 FROM google_login_confirmations WHERE ${liveConfirmation}`).bind(...key).first()) throw expiredConfirmation();
   c.header('Cache-Control','no-store');
-  return c.json({ account: c.env.PRIVATE_BETA === 'true' ? c.env.OWNER_ACCOUNT : null });
+  const account = c.env.PRIVATE_BETA === 'true' ? await c.env.DB.prepare(`SELECT account_name FROM users WHERE id=${configuredOwnerId}`).bind(c.env.OWNER_ACCOUNT).first<string>('account_name') : null;
+  return c.json({ account });
 });
 
 externalLogin.post('/google/confirmation/:id/cancel', async c => {
@@ -165,7 +167,7 @@ externalLogin.get('/:provider/callback', async c => {
     const linked = await c.env.DB.prepare('SELECT 1 FROM login_identities WHERE provider=? AND subject=? AND user_id=?').bind(p,subject,tx.link_user).first();
     return linked ? c.redirect('/account/profile?external=linked',303) : failure(true);
   }
-  const user = await c.env.DB.prepare(`SELECT u.id FROM users u JOIN login_identities i ON u.id=i.user_id WHERE i.provider=? AND i.subject=? AND u.is_guest=0 AND (? <> 'true' OR u.account_name=?)`)
+  const user = await c.env.DB.prepare(`SELECT u.id FROM users u JOIN login_identities i ON u.id=i.user_id WHERE i.provider=? AND i.subject=? AND u.is_guest=0 AND (? <> 'true' OR u.id=${configuredOwnerId})`)
     .bind(p,subject,c.env.PRIVATE_BETA,c.env.OWNER_ACCOUNT).first<{id:string}>();
   if (!user && p === 'google') {
     const id = randomToken(), cookie = randomToken();

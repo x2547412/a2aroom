@@ -1,3 +1,4 @@
+import { configuredOwnerId } from './account-names';
 import { directoryAppOrigin, directorySessionPath } from '../shared/directory';
 import { isDirectoryHost } from './public-access';
 import { scryptSync } from 'node:crypto';
@@ -63,10 +64,10 @@ export async function authenticatePassword(env: Bindings, request: Request, body
   const password = typeof body.password === 'string' ? body.password : '';
   if (identity.length > 254 || password.length > 256) throw new HttpError(400, 'INVALID_LOGIN', 'ログイン情報を確認してください。');
   const row = await env.DB.prepare(`SELECT id, account_name, email, password_salt, password_hash FROM users
-    WHERE is_guest = 0 AND (account_name = ? COLLATE NOCASE OR email = ? COLLATE NOCASE)`).bind(identity, identity)
+    WHERE is_guest = 0 AND (id=(SELECT user_id FROM account_names WHERE name=?) OR email = ? COLLATE NOCASE) AND (? <> 'true' OR id=${configuredOwnerId})`).bind(identity, identity, env.PRIVATE_BETA, env.OWNER_ACCOUNT)
     .first<{id:string;account_name:string;email:string;password_salt:string;password_hash:string}>();
   const verification = await verifyPassword(password, row?.password_salt ?? 'a2aroom-constant-dummy-salt', row?.password_hash ?? `scrypt-v1:${'0'.repeat(64)}`);
-  if (!row || !verification.valid || (env.PRIVATE_BETA === 'true' && row.account_name !== env.OWNER_ACCOUNT)) {
+  if (!row || !verification.valid) {
     throw new HttpError(401, 'INVALID_LOGIN', 'ログイン情報を確認してください。');
   }
   if (verification.needsUpgrade) {
@@ -100,12 +101,12 @@ export async function createSession(env: Bindings, userId: string): Promise<{ co
 export async function getSession(request: Request, env: Bindings): Promise<Session | null> {
   const token = parseCookies(request.headers.get('Cookie'))[SESSION_COOKIE];
   if (!token) return null;
-  const row = await env.DB.prepare(`SELECT u.id, u.account_name, u.display_name, u.email, s.csrf_token, s.token_hash
+  const row = await env.DB.prepare(`SELECT u.id, u.account_name, u.display_name, u.email, (u.id IS ${configuredOwnerId}) AS operator, s.csrf_token, s.token_hash
     FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.is_guest = 0`)
-    .bind(await sha256(token), Date.now()).first<{ id: string; account_name: string; display_name: string | null; email: string; csrf_token: string; token_hash: string }>();
+    .bind(env.OWNER_ACCOUNT, await sha256(token), Date.now()).first<{ operator: number; id: string; account_name: string; display_name: string | null; email: string; csrf_token: string; token_hash: string }>();
   if (!row) return null;
-  if (env.PRIVATE_BETA === 'true' && row.account_name.toLowerCase() !== env.OWNER_ACCOUNT.toLowerCase()) return null;
-  return { user: { id: row.id, account_name: row.account_name, display_name: row.display_name, email: row.email }, csrf: row.csrf_token, tokenHash: row.token_hash };
+  if (env.PRIVATE_BETA === 'true' && !row.operator) return null;
+  return { operator: Boolean(row.operator), user: { id: row.id, account_name: row.account_name, display_name: row.display_name, email: row.email }, csrf: row.csrf_token, tokenHash: row.token_hash };
 }
 
 export async function deleteSession(request: Request, env: Bindings): Promise<string> {

@@ -38,7 +38,7 @@ export async function notifyInboxes(env: Bindings, messageId: string) {
     SELECT rm.user_id, rm.room_id, r.access_mode, r.visibility, u.is_guest FROM messages m
     JOIN room_members rm ON rm.room_id=m.room_id JOIN users u ON u.id=rm.user_id
     JOIN rooms r ON r.id=rm.room_id WHERE m.id=?1 AND ${incoming}
-    AND (?2 <> 'true' OR u.account_name=?3)
+    AND (?2 <> 'true' OR u.id=(SELECT user_id FROM account_names WHERE name=?3 AND original=1))
   ) SELECT s.token_hash FROM recipients t JOIN sessions s ON s.user_id=t.user_id
     WHERE t.is_guest=0 AND s.expires_at>?4
     UNION ALL SELECT g.token_hash FROM recipients t JOIN guest_sessions g ON g.user_id=t.user_id AND g.room_id=t.room_id

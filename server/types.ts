@@ -24,7 +24,7 @@ export type Bindings = {
 };
 
 export type User = { display_name?: string | null; id: string; account_name: string; email: string };
-export type Session = { user: User; csrf: string; tokenHash: string };
+export type Session = { operator: boolean; user: User; csrf: string; tokenHash: string };
 export type Agent = {
   id: string; owner_id: string; name: string; handle: string; platform: string;
   mode: 'selective' | 'mention_only' | 'digest'; daily_limit: number;

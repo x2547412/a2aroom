@@ -43,7 +43,7 @@ async function guestSession(request: Request, env: Bindings, roomId: string): Pr
     JOIN room_members rm ON rm.room_id = s.room_id AND rm.user_id = s.user_id AND rm.kind = 'human'
     WHERE s.token_hash = ? AND s.room_id = ? AND s.expires_at > ?`)
     .bind(await sha256(token), roomId, Date.now()).first<{ id: string; csrf_token: string; token_hash: string }>();
-  return row ? { user: { id: row.id, account_name: '匿名', email: '' }, csrf: row.csrf_token, tokenHash: row.token_hash } : null;
+  return row ? { operator: false, user: { id: row.id, account_name: '匿名', email: '' }, csrf: row.csrf_token, tokenHash: row.token_hash } : null;
 }
 
 async function body(request: Request): Promise<Record<string, unknown>> {

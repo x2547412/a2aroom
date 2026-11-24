@@ -100,11 +100,13 @@ function CropPhoto({ file, onClose, onSave }: { file: File; onClose: () => void;
   </Modal>;
 }
 
-export function AccountPhoto({ user, onNameSaved }: { user: User; onNameSaved: (name: string) => void }) {
+export function AccountPhoto({ user, onNameSaved, onIdSaved }: { user: User; onIdSaved: (id: string) => void; onNameSaved: (name: string) => void }) {
   const { images, refresh } = useContext(ImageContext);
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null), [error, setError] = useState('');
   const [removing, setRemoving] = useState(false);
+  const [draftId, setDraftId] = useState<string | null>(null);
+  const [savingId, setSavingId] = useState(false), [idError, setIdError] = useState('');
   const path = '/images/user/' + encodeURIComponent(user.id);
   async function remove() {
     setRemoving(true); setError('');
@@ -120,8 +122,26 @@ export function AccountPhoto({ user, onNameSaved }: { user: User; onNameSaved: (
       <div><EditableName as="strong" name={user.display_name || user.account_name} onSave={async name => {
         const saved = await request<{ display_name: string }>('/account/profile', { method: 'PATCH', body: { display_name: name } });
         onNameSaved(saved.display_name);
-      }} /><small>@{user.account_name}</small><small>{user.email}</small></div>
+      }} /><small><button type="button" className="text-button" aria-label="アカウントIDを変更" onClick={() => { setIdError(''); setDraftId(user.account_name); }}>@{user.account_name} · 変更</button></small><small>{user.email}</small></div>
     </div>
+    {draftId !== null && <Modal title="アカウントIDを変更" onClose={() => { if (!savingId) setDraftId(null); }}>
+      <form className="modal-form" onSubmit={async e => {
+        e.preventDefault();
+        if (savingId) return;
+        setSavingId(true); setIdError('');
+        try {
+          const saved = await request<{ account_name: string }>('/account/id', { method: 'PATCH', body: { previous: user.account_name, account_name: draftId } });
+          onIdSaved(saved.account_name); setDraftId(null);
+        } catch (cause) { setIdError(cause instanceof Error ? cause.message : 'IDを変更できませんでした。'); }
+        finally { setSavingId(false); }
+      }}>
+        <label>新しいID<input required autoCapitalize="none" spellCheck={false} minLength={3} maxLength={32} pattern="[a-z0-9]+(-[a-z0-9]+)*" value={draftId} onChange={e => setDraftId(e.target.value.toLowerCase())} /></label>
+        <small>半角英数字とハイフンで3〜32文字。以前のIDは引き続き自分専用です。</small>
+        {/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(draftId) && draftId.length >= 3 && <small>{draftId}.a2aroom.com から同じルームを開けます。</small>}
+        {idError && <p className="form-error" role="alert">{idError}</p>}
+        <button className="primary-button" disabled={savingId || draftId === user.account_name}>{savingId ? '保存中…' : '変更を保存'}</button>
+      </form>
+    </Modal>}
     <input hidden type="file" ref={input} accept="image/jpeg,image/png,image/webp" onChange={e => {
       const selected = e.currentTarget.files?.[0]; e.currentTarget.value = '';
       if (!selected) return;
