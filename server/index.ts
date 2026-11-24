@@ -130,7 +130,7 @@ export default {
       const alias = /^([a-z0-9-]{3,32})\.a2aroom\.com$/.exec(incoming.hostname)?.[1];
       if (alias && incoming.protocol === 'https:' && !incoming.port && ['GET','HEAD'].includes(request.method)
           && /^\/(?:rooms\/[a-zA-Z0-9-]+)?$/.test(incoming.pathname)) {
-        const claimed = await env.DB.prepare(`SELECT 1 FROM account_names WHERE name=? AND user_id=${configuredOwnerId}`)
+        const claimed = await env.DB.prepare(`SELECT 1 FROM users WHERE account_name=? AND id=${configuredOwnerId}`)
           .bind(alias, env.OWNER_ACCOUNT).first();
         if (claimed) {
           const target = new URL(incoming.pathname, directoryAppOrigin);

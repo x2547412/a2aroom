@@ -113,7 +113,8 @@ externalLogin.post('/google/confirmation/:id', async c => {
     .bind(...key).first<GoogleConfirmation>();
   if (!pending) throw expiredConfirmation();
   const body = await c.req.json<{identity?:string;password?:string}>();
-  const user = await authenticatePassword(c.env, c.req.raw, { ...body, identity: c.env.PRIVATE_BETA === 'true' ? c.env.OWNER_ACCOUNT : body.identity });
+  const identity = c.env.PRIVATE_BETA === 'true' ? await c.env.DB.prepare(`SELECT account_name FROM users WHERE id=${configuredOwnerId}`).bind(c.env.OWNER_ACCOUNT).first<string>('account_name') : body.identity;
+  const user = await authenticatePassword(c.env, c.req.raw, { ...body, identity });
   const now = Date.now();
   const [insert, consumed, match] = await c.env.DB.batch([
     c.env.DB.prepare(`INSERT INTO login_identities(provider,subject,user_id)

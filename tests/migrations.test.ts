@@ -11,7 +11,7 @@ test('existing rooms, accounts and messages survive image, public-mode, notifica
       '0001_initial.sql', '0002_policy_and_rate_limits.sql', '0003_agent_handles.sql',
       '0004_notification_sources.sql', '0005_message_agent_snapshot.sql', '0006_device_login.sql',
       '0007_agent_message_reads.sql', '0008_profile_images.sql', '0009_room_access_and_guests.sql',
-      '0010_agent_push.sql', '0011_chat_media.sql', '0012_human_message_reads.sql', '0013_public_directory.sql', '0014_external_login.sql', '0015_reply_status.sql', '0016_agent_reactions.sql', '0017_google_login_confirmation.sql', '0018_agent_membership_events.sql', '0019_membership_event_profiles.sql', '0020_user_display_name.sql', '0021_account_ids.sql', '0022_account_id_changes.sql',
+      '0010_agent_push.sql', '0011_chat_media.sql', '0012_human_message_reads.sql', '0013_public_directory.sql', '0014_external_login.sql', '0015_reply_status.sql', '0016_agent_reactions.sql', '0017_google_login_confirmation.sql', '0018_agent_membership_events.sql', '0019_membership_event_profiles.sql', '0020_user_display_name.sql', '0021_account_ids.sql', '0022_account_id_changes.sql', '0023_fixed_account_ids.sql',
     ];
     const migrations = await Promise.all(migrationNames.map((name) => readFile(path.join(process.cwd(), 'migrations', name), 'utf8')));
     for (const migration of migrations.slice(0, 7)) db.exec(migration);
@@ -55,6 +55,7 @@ test('existing rooms, accounts and messages survive image, public-mode, notifica
       { body: 'preserved', media_label_only: 0, sticker_id: null });
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM room_members').get()?.count, 1);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM rooms WHERE directory_listed=1').get()?.count, 0);
+    assert.throws(() => db.exec("UPDATE users SET account_name='new-id' WHERE id='owner'"), /ACCOUNT_ID_FIXED/);
     assert.equal(db.prepare('PRAGMA foreign_key_check').all().length, 0);
   } finally { db.close(); }
 });

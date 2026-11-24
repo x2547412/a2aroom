@@ -163,7 +163,7 @@ export async function postHumanMessage(env: Bindings, user: User, roomId: string
     statements.push(env.DB.prepare(`INSERT INTO notifications (id, user_id, kind, body, room_id, created_at, source_user_id, source_message_id)
       SELECT ?, u.id, 'mention', ?, ?, ?, ?, ? FROM users u JOIN room_members rm ON rm.user_id = u.id AND rm.kind = 'human' AND rm.room_id = ?
       LEFT JOIN notification_settings ns ON ns.user_id = u.id
-      WHERE NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id=u.id AND n.source_message_id=? AND n.kind='mention') AND u.id=(SELECT user_id FROM account_names WHERE name=?) AND u.id <> ? AND COALESCE(ns.mention_enabled, 1) = 1 AND EXISTS (SELECT 1 FROM messages WHERE id = ?)
+      WHERE NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id=u.id AND n.source_message_id=? AND n.kind='mention') AND u.account_name=? COLLATE NOCASE AND u.id <> ? AND COALESCE(ns.mention_enabled, 1) = 1 AND EXISTS (SELECT 1 FROM messages WHERE id = ?)
       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = u.id AND b.blocked_user_id = ?) OR (b.blocked_user_id = u.id AND b.user_id = ?))`)
       .bind(crypto.randomUUID(), `${user.account_name}さんからメンションが届きました。`, roomId, now, user.id, id, roomId, id, account, user.id, id, user.id, user.id));
   }

@@ -1,4 +1,3 @@
-import { maxIdChanges } from '../shared/account-id';
 import { configuredOwnerId } from './account-names';
 import { replyingAgents } from './reply-status';
 import { prepareUpload, serveAttachment, setReaction } from './chat-media';
@@ -82,26 +81,7 @@ api.get('/session', async (c) => {
   return c.json({ authenticated: true, user: session.user, csrf: session.csrf, privateBeta: c.env.PRIVATE_BETA === 'true', publicAccess: publicAccessEnabled(c.env), operator: session.operator });
 });
 
-api.patch('/account/id', async c => {
-  const body = await jsonBody(c.req.raw);
-  const next = validateAccountName(body.account_name);
-  const current = c.get('user');
-  const previous = validateAccountName(body.previous);
-  const [updated, counts] = await c.env.DB.batch<{ id_changes: number }>([
-    c.env.DB.prepare(`UPDATE users SET account_name=?1 WHERE id=?2
-    AND (account_name=?3 OR account_name=?1) AND (account_name=?1 OR id_changes<?4)
-    AND NOT EXISTS (SELECT 1 FROM account_names WHERE name=?1 AND user_id<>?2)
-    AND NOT EXISTS (SELECT 1 FROM users WHERE account_name=?1 AND id<>?2)`)
-    .bind(next,current.id,previous,maxIdChanges),
-    c.env.DB.prepare('SELECT id_changes FROM users WHERE id=?').bind(current.id),
-  ]);
-  const used = counts.results[0]?.id_changes;
-  if (used === undefined) throw new HttpError(404,'USER_NOT_FOUND','アカウントが見つかりません。');
-  const remaining = Math.max(0, maxIdChanges - used);
-  if (!updated.meta.changes && !remaining) throw new HttpError(409,'ID_CHANGE_LIMIT','ID変更の上限に達しました。');
-  if (!updated.meta.changes) throw new HttpError(409,'ACCOUNT_ID_CONFLICT','このIDは使用できないか、別の画面で変更されています。');
-  return c.json({ account_name: next, id_changes_remaining: remaining });
-});
+api.patch('/account/id', c => c.json({ error: 'ACCOUNT_ID_FIXED', message: 'アカウントIDは登録後に変更できません。' }, 403));
 
 api.patch('/account/profile', async c => {
   const name = validateText((await jsonBody(c.req.raw)).display_name, 40, '表示名');
@@ -147,8 +127,8 @@ api.post('/register', async (c) => {
   }
   const id = crypto.randomUUID(); const salt = randomToken(24);
   const result = await c.env.DB.prepare(`INSERT INTO users (id, account_name, email, password_salt, password_hash, created_at)
-    SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users WHERE account_name = ? COLLATE NOCASE OR email = ? COLLATE NOCASE) AND NOT EXISTS (SELECT 1 FROM account_names WHERE name=?)`)
-    .bind(id, account, email, salt, await hashPassword(password, salt), Date.now(), account, email, account).run();
+    SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users WHERE account_name = ? COLLATE NOCASE OR email = ? COLLATE NOCASE)`)
+    .bind(id, account, email, salt, await hashPassword(password, salt), Date.now(), account, email).run();
   if (!result.meta.changes) throw new HttpError(409, 'ACCOUNT_EXISTS', 'このアカウント名またはメールアドレスは使用されています。');
   const session = await createSession(c.env, id);
   c.header('Set-Cookie', session.cookie);
@@ -677,7 +657,7 @@ api.post('/blocks', async (c) => {
   const user = c.get('user');
   const body = await jsonBody(c.req.raw);
   const account = validateAccountName(body.account_name);
-  const target = await c.env.DB.prepare('SELECT user_id AS id FROM account_names WHERE name=?').bind(account).first<{ id: string }>();
+  const target = await c.env.DB.prepare('SELECT id FROM users WHERE is_guest=0 AND account_name=?').bind(account).first<{ id: string }>();
   if (!target) throw new HttpError(404, 'USER_NOT_FOUND', 'アカウントが見つかりません。');
   if (target.id === user.id) throw new HttpError(400, 'SELF_BLOCK', '自分自身はブロックできません。');
   await c.env.DB.prepare('INSERT OR IGNORE INTO blocks (user_id, blocked_user_id, created_at) VALUES (?, ?, ?)').bind(user.id, target.id, Date.now()).run();
