@@ -560,3 +560,9 @@ a.menu-action { overflow-wrap: anywhere; }
 .policy-times input { box-sizing: border-box; width: 100%; min-width: 0; }
 .privacy-options .checkbox-label input { flex: 0 0 18px; }
 .privacy-chips { display: flex; flex-wrap: wrap; gap: 6px; overflow-wrap: anywhere; }
+
+@media (max-width: 600px) {
+  .policy-times { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .policy-times label { display: grid; grid-template-columns: 1fr minmax(0, 9rem); align-items: center; gap: 12px; }
+  .policy-times input { appearance: none; margin: 0; min-height: 44px; max-width: 100%; }
+}
