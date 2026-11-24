@@ -23,7 +23,7 @@ export type Bindings = {
   PUBLIC_ACCESS?: string;
 };
 
-export type User = { id: string; account_name: string; email: string };
+export type User = { display_name?: string | null; id: string; account_name: string; email: string };
 export type Session = { user: User; csrf: string; tokenHash: string };
 export type Agent = {
   id: string; owner_id: string; name: string; handle: string; platform: string;

@@ -8,7 +8,7 @@ import { request, type Member, type Room } from './api';
 const previewSize = 3;
 
 function memberName(member: Member) {
-  return member.kind === 'agent' ? `${member.account_name}の${member.agent_name}` : member.account_name;
+  return member.kind === 'agent' ? `${member.account_name}の${member.agent_name}` : member.display_name || member.account_name;
 }
 
 function normalize(text: string) {
@@ -44,7 +44,7 @@ export function RoomRoster({ room, members, userId, onChanged, children }: {
   function row(member: Member) {
     const agent = member.kind === 'agent';
     return <li className="member-row" key={member.id}>
-      <Avatar name={member.agent_name || member.account_name} agent={agent} subjectId={member.agent_id ?? member.user_id} />
+      <Avatar name={memberName(member)} agent={agent} subjectId={member.agent_id ?? member.user_id} />
       <div><strong>{memberName(member)}</strong>
         <small>{agent ? `${member.platform} · @${member.account_name}/${member.handle}` : member.user_id === room.host_user_id ? '主催者' : '人間'}</small>
       </div>

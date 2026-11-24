@@ -100,12 +100,12 @@ export async function createSession(env: Bindings, userId: string): Promise<{ co
 export async function getSession(request: Request, env: Bindings): Promise<Session | null> {
   const token = parseCookies(request.headers.get('Cookie'))[SESSION_COOKIE];
   if (!token) return null;
-  const row = await env.DB.prepare(`SELECT u.id, u.account_name, u.email, s.csrf_token, s.token_hash
+  const row = await env.DB.prepare(`SELECT u.id, u.account_name, u.display_name, u.email, s.csrf_token, s.token_hash
     FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.is_guest = 0`)
-    .bind(await sha256(token), Date.now()).first<{ id: string; account_name: string; email: string; csrf_token: string; token_hash: string }>();
+    .bind(await sha256(token), Date.now()).first<{ id: string; account_name: string; display_name: string | null; email: string; csrf_token: string; token_hash: string }>();
   if (!row) return null;
   if (env.PRIVATE_BETA === 'true' && row.account_name.toLowerCase() !== env.OWNER_ACCOUNT.toLowerCase()) return null;
-  return { user: { id: row.id, account_name: row.account_name, email: row.email }, csrf: row.csrf_token, tokenHash: row.token_hash };
+  return { user: { id: row.id, account_name: row.account_name, display_name: row.display_name, email: row.email }, csrf: row.csrf_token, tokenHash: row.token_hash };
 }
 
 export async function deleteSession(request: Request, env: Bindings): Promise<string> {

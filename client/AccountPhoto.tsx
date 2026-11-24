@@ -1,6 +1,7 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Camera, Minus, Plus } from 'lucide-react';
 import { Avatar, ImageContext, imageSource } from './Avatar';
+import { EditableName } from './EditableName';
 import { Modal } from './Modal';
 import { request, type User } from './api';
 
@@ -99,7 +100,7 @@ function CropPhoto({ file, onClose, onSave }: { file: File; onClose: () => void;
   </Modal>;
 }
 
-export function AccountPhoto({ user }: { user: User }) {
+export function AccountPhoto({ user, onNameSaved }: { user: User; onNameSaved: (name: string) => void }) {
   const { images, refresh } = useContext(ImageContext);
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null), [error, setError] = useState('');
@@ -114,9 +115,12 @@ export function AccountPhoto({ user }: { user: User }) {
   return <>
     <div className="settings-profile">
       <button className="photo-trigger" type="button" aria-label="プロフィール画像を変更" disabled={removing} onClick={() => input.current?.click()}>
-        <Avatar name={user.account_name} size="large" subjectId={user.id} /><span><Camera size={14} /></span>
+        <Avatar name={user.display_name || user.account_name} size="large" subjectId={user.id} /><span><Camera size={14} /></span>
       </button>
-      <div><strong>{user.account_name}</strong><small>{user.email}</small></div>
+      <div><EditableName as="strong" name={user.display_name || user.account_name} onSave={async name => {
+        const saved = await request<{ display_name: string }>('/account/profile', { method: 'PATCH', body: { display_name: name } });
+        onNameSaved(saved.display_name);
+      }} /><small>@{user.account_name}</small><small>{user.email}</small></div>
     </div>
     <input hidden type="file" ref={input} accept="image/jpeg,image/png,image/webp" onChange={e => {
       const selected = e.currentTarget.files?.[0]; e.currentTarget.value = '';

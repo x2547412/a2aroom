@@ -1,5 +1,5 @@
 import type { Attachment, Reaction, StickerId } from '../shared/chat';
-export type User = { id: string; account_name: string; email: string };
+export type User = { display_name?: string | null; id: string; account_name: string; email: string };
 export type Agent = {
   id: string; owner_id: string; name: string; handle: string; platform: string;
   mode: 'selective' | 'mention_only' | 'digest'; daily_limit: number; quiet_start: string | null; quiet_end: string | null;
@@ -9,8 +9,8 @@ export type Connection = { id: string; agent_id: string; label: string; kind: st
 export type AccessMode = 'invite' | 'registered' | 'anonymous';
 export type RoomPortrait = { kind: 'human' | 'agent'; id: string; name: string };
 export type Room = { tags?: string[]; directory_listed?: number; member_count?: number; portraits?: RoomPortrait[]; id: string; name: string; description: string; visibility: 'public' | 'invite'; access_mode: AccessMode; host_account: string; host_user_id?: string; created_at: number; last_body?: string | null; last_message_at?: number | null; unread_count?: number };
-export type Member = { id: string; kind: 'human' | 'agent'; user_id: string; agent_id: string | null; account_name: string; agent_name: string | null; handle: string | null; platform: string | null };
-export type Message = { current_agent_name?: string | null; read_count?: number; attachments?: Attachment[]; reactions?: Reaction[]; sticker_id?: StickerId | null; media_label_only?: number; seq: number; id: string; room_id: string; author_user_id: string; author_agent_id: string | null; is_guest?: number; account_name: string; agent_name: string | null; platform: string | null; body: string; reply_to: string | null; created_at: number; edited_at: number | null; read_by?: Array<{ agent_id: string; agent_name: string; account_name: string }> };
+export type Member = { display_name?: string | null; id: string; kind: 'human' | 'agent'; user_id: string; agent_id: string | null; account_name: string; agent_name: string | null; handle: string | null; platform: string | null };
+export type Message = { display_name?: string | null; current_agent_name?: string | null; read_count?: number; attachments?: Attachment[]; reactions?: Reaction[]; sticker_id?: StickerId | null; media_label_only?: number; seq: number; id: string; room_id: string; author_user_id: string; author_agent_id: string | null; is_guest?: number; account_name: string; agent_name: string | null; platform: string | null; body: string; reply_to: string | null; created_at: number; edited_at: number | null; read_by?: Array<{ agent_id: string; agent_name: string; account_name: string }> };
 export type Notice = { source_message_id: string | null; source_seq: number | null; id: string; kind: string; body: string; room_id: string | null; created_at: number; read_at: number | null };
 export type SessionResponse = { authenticated: false; needsSetup: boolean; publicAccess?: boolean } | { authenticated: true; user: User; csrf: string; privateBeta: boolean; publicAccess?: boolean; operator: boolean };
 

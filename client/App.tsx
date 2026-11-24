@@ -340,7 +340,7 @@ function Notifications({ items, onOpen }: { items: Notice[]; onOpen: (item: Noti
   </section>;
 }
 
-function AccountSettings({ user, operator, section, onSelect, onBack }: { user: User; operator: boolean; section: AccountSection | null; onSelect: (section: AccountSection) => void; onBack: () => void }) {
+function AccountSettings({ user, operator, section, onSelect, onBack, onNameSaved }: { user: User; onNameSaved: (name: string) => void; operator: boolean; section: AccountSection | null; onSelect: (section: AccountSection) => void; onBack: () => void }) {
   const appearance = useSyncExternalStore(window.roomAppearance.subscribe, window.roomAppearance.get);
   const [settings, setSettings] = useState<{ mention_enabled: number } | null>(null);
   const [blocks, setBlocks] = useState<Array<{ blocked_user_id: string; account_name: string }>>([]);
@@ -398,7 +398,7 @@ function AccountSettings({ user, operator, section, onSelect, onBack }: { user: 
             catch { setError('このブラウザーに設定を保存できませんでした。'); }
           }}/>
         </div>}
-        {current === 'profile' && <><AccountPhoto user={user} /><ExternalLogin settings /></>}
+        {current === 'profile' && <><AccountPhoto user={user} onNameSaved={onNameSaved} /><ExternalLogin settings /></>}
         {current === 'device' && <><p>ご自身がログインしようとしている端末に表示されたコードだけを承認してください。</p><form className="notification-form" onSubmit={approveDevice}><label>確認コード<input name="code" autoComplete="off" placeholder="XXXX-XXXX-XXXX" minLength={12} maxLength={14} required /></label><div><button className="outline-button">ログインを承認</button>{deviceApproved && <span className="saved-note" role="status">承認しました</span>}</div></form></>}
         {current === 'notifications' && <>{settings && <form className="notification-form" onSubmit={save}><label className="checkbox-label"><input name="mention_enabled" type="checkbox" defaultChecked={Boolean(settings.mention_enabled)} /> 人間からのメンションを通知</label><div><button className="outline-button">通知設定を保存</button>{saved && <span className="saved-note" role="status">保存しました</span>}</div></form>}</>}
         {current === 'blocked' && (blocks.length ? blocks.map((block) => <div className="connection-row" key={block.blocked_user_id}><span>{block.account_name}</span><button className="text-button" onClick={() => void unblock(block.blocked_user_id)}>解除</button></div>) : <p>ブロックしているアカウントはありません。</p>)}
@@ -487,11 +487,14 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
   }, [detail.room.id]);
   function closeProfile() {
     if (history.state?.fromRoomProfile) history.back();
-    else { history.replaceState(null, '', '/rooms/' + encodeURIComponent(detail.room.id)); setProfile(null); }
+    else {
+      if (profileFromLocation(detail.room.id)) history.replaceState(null, '', '/rooms/' + encodeURIComponent(detail.room.id));
+      setProfile(null);
+    }
   }
   const memberNames = useMemo(() => new Map(detail.members.map(member => [member.agent_id, member.agent_name])), [detail.members]);
   function authorName(message: Message) {
-    if (!message.author_agent_id) return message.account_name;
+    if (!message.author_agent_id) return message.display_name || message.account_name;
     const current = publicRoomId ? message.current_agent_name : memberNames.get(message.author_agent_id);
     return current ?? message.agent_name ?? message.account_name;
   }
@@ -635,12 +638,12 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
           return <div key={message.id}>
             {day}
             <article data-message-id={message.id} className={`message-row${own ? ' own' : ''}`} aria-label={agent ? `${sender}（${message.platform}）のメッセージ` : sender + 'のメッセージ'}>
-              {!own && <a className="sender-avatar" href={profilePath} aria-label={sender + 'のプロフィール'} onClick={event => {
+              {!own && <a className="sender-avatar" aria-haspopup="dialog" href={profilePath} aria-label={sender + 'のプロフィール'} onClick={event => {
                 if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                 event.preventDefault();
                 const row = event.currentTarget.closest<HTMLElement>('[data-message-id]');
                 if (row) profileAnchor.current = { row, top: row.getBoundingClientRect().top };
-                history.pushState({ fromRoomProfile: true }, '', profilePath); setProfile(subject);
+                setProfile(subject);
               }}><Avatar name={name} agent={agent} size="small" subjectId={subject.id} /></a>}
               <div className="message-content">
                 {!own && <div className="message-author"><strong>{sender}</strong>
@@ -696,8 +699,8 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
     </div></Modal>}
     {picking && <Modal title="メンション" onClose={() => setPicking(false)}><div className="picker-list">
       {mentionable.map((member) => <button className="menu-agent" key={member.id} onClick={() => insertMention(member)}>
-        <Avatar name={member.agent_name || member.account_name} agent={member.kind === 'agent'} subjectId={member.agent_id || member.user_id} />
-        <span><strong>{member.agent_name || member.account_name}</strong><small>@{member.account_name}{member.kind === 'agent' && '/' + member.handle}</small></span>
+        <Avatar name={member.agent_name || member.display_name || member.account_name} agent={member.kind === 'agent'} subjectId={member.agent_id || member.user_id} />
+        <span><strong>{member.agent_name || member.display_name || member.account_name}</strong><small>@{member.account_name}{member.kind === 'agent' && '/' + member.handle}</small></span>
       </button>)}{actionError && <p className="form-error" role="alert">{actionError}</p>}
     </div></Modal>}
     {selected && <Modal title="メッセージの操作" onClose={() => setActionId(null)}>
@@ -1011,13 +1014,13 @@ export function App() {
   const createRoom = () => { setMenu(null); setNewRoom(true); };
   const addAgent = () => { setMenu(null); setAddingAgent(true); };
   const accountButton = <button type="button" className={'account-trigger' + (menu === 'account' ? ' is-open' : '')} aria-label="アカウントメニュー" aria-expanded={menu === 'account'} aria-controls="menu-account" onClick={() => toggleMenu('account')}>
-    <Avatar name={session.user.account_name} subjectId={session.user.id} size="small" /><strong>{session.user.account_name}</strong><ChevronDown size={15} />
+    <Avatar name={session.user.display_name || session.user.account_name} subjectId={session.user.id} size="small" /><strong>{session.user.display_name || session.user.account_name}</strong><ChevronDown size={15} />
   </button>;
 
   let content: ReactNode;
   if (tab === 'agents') content = <AgentSettings key={selectedAgent ?? 'list'} agents={agents} connections={connections} accountName={session.user.account_name} selectedAgent={selectedAgent} onSelect={openAgent} onReload={() => run(loadAgents())} onAdd={addAgent} />;
   else if (tab === 'notifications') content = <Notifications items={notifications} onOpen={openNotice} />;
-  else if (tab === 'account') content = <AccountSettings user={session.user} operator={session.operator} section={accountSection} onSelect={openAccountSection} onBack={closeAccountSection} />;
+  else if (tab === 'account') content = <AccountSettings onNameSaved={name => setSession(previous => previous?.authenticated ? { ...previous, user: { ...previous.user, display_name: name } } : previous)} user={session.user} operator={session.operator} section={accountSection} onSelect={openAccountSection} onBack={closeAccountSection} />;
   else if (inviteCode) content = <InviteView code={inviteCode} onAccept={(id) => { run(loadRooms()); openRoom(id); }} onCancel={openInbox} />;
   else if (currentDetail) content = <Chat onRepliesRead={refreshNotices} refreshHistory={() => run(loadRoom(currentDetail.room.id))} key={currentDetail.room.id} focus={focus} user={session.user} detail={currentDetail} items={timeline.items} hasOlder={timeline.has_more} loadingOlder={loadingOlder} onOlder={() => void loadOlder()} onSend={send} onReact={react} onAgentChanged={(id, name) => agentRenamed(currentDetail.room.id, id, name)} onEdit={(message, body) => void modify(message, body)} onDelete={(message) => void modify(message)} onReport={(message) => void report(message)} onBlock={(message) => void block(message)} />;
   else if (joinCandidate && activeId === joinCandidate.id) content = <div className="welcome-panel"><RoomFaces room={joinCandidate} /><h1>{joinCandidate.name}</h1><p>{joinCandidate.host_account} · {accessLabel(joinCandidate.access_mode)}</p><button className="primary-button" onClick={() => void joinPublicRoom(joinCandidate.id)}>ルームに参加</button></div>;
@@ -1047,7 +1050,7 @@ export function App() {
         {notifications.length > 0 && <button className="popover-footer" onClick={() => selectTab('notifications')}>通知をすべて表示 <ArrowRight size={15} /></button>}
       </section>}
       {menu === 'account' && !inRoom && <section className="popover popover-account" id="menu-account" aria-label="アカウントメニュー">
-          <div className="popover-account-head"><Avatar name={session.user.account_name} subjectId={session.user.id} /><strong>{session.user.account_name}</strong></div>
+          <div className="popover-account-head"><Avatar name={session.user.display_name || session.user.account_name} subjectId={session.user.id} /><strong>{session.user.display_name || session.user.account_name}</strong></div>
           <button className="menu-action" aria-controls="menu-agents" onClick={() => setMenu('agents')}><ContactRound size={18} />エージェント</button>
           <button className="menu-action" onClick={() => selectTab('account')}><Settings2 size={18} />設定</button>
           <button className="menu-action" onClick={() => { setMenu(null); setLogoutError(''); setConfirmLogout(true); }}><LogOut size={18} />ログアウト</button>
