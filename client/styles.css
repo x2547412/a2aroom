@@ -267,6 +267,7 @@ legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
 /* Native dialogs manage focus and keep the page behind a sheet inert. */
 .modal-backdrop { position: fixed; inset: 0; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 20px; border: 0; background: transparent; color: var(--ink); }
 .modal-backdrop[open] { display: flex; align-items: center; justify-content: center; }
+.modal[tabindex="-1"]:focus { outline: none; }
 .modal-backdrop::backdrop { background: light-dark(#18192255, #0009); }
 .modal { width: min(100%, 456px); max-height: min(88dvh, 800px); overflow: auto; overscroll-behavior: contain; border-radius: 20px; background: var(--surface); box-shadow: var(--popover-shadow); animation: sheet-in .18s ease-out; }
 .modal-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 14px 12px 22px; }
