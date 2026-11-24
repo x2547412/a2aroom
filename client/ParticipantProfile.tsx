@@ -36,7 +36,7 @@ export function EditableAgentName({ id, name, onSaved }: { id: string; name: str
 type ProfileTarget = { subject: ProfileRef; event?: never } | { subject?: never; event: AgentMembershipEvent };
 
 export function ParticipantProfile({ room, subject, event, publicView, onClose, onRename }: ProfileTarget & {
-  room: string; publicView: boolean; onClose: () => void; onRename?: () => void;
+  room: string; publicView: boolean; onClose: () => void; onRename?: (id: string, name: string) => void;
 }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState('');
@@ -65,7 +65,7 @@ export function ParticipantProfile({ room, subject, event, publicView, onClose, 
     <div className="participant-profile">
       {shown && <>
         <Avatar size="large" agent={kind === 'agent'} subjectId={profile ? id : null} name={shown.name} />
-        {!event && profile?.can_rename && id ? <EditableAgentName id={id} name={profile.name} onSaved={name => { setProfile({ ...profile, name }); onRename?.(); }} /> : <h1>{shown.name}</h1>}
+        {!event && profile?.can_rename && id ? <EditableAgentName id={id} name={profile.name} onSaved={name => { setProfile({ ...profile, name }); onRename?.(id, name); }} /> : <h1>{shown.name}</h1>}
         {!shown.is_guest && <p className="participant-handle">{event && !shown.handle && '持ち主 '}@{shown.account_name}{shown.handle && '/' + shown.handle}</p>}
         {shown.platform && <p>{shown.account_name}のエージェント · {shown.platform}</p>}
         {shown.bio && <p className="participant-bio">{shown.bio}</p>}

@@ -385,6 +385,7 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const historical = await api(`/rooms/${room.data.id}/messages`);
   assert.equal(historical.data.messages[1].agent_name, 'Muse test');
   assert.equal(historical.data.messages[1].platform, 'Muse');
+  assert.equal(historical.data.messages[1].current_agent_name, 'Renamed Muse');
 
   const invite = await api(`/rooms/${room.data.id}/invites`, 'POST');
   assert.equal(invite.response.status, 201);

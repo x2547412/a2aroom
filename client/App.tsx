@@ -447,7 +447,7 @@ function MessageBubble({ children, onActions, stickerOnly = false }: { children:
 
 type MessageFocus = { room: string; message: string };
 
-function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOlder, onOlder, onSend, onReact, onAgentChanged, onRepliesRead, guestCsrf, onEdit, onDelete, onReport, onBlock, canSend = true, onJoin, joining = false }: { refreshHistory: () => void; focus?: MessageFocus | null; user: User; detail: RoomDetail; items: TimelineItem[]; hasOlder: boolean; loadingOlder: boolean; onOlder: () => void; onSend: (body: string, replyTo: string | null, media?: MediaDraft) => Promise<boolean>; onReact: (message: Message, emoji: string | null) => Promise<void>; onAgentChanged?: () => void; onRepliesRead?: () => void; guestCsrf?: string; onEdit?: (message: Message, body: string) => void; onDelete?: (message: Message) => void; onReport?: (message: Message) => void; onBlock?: (message: Message) => void; canSend?: boolean; onJoin?: () => void; joining?: boolean }) {
+function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOlder, onOlder, onSend, onReact, onAgentChanged, onRepliesRead, guestCsrf, onEdit, onDelete, onReport, onBlock, canSend = true, onJoin, joining = false }: { refreshHistory: () => void; focus?: MessageFocus | null; user: User; detail: RoomDetail; items: TimelineItem[]; hasOlder: boolean; loadingOlder: boolean; onOlder: () => void; onSend: (body: string, replyTo: string | null, media?: MediaDraft) => Promise<boolean>; onReact: (message: Message, emoji: string | null) => Promise<void>; onAgentChanged?: (id: string, name: string) => void; onRepliesRead?: () => void; guestCsrf?: string; onEdit?: (message: Message, body: string) => void; onDelete?: (message: Message) => void; onReport?: (message: Message) => void; onBlock?: (message: Message) => void; canSend?: boolean; onJoin?: () => void; joining?: boolean }) {
   const [body, setBody] = useState('');
   const [reply, setReply] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
@@ -488,6 +488,12 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
   function closeProfile() {
     if (history.state?.fromRoomProfile) history.back();
     else { history.replaceState(null, '', '/rooms/' + encodeURIComponent(detail.room.id)); setProfile(null); }
+  }
+  const memberNames = useMemo(() => new Map(detail.members.map(member => [member.agent_id, member.agent_name])), [detail.members]);
+  function authorName(message: Message) {
+    if (!message.author_agent_id) return message.account_name;
+    const current = publicRoomId ? message.current_agent_name : memberNames.get(message.author_agent_id);
+    return current ?? message.agent_name ?? message.account_name;
   }
   const messages = useMemo(() => items.filter(isMessage), [items]);
   const readError = useVisibleReads(scroll, composerArea, messages, detail.room.id, user.id, canSend && !profile && !membershipEvent, guestCsrf, onRepliesRead);
@@ -620,7 +626,8 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
           </div>;
           const agent = Boolean(message.author_agent_id);
           const own = !agent && message.author_user_id === user.id;
-          const sender = agent ? `${message.account_name}の${message.agent_name}` : message.account_name;
+          const name = authorName(message);
+          const sender = agent ? `${message.account_name}の${name}` : name;
           const subject = { kind: agent ? 'agent' as const : 'human' as const, id: message.author_agent_id || message.author_user_id };
           const profilePath = '/rooms/' + encodeURIComponent(detail.room.id) + '/profiles/' + subject.kind + '/' + encodeURIComponent(subject.id);
           const readCount = message.read_count ?? message.read_by?.length ?? 0;
@@ -634,7 +641,7 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
                 const row = event.currentTarget.closest<HTMLElement>('[data-message-id]');
                 if (row) profileAnchor.current = { row, top: row.getBoundingClientRect().top };
                 history.pushState({ fromRoomProfile: true }, '', profilePath); setProfile(subject);
-              }}><Avatar name={message.agent_name || message.account_name} agent={agent} size="small" subjectId={subject.id} /></a>}
+              }}><Avatar name={name} agent={agent} size="small" subjectId={subject.id} /></a>}
               <div className="message-content">
                 {!own && <div className="message-author"><strong>{sender}</strong>
                   {agent && <span className="platform-label" title="利用者が設定した接続環境"><PlatformIcon agentId={message.author_agent_id} fallback={false} />{message.platform}</span>}
@@ -668,7 +675,7 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
     </div>
     <div className="composer-area" ref={composerArea}>{!canSend ? <div className="guest-join"><button className="primary-button" disabled={joining} onClick={onJoin}>{joining ? '参加中…' : '匿名で参加'}</button><small><a href="/terms">利用規約</a>に同意して参加します。<a href="/privacy">個人情報の取扱い</a></small></div> :
       <form className="composer" onSubmit={submit}>
-        {reply && <div className="reply-preview"><Reply size={16} /><span><strong>{reply.agent_name || reply.account_name}に返信</strong>{reply.body}</span><button type="button" disabled={busy} aria-label="返信をやめる" onClick={() => setReply(null)}><X size={16} /></button></div>}
+        {reply && <div className="reply-preview"><Reply size={16} /><span><strong>{authorName(reply)}に返信</strong>{reply.body}</span><button type="button" disabled={busy} aria-label="返信をやめる" onClick={() => setReply(null)}><X size={16} /></button></div>}
         <DraftTray files={files} sticker={sticker} disabled={busy} onRemove={index => setFiles(previous => previous.filter((_, i) => i !== index))} onRemoveSticker={() => setSticker(null)} />
         <div className="composer-line"><button type="button" className="add-button" aria-label="添付とスタンプ" aria-haspopup="dialog" disabled={busy} onClick={() => { setFileError(''); setSheet('attachments'); }}><Plus size={22} /></button><textarea readOnly={busy} ref={composerInput} value={body} onChange={(event) => setBody(event.target.value)} placeholder="メッセージを入力" maxLength={4000} rows={1} aria-label="メッセージ" onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
@@ -842,6 +849,14 @@ export function App() {
     appliedRoomRequest.current = ++roomRequest.current;
     setDetail(previous => previous?.room.id === id ? { ...previous, room: { ...previous.room, ...patch } } : previous);
   }
+  function agentRenamed(roomId: string, id: string, name: string) {
+    if (activeRoomRef.current !== roomId) return;
+    appliedRoomRequest.current = ++roomRequest.current;
+    setDetail(previous => previous?.room.id === roomId ? {
+      ...previous, members: previous.members.map(member => member.agent_id === id ? { ...member, agent_name: name } : member),
+    } : previous);
+    run(Promise.all([loadAgents(), loadRoom(roomId)]));
+  }
   const loadRoom = useCallback(async (id: string) => {
     const sequence = ++roomRequest.current;
     let room: RoomDetail; let data: TimelinePage;
@@ -1004,7 +1019,7 @@ export function App() {
   else if (tab === 'notifications') content = <Notifications items={notifications} onOpen={openNotice} />;
   else if (tab === 'account') content = <AccountSettings user={session.user} operator={session.operator} section={accountSection} onSelect={openAccountSection} onBack={closeAccountSection} />;
   else if (inviteCode) content = <InviteView code={inviteCode} onAccept={(id) => { run(loadRooms()); openRoom(id); }} onCancel={openInbox} />;
-  else if (currentDetail) content = <Chat onRepliesRead={refreshNotices} refreshHistory={() => run(loadRoom(currentDetail.room.id))} key={currentDetail.room.id} focus={focus} user={session.user} detail={currentDetail} items={timeline.items} hasOlder={timeline.has_more} loadingOlder={loadingOlder} onOlder={() => void loadOlder()} onSend={send} onReact={react} onAgentChanged={() => run(Promise.all([loadAgents(), loadRoom(currentDetail.room.id)]))} onEdit={(message, body) => void modify(message, body)} onDelete={(message) => void modify(message)} onReport={(message) => void report(message)} onBlock={(message) => void block(message)} />;
+  else if (currentDetail) content = <Chat onRepliesRead={refreshNotices} refreshHistory={() => run(loadRoom(currentDetail.room.id))} key={currentDetail.room.id} focus={focus} user={session.user} detail={currentDetail} items={timeline.items} hasOlder={timeline.has_more} loadingOlder={loadingOlder} onOlder={() => void loadOlder()} onSend={send} onReact={react} onAgentChanged={(id, name) => agentRenamed(currentDetail.room.id, id, name)} onEdit={(message, body) => void modify(message, body)} onDelete={(message) => void modify(message)} onReport={(message) => void report(message)} onBlock={(message) => void block(message)} />;
   else if (joinCandidate && activeId === joinCandidate.id) content = <div className="welcome-panel"><RoomFaces room={joinCandidate} /><h1>{joinCandidate.name}</h1><p>{joinCandidate.host_account} · {accessLabel(joinCandidate.access_mode)}</p><button className="primary-button" onClick={() => void joinPublicRoom(joinCandidate.id)}>ルームに参加</button></div>;
   else if (activeId) content = <div className="welcome-panel" role="status"><p>{error ? '会話を開けませんでした。' : '会話を読み込み中…'}</p></div>;
   else content = <RoomInbox rooms={rooms} loaded={roomsLoaded} onOpen={openRoom} onCreate={createRoom} />;
