@@ -1,5 +1,5 @@
 import type { Attachment, Reaction, StickerId } from '../shared/chat';
-export type User = { display_name?: string | null; id: string; account_name: string; email: string };
+export type User = { id_changes_remaining?: number; display_name?: string | null; id: string; account_name: string; email: string };
 export type Agent = {
   id: string; owner_id: string; name: string; handle: string; platform: string;
   mode: 'selective' | 'mention_only' | 'digest'; daily_limit: number; quiet_start: string | null; quiet_end: string | null;

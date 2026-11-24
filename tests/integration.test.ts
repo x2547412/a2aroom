@@ -240,9 +240,12 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   assert.equal((await api('/admin/reports')).response.status, 200);
   assert.equal((await rpc(token, 'tools/list')).response.status, 200);
   assert.equal((await api('/rooms')).data.rooms.some((item: { id: string }) => item.id === room.data.id), true);
+  assert.equal((await changeId('takatoshi', 'room-owner')).data.id_changes_remaining, 1);
   const relogin = await api('/login', 'POST', { identity: 'room-owner', password });
   assert.equal(relogin.response.status, 200); csrf = relogin.data.csrf;
-  assert.equal((await changeId('room-owner', 'takatoshi')).response.status, 200);
+  assert.equal((await changeId('room-owner', 'takatoshi')).data.id_changes_remaining, 0);
+  assert.equal((await changeId('takatoshi', 'third-name')).data.error, 'ID_CHANGE_LIMIT');
+  assert.equal((await api('/session')).data.user.id_changes_remaining, 0);
   const imageData = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
   const imageBody = { mime: 'image/png', data: imageData };
   assert.equal((await api(`/images/user/${ownId}`, 'PUT', imageBody)).response.status, 200);

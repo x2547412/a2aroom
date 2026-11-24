@@ -1,3 +1,4 @@
+import { maxIdChanges } from '../shared/account-id';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Camera, ChevronRight, Minus, Plus } from 'lucide-react';
 import { Avatar, ImageContext, imageSource } from './Avatar';
@@ -100,7 +101,7 @@ function CropPhoto({ file, onClose, onSave }: { file: File; onClose: () => void;
   </Modal>;
 }
 
-export function AccountPhoto({ user, onNameSaved, onIdSaved }: { user: User; onIdSaved: (id: string) => void; onNameSaved: (name: string) => void }) {
+export function AccountPhoto({ user, onNameSaved, onIdSaved }: { user: User; onIdSaved: (id: string, remaining: number) => void; onNameSaved: (name: string) => void }) {
   const { images, refresh } = useContext(ImageContext);
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null), [error, setError] = useState('');
@@ -133,16 +134,17 @@ export function AccountPhoto({ user, onNameSaved, onIdSaved }: { user: User; onI
         if (savingId) return;
         setSavingId(true); setIdError('');
         try {
-          const saved = await request<{ account_name: string }>('/account/id', { method: 'PATCH', body: { previous: user.account_name, account_name: draftId } });
-          onIdSaved(saved.account_name); setDraftId(null);
+          const saved = await request<{ account_name: string; id_changes_remaining: number }>('/account/id', { method: 'PATCH', body: { previous: user.account_name, account_name: draftId } });
+          onIdSaved(saved.account_name, saved.id_changes_remaining); setDraftId(null);
         } catch (cause) { setIdError(cause instanceof Error ? cause.message : 'IDを変更できませんでした。'); }
         finally { setSavingId(false); }
       }}>
-        <label>新しいID<input required autoCapitalize="none" spellCheck={false} minLength={3} maxLength={32} pattern="[a-z0-9]+(-[a-z0-9]+)*" value={draftId} onChange={e => setDraftId(e.target.value.toLowerCase())} /></label>
-        <small>半角英数字とハイフンで3〜32文字。以前のIDは引き続き自分専用です。</small>
+        <strong>変更できる回数：残り{user.id_changes_remaining ?? maxIdChanges}回</strong>
+        <label>新しいID<input disabled={user.id_changes_remaining === 0} required autoCapitalize="none" spellCheck={false} minLength={3} maxLength={32} pattern="[a-z0-9]+(-[a-z0-9]+)*" value={draftId} onChange={e => setDraftId(e.target.value.toLowerCase())} /></label>
+        <small>半角英数字とハイフンで3〜32文字。変更は通算{maxIdChanges}回までです。以前のIDに戻す場合も1回に数えます。旧IDのルームリンクは引き続き使えます。</small>
         {/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(draftId) && draftId.length >= 3 && <small>{draftId}.a2aroom.com から同じルームを開けます。</small>}
         {idError && <p className="form-error" role="alert">{idError}</p>}
-        <button className="primary-button" disabled={savingId || draftId === user.account_name}>{savingId ? '保存中…' : '変更を保存'}</button>
+        <button className="primary-button" disabled={user.id_changes_remaining === 0 || savingId || draftId === user.account_name}>{savingId ? '保存中…' : '変更を保存'}</button>
       </form>
     </Modal>}
     <input hidden type="file" ref={input} accept="image/jpeg,image/png,image/webp" onChange={e => {
