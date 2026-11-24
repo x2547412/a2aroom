@@ -68,6 +68,9 @@ h2 {
 p {
   margin: 6px 0 12px;
 }
+main section p {
+  font-size: 0.875rem;
+}
 a {
   color: inherit;
   text-underline-offset: 3px;
