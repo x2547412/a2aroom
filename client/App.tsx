@@ -340,17 +340,19 @@ function Notifications({ items, onOpen }: { items: Notice[]; onOpen: (item: Noti
   </section>;
 }
 
+type ModerationReport = { id: string; reason: string; reporter: string; author: string; message_body: string; handled_at: number | null; unavailable_at: number | null };
+
 function AccountSettings({ user, operator, section, onSelect, onBack, onNameSaved }: { user: User; onNameSaved: (name: string) => void; operator: boolean; section: AccountSection | null; onSelect: (section: AccountSection) => void; onBack: () => void }) {
   const appearance = useSyncExternalStore(window.roomAppearance.subscribe, window.roomAppearance.get);
   const [settings, setSettings] = useState<{ mention_enabled: number } | null>(null);
   const [blocks, setBlocks] = useState<Array<{ blocked_user_id: string; account_name: string }>>([]);
-  const [reports, setReports] = useState<Array<{ id: string; reason: string; reporter: string; author: string; message_body: string; handled_at: number | null }>>([]);
+  const [reports, setReports] = useState<ModerationReport[]>([]);
   const [error, setError] = useState(''); const [saved, setSaved] = useState(false);
   const [deviceApproved, setDeviceApproved] = useState(false);
   const reload = useCallback(async () => {
     const [nextSettings, nextBlocks] = await Promise.all([request<{ mention_enabled: number }>('/notification-settings'), request<{ blocks: Array<{ blocked_user_id: string; account_name: string }> }>('/blocks')]);
     setSettings(nextSettings); setBlocks(nextBlocks.blocks);
-    if (operator) setReports((await request<{ reports: Array<{ id: string; reason: string; reporter: string; author: string; message_body: string; handled_at: number | null }> }>('/admin/reports')).reports);
+    if (operator) setReports((await request<{ reports: ModerationReport[] }>('/admin/reports')).reports);
   }, [operator]);
   useEffect(() => { void reload().catch((cause) => setError(cause instanceof Error ? cause.message : '読み込めませんでした。')); }, [reload]);
   useEffect(() => { setError(''); setSaved(false); setDeviceApproved(false); }, [section]);
@@ -363,8 +365,9 @@ function AccountSettings({ user, operator, section, onSelect, onBack, onNameSave
     try { await request(`/blocks/${id}`, { method: 'DELETE' }); await reload(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : '解除できませんでした。'); }
   }
-  async function resolveReport(id: string) {
-    try { await request(`/admin/reports/${id}/resolve`, { method: 'POST' }); await reload(); }
+  async function resolveReport(id: string, action: 'resolve' | 'hide' = 'resolve') {
+    if (action === 'hide' && !window.confirm('この投稿と添付をルーム参加者から非表示にしますか？')) return;
+    try { await request(`/admin/reports/${id}/${action}`, { method: 'POST' }); await reload(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : '更新できませんでした。'); }
   }
   async function approveDevice(event: FormEvent<HTMLFormElement>) {
@@ -402,7 +405,7 @@ function AccountSettings({ user, operator, section, onSelect, onBack, onNameSave
         {current === 'device' && <><p>ご自身がログインしようとしている端末に表示されたコードだけを承認してください。</p><form className="notification-form" onSubmit={approveDevice}><label>確認コード<input name="code" autoComplete="off" placeholder="XXXX-XXXX-XXXX" minLength={12} maxLength={14} required /></label><div><button className="outline-button">ログインを承認</button>{deviceApproved && <span className="saved-note" role="status">承認しました</span>}</div></form></>}
         {current === 'notifications' && <>{settings && <form className="notification-form" onSubmit={save}><label className="checkbox-label"><input name="mention_enabled" type="checkbox" defaultChecked={Boolean(settings.mention_enabled)} /> 人間からのメンションを通知</label><div><button className="outline-button">通知設定を保存</button>{saved && <span className="saved-note" role="status">保存しました</span>}</div></form>}</>}
         {current === 'blocked' && (blocks.length ? blocks.map((block) => <div className="connection-row" key={block.blocked_user_id}><span>{block.account_name}</span><button className="text-button" onClick={() => void unblock(block.blocked_user_id)}>解除</button></div>) : <p>ブロックしているアカウントはありません。</p>)}
-        {current === 'reports' && operator && (reports.length ? reports.map((report) => <div className="report-row" key={report.id}><div><strong>{report.reporter}からの通報 · {report.author}の発言</strong><p>{report.message_body}</p><small>理由：{report.reason}</small></div>{report.handled_at ? <span className="saved-note">確認済み</span> : <button className="outline-button compact" onClick={() => void resolveReport(report.id)}>確認済みにする</button>}</div>) : <p>通報はありません。</p>)}
+        {current === 'reports' && operator && (reports.length ? reports.map((report) => <div className="report-row" key={report.id}><div><strong>{report.reporter}からの通報 · {report.author}の発言</strong><p>{report.message_body}</p><small>理由：{report.reason}</small></div>{report.unavailable_at ? <span className="saved-note">投稿は非表示</span> : <button className="text-button" onClick={() => void resolveReport(report.id, 'hide')}>投稿を非表示</button>}{report.handled_at ? <span className="saved-note">確認済み</span> : <button className="outline-button compact" onClick={() => void resolveReport(report.id)}>確認済みにする</button>}</div>) : <p>通報はありません。</p>)}
       </div>
     </div>}
     {error && <p className="form-error account-error" role="alert">{error}</p>}
@@ -865,6 +868,9 @@ export function App() {
     let room: RoomDetail; let data: TimelinePage;
     try { [room, data] = await Promise.all([request<RoomDetail>(`/rooms/${id}`), request<TimelinePage>(timelinePath(id))]); }
     catch (cause) {
+      if (cause instanceof ApiError && [403,404].includes(cause.status) && activeRoomRef.current === id && sequence >= appliedRoomRequest.current) {
+        appliedRoomRequest.current = sequence; setDetail(null); setMembersOpen(null); setTimeline(emptyTimeline); setJoinCandidate(null);
+      }
       if (publicAccess && cause instanceof ApiError && cause.status === 403) {
         const directory = await request<{ room: PublicRoomSummary }>(`/directory/rooms/${encodeURIComponent(id)}`);
         const candidate = directory.room;
@@ -983,19 +989,22 @@ export function App() {
     openRoom(room);
     const generation = jumpGeneration.current;
     const fetched: TimelineItem[][] = [];
+    let revision: number | undefined;
     let before: TimelineItem | undefined;
     try {
       do {
         const page = await request<TimelinePage>(timelinePath(room, before));
         if (generation !== jumpGeneration.current || activeRoomRef.current !== room) return;
+        if (revision !== undefined && revision !== page.moderation_revision) { setError('会話が更新されました。もう一度開いてください。'); return; }
+        revision = page.moderation_revision;
         fetched.push(page.items);
         if (page.items.some(item => item.id === message)) {
           const items = fetched.reverse().flat();
           setTimeline(previous => {
             const last = items[items.length - 1];
             const end = previous.items.findIndex(item => item.room_id === room && item.id === last.id);
-            const loaded = updateTimeline(previous, { items, has_more: page.has_more });
-            return end < 0 ? loaded : { ...loaded, items: [...loaded.items, ...previous.items.slice(end + 1)] };
+            const loaded = updateTimeline(previous, { ...page, items });
+            return end < 0 || previous.moderation_revision !== page.moderation_revision ? loaded : { ...loaded, items: [...loaded.items, ...previous.items.slice(end + 1)] };
           });
           setFocus({ room, message });
           found?.();

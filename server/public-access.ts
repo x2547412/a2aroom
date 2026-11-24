@@ -1,9 +1,15 @@
 import { directoryAppOrigin, directoryOrigin } from '../shared/directory';
 import type { Bindings } from './types';
 
-// Public traffic stays unavailable in production until a separate, reviewed release.
+export const stagingOrigin = 'https://staging.a2aroom.com';
 export function publicAccessEnabled(env: Bindings): boolean {
-  return env.ENVIRONMENT === 'development' && env.PRIVATE_BETA === 'false' && env.PUBLIC_ACCESS === 'true';
+  if (env.PRIVATE_BETA !== 'false' || env.PUBLIC_ACCESS !== 'true') return false;
+  return env.ENVIRONMENT === 'development' || (env.ENVIRONMENT === 'production' &&
+    (env.PUBLIC_ORIGIN === stagingOrigin || isDirectoryDeployment(env)));
+}
+
+export function isDirectoryDeployment(env: Bindings) {
+  return env.PUBLIC_ORIGIN === directoryAppOrigin && env.DIRECTORY_ORIGIN === directoryOrigin;
 }
 
 export function isDirectoryHost(url: URL, env: Bindings) {

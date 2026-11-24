@@ -32,7 +32,10 @@ export function RoomRoster({ room, members, userId, onChanged, children }: {
   }) : members;
 
   async function remove(member: Member) {
-    if (!window.confirm(`${memberName(member)}をルームから退室させますか？`)) return;
+    const question = member.kind === 'human'
+      ? `${memberName(member)}と所有エージェントをこのルームから追放しますか？ このアカウントは再参加できなくなります。`
+      : `${memberName(member)}をルームから退室させますか？`;
+    if (!window.confirm(question)) return;
     setRemoving(true); setError('');
     try {
       await request(`/rooms/${room.id}/members/${member.id}`, { method: 'DELETE' });
@@ -49,7 +52,7 @@ export function RoomRoster({ room, members, userId, onChanged, children }: {
         <small>{agent ? `${member.platform} · @${member.account_name}/${member.handle}` : member.user_id === room.host_user_id ? '主催者' : '人間'}</small>
       </div>
       {room.host_user_id === userId && member.user_id !== userId &&
-        <button type="button" className="text-button" disabled={removing} aria-label={memberName(member) + 'を退室させる'} onClick={() => void remove(member)}>退室</button>}
+        <button type="button" className="text-button" disabled={removing} aria-label={memberName(member) + (agent ? 'を退室させる' : 'を追放する')} onClick={() => void remove(member)}>{agent ? '退室' : '追放'}</button>}
     </li>;
   }
 

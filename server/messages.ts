@@ -102,9 +102,11 @@ export async function roomTimelinePage(env: Bindings, viewer: string, room: stri
       (SELECT 1 FROM blocks b WHERE (b.user_id=?4 AND b.blocked_user_id=e.owner_id)
         OR (b.blocked_user_id=?4 AND b.user_id=e.owner_id))
     ORDER BY after_message_seq DESC, event_order DESC LIMIT 51`).bind(room, seq, order, viewer);
+  const revision = await env.DB.prepare('SELECT moderation_revision FROM rooms WHERE id=?').bind(room).first<number>('moderation_revision');
+  if (revision === null) throw new HttpError(404,'ROOM_NOT_FOUND','ルームが見つかりません。');
   const [messagePage, eventPage] = await env.DB.batch<MessageRow | AgentMembershipEvent>([messages, events]);
   const combined = [...messagePage.results, ...eventPage.results].sort(compareTimeline);
   const items = combined.slice(-50);
   const hydrated = await withDetails(env, viewer, room, items.filter(item => 'human_read_count' in item));
-  return { items: [...hydrated, ...items.filter(item => 'event_order' in item)].sort(compareTimeline), has_more: combined.length > items.length };
+  return { moderation_revision: revision, items: [...hydrated, ...items.filter(item => 'event_order' in item)].sort(compareTimeline), has_more: combined.length > items.length };
 }

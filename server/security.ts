@@ -1,6 +1,6 @@
 import { configuredOwnerId } from './account-names';
 import { directoryAppOrigin, directorySessionPath } from '../shared/directory';
-import { isDirectoryHost } from './public-access';
+import { isDirectoryHost, publicAccessEnabled } from './public-access';
 import { scryptSync } from 'node:crypto';
 import type { Bindings, Session } from './types';
 import { HttpError } from './types';
@@ -135,7 +135,7 @@ export function validateHost(request: Request, env: Bindings): void {
     return;
   }
   if (env.ENVIRONMENT !== 'production') throw new HttpError(503, 'INVALID_ENVIRONMENT', '環境設定を確認してください。');
-  if (env.PRIVATE_BETA !== 'true' || !env.OWNER_ACCOUNT || new URL(env.PUBLIC_ORIGIN).protocol !== 'https:') {
+  if ((env.PRIVATE_BETA !== 'true' && !publicAccessEnabled(env)) || !env.OWNER_ACCOUNT || new URL(env.PUBLIC_ORIGIN).protocol !== 'https:') {
     throw new HttpError(503, 'PRIVATE_BETA_CONFIG', '本人限定の設定を確認してください。');
   }
   const configured = new URL(env.PUBLIC_ORIGIN).hostname.toLowerCase();

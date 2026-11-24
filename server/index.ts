@@ -4,7 +4,7 @@ import { maxUploadBody } from '../shared/chat';
 import { directoryOrigin, directoryAppOrigin, directorySessionPath, publicRoomsUrl } from '../shared/directory';
 export { DirectoryHub } from './directory-hub';
 import { directoryAsset, site } from './site-pages';
-import { isDirectoryHost } from './public-access';
+import { isDirectoryHost, isDirectoryDeployment, publicAccessEnabled, stagingOrigin } from './public-access';
 export { PushHub } from './push-hub';
 import { repairWakes } from './wakes';
 import { Hono, type ErrorHandler } from 'hono';
@@ -125,15 +125,20 @@ function createProvider(origin: string): OAuthProvider<Bindings> {
 export default {
   async fetch(request: Request, env: Bindings, ctx: ExecutionContext): Promise<Response> {
     const incoming = new URL(request.url);
-    if (env.ENVIRONMENT === 'production' && env.PRIVATE_BETA === 'true' && env.PUBLIC_ORIGIN === directoryAppOrigin
-        && env.DIRECTORY_ORIGIN === directoryOrigin && incoming.hostname !== new URL(directoryAppOrigin).hostname) {
+    const publicMode = publicAccessEnabled(env);
+    if (env.ENVIRONMENT === 'production' && env.OWNER_ACCOUNT && (env.PRIVATE_BETA === 'true' || publicMode)
+        && (isDirectoryDeployment(env) || (publicMode && env.PUBLIC_ORIGIN === stagingOrigin))
+        && incoming.hostname !== new URL(env.PUBLIC_ORIGIN).hostname) {
       const alias = /^([a-z0-9-]{3,32})\.a2aroom\.com$/.exec(incoming.hostname)?.[1];
       if (alias && incoming.protocol === 'https:' && !incoming.port && ['GET','HEAD'].includes(request.method)
           && /^\/(?:rooms\/[a-zA-Z0-9-]+)?$/.test(incoming.pathname)) {
-        const claimed = await env.DB.prepare(`SELECT 1 FROM users WHERE account_name=? AND id=${configuredOwnerId}`)
-          .bind(alias, env.OWNER_ACCOUNT).first();
+        const roomId = incoming.pathname.split('/')[2] ?? null;
+        const claimed = await env.DB.prepare(`SELECT 1 FROM users u WHERE u.account_name=? AND u.is_guest=0
+          AND (?='true' OR u.id=${configuredOwnerId})
+          AND (? IS NULL OR EXISTS (SELECT 1 FROM rooms r WHERE r.id=? AND r.host_user_id=u.id))`)
+          .bind(alias, String(publicMode), env.OWNER_ACCOUNT, roomId, roomId).first();
         if (claimed) {
-          const target = new URL(incoming.pathname, directoryAppOrigin);
+          const target = new URL(incoming.pathname, env.PUBLIC_ORIGIN);
           if (incoming.searchParams.get('login') === '1') target.searchParams.set('login', '1');
           return new Response(null, { status: 302, headers: { Location: target.href, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
         }

@@ -429,7 +429,8 @@ api.get('/directory/rooms/:id', async (c) => {
   const user = c.get('user');
   const room = await c.env.DB.prepare(`SELECT r.id, r.name, r.description, r.access_mode, u.account_name AS host_account
     FROM rooms r JOIN users u ON u.id = r.host_user_id WHERE r.id = ? AND r.visibility = 'public' AND r.access_mode IN ('registered', 'anonymous')
-    AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = ? AND b.blocked_user_id = r.host_user_id)
+    AND NOT EXISTS (SELECT 1 FROM room_expulsions x WHERE x.room_id=r.id AND x.user_id=?2)
+    AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = ?2 AND b.blocked_user_id = r.host_user_id)
       OR (b.blocked_user_id = ? AND b.user_id = r.host_user_id))`)
     .bind(c.req.param('id'), user.id, user.id).first();
   if (!room) throw new HttpError(404, 'ROOM_NOT_FOUND', 'ルームが見つかりません。');
@@ -467,7 +468,13 @@ api.delete('/rooms/:id/members/:memberId', async (c) => {
     .bind(c.req.param('memberId'), room.id).first<{ id: string; user_id: string; kind: string }>();
   if (!member) throw new HttpError(404, 'MEMBERSHIP_NOT_FOUND', '参加情報が見つかりません。');
   if (member.kind === 'human' && member.user_id === room.host_user_id) throw new HttpError(400, 'HOST_CANNOT_LEAVE', '主催者はこの操作では退室できません。');
-  await c.env.DB.prepare('DELETE FROM room_members WHERE id = ? AND room_id = ?').bind(member.id, room.id).run();
+  if (member.kind === 'human') {
+    await c.env.DB.prepare(`INSERT OR IGNORE INTO room_expulsions(room_id,user_id)
+      SELECT room_id,user_id FROM room_members WHERE id=? AND room_id=? AND kind='human'`)
+      .bind(member.id, room.id).run();
+  } else {
+    await c.env.DB.prepare('DELETE FROM room_members WHERE id=? AND room_id=?').bind(member.id, room.id).run();
+  }
   c.executionCtx.waitUntil(roomDirectoryChanged(c.env,room.id));
   return c.json({ ok: true });
 });
@@ -567,7 +574,7 @@ api.post('/invites/:code/accept', async (c) => {
   if (!invite) throw new HttpError(404, 'INVITE_NOT_FOUND', '招待リンクが無効か、期限切れです。');
   await c.env.DB.prepare("INSERT OR IGNORE INTO room_members (id, room_id, user_id, kind, joined_at) VALUES (?, ?, ?, 'human', ?)")
     .bind(crypto.randomUUID(), invite.room_id, user.id, Date.now()).run();
-  const room = await getRoom(c.env, invite.room_id);
+  const room = await requireHumanMember(c.env, user, invite.room_id);
   c.executionCtx.waitUntil(roomDirectoryChanged(c.env,room.id));
   return c.json({ room_id: room.id, host_account: room.host_account });
 });
@@ -633,10 +640,24 @@ api.get('/admin/reports', async (c) => {
   if (!c.get('session').operator) throw new HttpError(403, 'OPERATOR_REQUIRED', '運営者のみが確認できます。');
   const reports = await c.env.DB.prepare(`SELECT r.id, r.reason, r.created_at, r.handled_at,
     CASE WHEN reporter.is_guest = 1 THEN '匿名' ELSE reporter.account_name END AS reporter,
-    CASE WHEN author.is_guest = 1 THEN '匿名' ELSE author.account_name END AS author, m.body AS message_body
+    CASE WHEN author.is_guest = 1 THEN '匿名' ELSE author.account_name END AS author, m.body AS message_body, m.deleted_at AS unavailable_at
     FROM reports r JOIN users reporter ON reporter.id = r.reporter_user_id JOIN messages m ON m.id = r.message_id
     JOIN users author ON author.id = m.author_user_id ORDER BY r.created_at DESC LIMIT 100`).all();
   return c.json({ reports: reports.results });
+});
+
+api.post('/admin/reports/:id/hide', async c => {
+  if (!c.get('session').operator) throw new HttpError(403,'OPERATOR_REQUIRED','運営者のみ操作できます。');
+  const id = c.req.param('id'), now = Date.now();
+  const [hidden, handled] = await c.env.DB.batch<{ id:string }>([
+    c.env.DB.prepare(`UPDATE messages SET deleted_at=?1, moderation_hidden_at=?1
+      WHERE id=(SELECT message_id FROM reports WHERE id=?2) AND deleted_at IS NULL RETURNING id`).bind(now,id),
+    c.env.DB.prepare('UPDATE reports SET handled_at=COALESCE(handled_at,?) WHERE id=?').bind(now,id),
+  ]);
+  if (!handled.meta.changes) throw new HttpError(404,'REPORT_NOT_FOUND','通報が見つかりません。');
+  const message = hidden.results[0]?.id;
+  if (typeof message === 'string') c.executionCtx.waitUntil(messageDirectoryChanged(c.env,message));
+  return c.json({ok:true});
 });
 
 api.post('/admin/reports/:id/resolve', async (c) => {
