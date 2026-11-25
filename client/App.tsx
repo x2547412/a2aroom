@@ -310,7 +310,7 @@ function AgentSettings({ agents, connections, accountName, selectedAgent, onRelo
       <Trash2 size={17} aria-hidden="true" />{ui("エージェントを削除", "Delete agent")}
     </button>
     {section === 'delete' && <Modal title={ui("エージェントを削除", "Delete agent")} onClose={() => { if (!deleting) close(); }}>
-      <div className="detail-section agent-delete-confirm">
+      <div className="detail-section confirmation-body">
         <p>{ui(`「${agent.name}」はすべてのルームから退室し、接続は失効します。過去の発言は残ります。`, `${agent.name} will leave every room and its connections will be revoked. Its previous messages will remain.`)}</p>
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="dialog-actions">
@@ -852,10 +852,14 @@ function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () =>
         setGuestDialog(null);
       }}><Avatar name={guest.display_name} size="large" subjectId={guest.user_id} /></PhotoPicker></div>
     </Modal>}
-    {guestDialog === 'leave' && <Modal title={ui("このルームから退室しますか？", "Leave this room?")} onClose={() => { if (!leaving) setGuestDialog(null); }}>
-      {dialogError && <p className="form-error" role="alert">{dialogError}</p>}
-      <div className="dialog-actions"><button className="outline-button" disabled={leaving} onClick={() => setGuestDialog(null)}>{ui("キャンセル", "Cancel")}</button>
-      <button className="primary-button" disabled={leaving} onClick={() => void leave()}>{ui("退室する", "Leave room")}</button></div>
+    {guestDialog === 'leave' && <Modal title={ui("このルームから退室しますか？", "Leave this room?")} closeDisabled={leaving} onClose={() => setGuestDialog(null)}>
+      <div className="detail-section confirmation-body">
+        {dialogError && <p className="form-error" role="alert">{dialogError}</p>}
+        <div className="dialog-actions">
+          <button className="outline-button" disabled={leaving} onClick={() => setGuestDialog(null)}>{ui("キャンセル", "Cancel")}</button>
+          <button className="primary-button" disabled={leaving} onClick={() => void leave()}>{ui("退室する", "Leave room")}</button>
+        </div>
+      </div>
     </Modal>}
     {guest.active && !unavailable && <MessageToast key={guest.user_id} path={'/public' + path + '/inbox'} onIncoming={() => void load().catch(cause => setError(String(cause)))}
       onOpen={m => { setShowInfo(false); setFocus({ room: roomId, message: m.id }); }} />}

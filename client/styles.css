@@ -282,9 +282,9 @@ legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
 .modal-form, .detail-section, .member-section { padding: 4px 22px 22px; }
 .agent-delete-trigger { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 22px; padding: 8px 12px; border-radius: 10px; color: var(--danger); font-size: 14px; font-weight: 600; }
 .agent-delete-trigger:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); }
-.agent-delete-confirm { display: grid; gap: 20px; overflow-wrap: anywhere; }
-.agent-delete-confirm > p { font-size: 14px; line-height: 1.6; }
-.agent-delete-confirm .dialog-actions { flex-wrap: wrap; }
+.confirmation-body { display: grid; gap: 20px; overflow-wrap: anywhere; }
+.confirmation-body > p { font-size: 14px; line-height: 1.6; }
+.confirmation-body .dialog-actions { flex-wrap: wrap; }
 .agent-delete-submit { background: var(--danger); color: var(--surface); }
 .agent-delete-submit:not(:disabled):active { background: color-mix(in srgb, var(--danger) 85%, var(--ink)); }
 .detail-section h3 { font-size: 15px; }
