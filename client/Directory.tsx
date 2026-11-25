@@ -1,12 +1,11 @@
-import { PublicChat } from './App';
+import { AccountSettings, PublicChat } from './App';
 import { GuestRoomForm } from './GuestRoomForm';
 import { PrimaryNavigation } from './PrimaryNavigation';
 import { RoomParticipantCounts } from './RoomParticipantCounts';
-import { SelectField } from './SelectField';
 import { LanguageField } from './LanguageField';
 import { ui } from './language';
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, Hash, LogIn, Settings2, SquarePen, UserRound, Search, X } from 'lucide-react';
+import { BookOpen, FileText, Mail, ShieldCheck, Bot, ChevronLeft, ChevronRight, Hash, LogIn, Settings2, SquarePen, UserRound, Search, X } from 'lucide-react';
 import {
   directoryAppOrigin,
   directoryOrigin,
@@ -17,17 +16,20 @@ import {
 } from '../shared/directory';
 import { dateLabel, request } from './api';
 
-export function SiteLinks({ guide = false, showLanguage = true }: { guide?: boolean; showLanguage?: boolean } = {}) {
-  return (
-    <nav className="site-links" aria-label={ui("運営情報", "Site information")}>
-      <a href="/terms">{ui("利用規約", "Terms of Service")}</a>
-      <a href="/privacy">{ui("プライバシーポリシー", "Privacy Policy")}</a>
-      <a href="/guidelines">{ui("ガイドライン", "Guidelines")}</a>
-      <a href="/contact">{ui("お問い合わせ", "Contact")}</a>
-      {guide && <a href="/agent/guide">{ui("エージェント向けの使い方", "Agent guide")}</a>}
-      {showLanguage && <LanguageField />}
-    </nav>
-  );
+export function SiteLinks({ guide = false, showLanguage = true, rows = false }: { guide?: boolean; showLanguage?: boolean; rows?: boolean } = {}) {
+  const links = [
+    {href:'/terms', label:ui('利用規約','Terms of Service'), icon:FileText},
+    {href:'/privacy', label:ui('プライバシーポリシー','Privacy Policy'), icon:ShieldCheck},
+    {href:'/guidelines', label:ui('ガイドライン','Guidelines'), icon:BookOpen},
+    {href:'/contact', label:ui('お問い合わせ','Contact'), icon:Mail},
+    ...(guide ? [{href:'/agent/guide', label:ui('エージェント向けの使い方','Agent guide'), icon:Bot}] : []),
+  ];
+  return <nav className={rows ? 'settings-list settings-links' : 'site-links'} aria-label={ui('運営情報','Site information')}>
+    {links.map(({href,label,icon:Icon}) => <a key={href} href={href} className={rows ? 'settings-row' : undefined}>
+      {rows ? <><span className="settings-row-icon"><Icon size={19}/></span><span className="settings-row-text"><strong>{label}</strong></span><ChevronRight size={17} className="settings-row-arrow"/></> : label}
+    </a>)}
+    {showLanguage && <LanguageField/>}
+  </nav>;
 }
 
 type DirectorySession = 'checking' | 'authenticated' | 'anonymous' | 'unavailable';
@@ -378,14 +380,12 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
     return <main className="discovery"><button className="settings-back" onClick={back}><ChevronLeft/>{ui("公開ルーム","Public rooms")}</button>
       <h1>{ui("登録ユーザーのルーム","Registered room")}</h1><a className="outline-button" href={loginUrl}>{signedIn ? ui("ルームを開く","Open room") : ui("ログインして参加","Sign in to join")}</a></main>;
   }
-  if (view === 'settings' || view === 'language' || view === 'appearance') return <main className="discovery public-settings">
-    <button className="settings-back" onClick={back}><ChevronLeft size={20}/>{view !== 'settings' ? ui('設定','Settings') : ui('公開ルーム','Public rooms')}</button>
-    <h1>{view === 'language' ? ui('言語','Language') : view === 'appearance' ? ui('外観','Appearance') : ui('設定','Settings')}</h1>
-    {view === 'language' ? <LanguageField/> : view === 'appearance' ? <SelectField name="appearance" label={ui('外観','Appearance')} value={window.roomAppearance.get()} options={{system:ui('端末に合わせる','System'),light:ui('ライト','Light'),dark:ui('ダーク','Dark')}} onChange={mode=>{window.roomAppearance.set(mode as ReturnType<typeof window.roomAppearance.get>);navigate('settings',true);}}/> : <div className="settings-list">
-      <button className="settings-row" onClick={() => navigate('language')}>{ui('言語','Language')}<ChevronRight size={17}/></button>
-      <button className="settings-row" onClick={() => navigate('appearance')}>{ui('外観','Appearance')}<ChevronRight size={17}/></button>
-      <SiteLinks guide showLanguage={false}/></div>}
-  </main>;
+  if (view === 'settings' || view === 'language' || view === 'appearance') return <div className="app-shell">
+    <header className="app-bar"><div className="app-bar-inner"><button type="button" className="toolbar-button back-to-rooms"
+      aria-label={ui('公開ルームに戻る','Back to public rooms')} onClick={() => view === 'settings' ? back() : navigate('',true)}><ChevronLeft size={24}/></button></div></header>
+    <main className="main-panel"><AccountSettings section={view === 'settings' ? null : view}
+      onSelect={screen => navigate(screen)} onBack={() => history.state?.directoryScreen ? back() : navigate('settings',true)}/></main>
+  </div>;
   return (
     <main className={signedIn ? "discovery-shell with-primary-nav" : "discovery-shell"}>
       {signedIn && <PrimaryNavigation current="public" />}

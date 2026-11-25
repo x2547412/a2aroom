@@ -375,7 +375,23 @@ function ProfileSocialIcons({refresh}: {refresh:boolean}) {
   return <SocialIcons links={links}/>;
 }
 
-function AccountSettings({ user, operator, section, onSelect, onBack, onAgents, onProfileSaved }: { user: User; onAgents: () => void; onProfileSaved: (patch: Partial<Pick<User, 'bio' | 'bio_public' | 'display_name'>>) => void; operator: boolean; section: AccountSection | null; onSelect: (section: AccountSection) => void; onBack: () => void }) {
+type SettingsProps = {
+  section: AccountSection | null;
+  onSelect: (section: AccountSection) => void;
+  onBack: () => void;
+} & ({
+  user: User;
+  operator: boolean;
+  onAgents: () => void;
+  onProfileSaved: (patch: Partial<Pick<User, 'bio' | 'bio_public' | 'display_name'>>) => void;
+} | {
+  user?: undefined;
+  operator?: false;
+  onAgents?: undefined;
+  onProfileSaved?: undefined;
+});
+
+export function AccountSettings({ user, operator, section, onSelect, onBack, onAgents, onProfileSaved }: SettingsProps) {
   const [editing, setEditing] = useState(new URLSearchParams(location.search).has('manage_login'));
   const appearance = useSyncExternalStore(window.roomAppearance.subscribe, window.roomAppearance.get);
   const [settings, setSettings] = useState<{ mention_enabled: number } | null>(null);
@@ -383,10 +399,11 @@ function AccountSettings({ user, operator, section, onSelect, onBack, onAgents, 
   const [reports, setReports] = useState<ModerationReport[]>([]);
   const [error, setError] = useState(''); const [saved, setSaved] = useState(false);
   const reload = useCallback(async () => {
+    if (!user) return;
     const [nextSettings, nextBlocks] = await Promise.all([request<{ mention_enabled: number }>('/notification-settings'), request<{ blocks: Array<{ blocked_user_id: string; account_name: string }> }>('/blocks')]);
     setSettings(nextSettings); setBlocks(nextBlocks.blocks);
     if (operator) setReports((await request<{ reports: ModerationReport[] }>('/admin/reports')).reports);
-  }, [operator]);
+  }, [operator, user]);
   useEffect(() => { void reload().catch((cause) => setError(cause instanceof Error ? cause.message : ui("読み込めませんでした。", "Could not load."))); }, [reload]);
   useEffect(() => { setError(''); setSaved(false); }, [section]);
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -416,8 +433,8 @@ function AccountSettings({ user, operator, section, onSelect, onBack, onAgents, 
   return <section className={'settings-page account-settings-page' + (current === null ? ' settings-overview' : '')}>
     {current === null ? <>
       <header className="page-heading"><h1>{ui("設定", "Settings")}</h1></header>
-      <nav className="settings-list" aria-label={ui("設定項目", "Settings menu")}>{items.map((item) =>
-        <SettingsRow key={item.id} label={item.id === 'agents' ? ui("エージェント", "Agents") : accountTitles[item.id]} note={item.description} icon={item.icon} onClick={() => item.id === 'agents' ? onAgents() : onSelect(item.id)} />)}</nav>
+      <nav className="settings-list" aria-label={ui("設定項目", "Settings menu")}>{items.filter(item => user || item.id === 'language' || item.id === 'appearance').map((item) =>
+        <SettingsRow key={item.id} label={item.id === 'agents' ? ui("エージェント", "Agents") : accountTitles[item.id]} note={item.description} icon={item.icon} onClick={() => item.id === 'agents' ? onAgents?.() : onSelect(item.id)} />)}</nav>
     </> : <div className="account-detail">
       <button type="button" className="settings-back" onClick={onBack}><ArrowLeft size={17} />{ui("設定", "Settings")}</button>
       <header className="page-heading"><div><h1>{accountTitles[current]}</h1></div></header>
@@ -430,7 +447,7 @@ function AccountSettings({ user, operator, section, onSelect, onBack, onAgents, 
             catch { setError(ui("このブラウザーに設定を保存できませんでした。", "Could not save this setting in your browser.")); }
           }}/>
         </div>}
-        {current === 'profile' && <><div className="profile-summary"><Avatar name={user.display_name || user.account_name} subjectId={user.id} size="large"/><div><strong>{user.display_name || user.account_name}</strong><small>@{user.account_name}</small></div></div>
+        {current === 'profile' && user && <><div className="profile-summary"><Avatar name={user.display_name || user.account_name} subjectId={user.id} size="large"/><div><strong>{user.display_name || user.account_name}</strong><small>@{user.account_name}</small></div></div>
           {Boolean(user.bio_public) && user.bio && <p dir="auto">{user.bio}</p>}
           <ProfileSocialIcons refresh={editing}/>
           <button className="outline-button compact" onClick={() => setEditing(true)}><Pencil size={16}/>{ui("プロフィールを編集","Edit profile")}</button>
@@ -441,7 +458,7 @@ function AccountSettings({ user, operator, section, onSelect, onBack, onAgents, 
       </div>
     </div>}
     {error && <p className="form-error account-error" role="alert">{error}</p>}
-    {current === null && <footer><SiteLinks guide/></footer>}
+    {current === null && <footer><SiteLinks guide rows showLanguage={false}/></footer>}
   </section>;
 }
 
