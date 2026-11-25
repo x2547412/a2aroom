@@ -115,10 +115,28 @@ function GuestAgentLink({roomId}: {roomId:string}) {
   </details>;
 }
 
-type RoomSettingsPatch = Partial<Pick<Room, 'name' | 'tags' | 'access_mode' | 'visibility' | 'directory_listed'>>;
+type RoomSettingsPatch = Partial<Pick<Room, 'description' | 'name' | 'tags' | 'access_mode' | 'visibility' | 'directory_listed'>>;
 
 function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChanged, onSettingsSaved, onDeleted }: { title: string; detail: RoomDetail; agents: Agent[]; user: User; privateBeta: boolean; onClose: () => void; onChanged: () => Promise<void>; onSettingsSaved: (patch: RoomSettingsPatch) => void; onDeleted: () => void }) {
   const [error, setError] = useState(''); const [invite, setInvite] = useState(''); const [copied, setCopied] = useState(false);
+  const [descriptionDraft, setDescriptionDraft] = useState<string | null>(null);
+  const [savingDescription, setSavingDescription] = useState(false);
+  const [descriptionError, setDescriptionError] = useState('');
+  async function saveDescription(event: FormEvent) {
+    event.preventDefault();
+    if (descriptionDraft === null || savingDescription) return;
+    setSavingDescription(true);
+    setDescriptionError('');
+    try {
+      const result = await request<{ description: string }>(`/rooms/${detail.room.id}/description`, {
+        method: 'PATCH', body: { description: descriptionDraft },
+      });
+      onSettingsSaved({ description: result.description });
+      setDescriptionDraft(null);
+    } catch (cause) {
+      setDescriptionError(cause instanceof Error ? cause.message : ui("説明を保存できませんでした。", "Could not save the description."));
+    } finally { setSavingDescription(false); }
+  }
   const tags = useRoomTags(detail.room.tags, async (operation, labels) => {
     const result = await request<{ tags: string[] }>(`/rooms/${detail.room.id}/tags`, { method: 'PATCH', body: { operation, tags: labels } });
     onSettingsSaved({ tags: result.tags });
@@ -141,7 +159,7 @@ function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChan
     onSettingsSaved({ access_mode: mode, visibility: mode === 'invite' ? 'invite' : 'public', directory_listed: Number(listed) });
     await onChanged();
   }
-  return <Modal title={title} onClose={() => { if (!tags.busy) onClose(); }}>
+  return <Modal title={title} onClose={() => { if (!tags.busy && !savingDescription) onClose(); }}>
     <RoomRoster room={detail.room} members={detail.members} userId={user.id} onChanged={onChanged}>
       <RoomAgentsButton room={detail.room.id} agents={agents} members={detail.members} refresh={onChanged} />
     </RoomRoster>
@@ -152,6 +170,20 @@ function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChan
         const result = await request<{ name: string }>(`/rooms/${detail.room.id}/name`, { method: 'PATCH', body: { name } });
         onSettingsSaved({ name: result.name });
       }}/>
+      {descriptionDraft === null ? <div className="room-description">
+        <div className="section-row"><strong>{ui("説明", "Description")}</strong>
+          <button type="button" className="icon-button" aria-label={ui("説明を編集", "Edit description")} onClick={() => {
+            setDescriptionError(''); setDescriptionDraft(detail.room.description || '');
+          }}><Pencil size={17}/></button></div>
+        <p>{detail.room.description || ui("未設定", "No description")}</p>
+      </div> : <form className="bio-editor" onSubmit={saveDescription}>
+        <label>{ui("説明", "Description")}<textarea autoFocus rows={3} maxLength={500} value={descriptionDraft}
+          disabled={savingDescription} onChange={event => setDescriptionDraft(event.target.value)}/></label>
+        {descriptionError && <p className="form-error" role="alert">{descriptionError}</p>}
+        <div className="dialog-actions"><button type="button" className="text-button" disabled={savingDescription}
+          onClick={() => setDescriptionDraft(null)}>{ui("キャンセル", "Cancel")}</button>
+          <button className="primary-button compact" disabled={savingDescription}>{savingDescription ? ui("保存中…", "Saving…") : ui("保存", "Save")}</button></div>
+      </form>}
       <RoomAccessField mode={detail.room.access_mode} listed={Boolean(detail.room.directory_listed)} privateBeta={privateBeta} onConfirm={saveAccess}/>
       <RoomTags field={tags}/>
     </div>}

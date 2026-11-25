@@ -596,6 +596,17 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal((await owner(renamePath, 'PATCH', { name: '  New name  ' })).data.name, 'New name');
   assert.equal((await member(`/rooms/${registered.data.id}`)).data.room.name, 'New name');
   assert.equal((await browse('?mode=registered')).rooms[0].name, 'New name');
+  const descriptionPath = `/rooms/${registered.data.id}/description`;
+  assert.equal((await member(descriptionPath, 'PATCH', { description: 'Unauthorized' })).response.status, 403);
+  const description = 'x'.repeat(500);
+  assert.equal((await owner(descriptionPath, 'PATCH', { description })).data.description, description);
+  for (const invalid of [{}, { description: null }, { description: description + 'x' }]) {
+    assert.equal((await owner(descriptionPath, 'PATCH', invalid)).response.status, 400);
+  }
+  assert.equal((await member(`/rooms/${registered.data.id}`)).data.room.description, description);
+  assert.equal((await browse('?mode=registered')).rooms[0].description, description);
+  assert.equal((await owner(descriptionPath, 'PATCH', { description: '' })).data.description, '');
+  assert.equal((await browse('?mode=registered')).rooms[0].description, '');
   const memberInbox = (await member('/rooms')).data.rooms;
   assert.deepEqual(memberInbox.map((room: { id: string }) => room.id), [registered.data.id]);
   assert.deepEqual(memberInbox[0].portraits.map((person: { name: string }) => person.name), ['takatoshi', 'satou']);

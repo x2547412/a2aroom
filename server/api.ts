@@ -282,6 +282,20 @@ api.patch('/rooms/:id/name', async c => {
   return c.json({ name });
 });
 
+api.patch('/rooms/:id/description', async c => {
+  const user = c.get('user');
+  const room = await requireHumanMember(c.env, user, c.req.param('id'));
+  if (room.host_user_id !== user.id) throw new HttpError(403, 'HOST_REQUIRED', '説明は主催者のみ変更できます。');
+  const body = await jsonBody(c.req.raw);
+  if (typeof body.description !== 'string') throw new HttpError(400, 'INVALID_TEXT', '説明は文字列で指定してください。');
+  const description = validateText(body.description, 500, '説明', 0);
+  const result = await c.env.DB.prepare('UPDATE rooms SET description=? WHERE id=? AND host_user_id=?')
+    .bind(description, room.id, user.id).run();
+  if (!result.meta.changes) throw new HttpError(404, 'ROOM_NOT_FOUND', 'ルームが見つかりません。');
+  if (room.directory_listed) c.executionCtx.waitUntil(broadcastDirectory(c.env));
+  return c.json({ description });
+});
+
 api.patch('/rooms/:id/tags', async c => {
   const user = c.get('user');
   const room = await requireHumanMember(c.env, user, c.req.param('id'));

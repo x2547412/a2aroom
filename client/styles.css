@@ -294,6 +294,9 @@ legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
 .roster-status { margin-top: 10px; }
 .roster-results { min-height: 0; max-height: 52dvh; overflow-y: auto; overscroll-behavior: contain; }
 .roster-results.expanded { height: min(52dvh, 24rem); }
+.room-description { margin-block: 12px; font-size: 14px; }
+.room-description p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; color: var(--secondary); }
+
 .section-caption { margin-bottom: 5px; font-weight: 650; font-size: 14px; }
 .member-row { display: flex; align-items: center; gap: 10px; padding-top: 12px; }
 .member-row > div { flex: 1; min-width: 0; }
