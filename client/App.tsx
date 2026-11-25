@@ -11,7 +11,7 @@ import { RoomAccessField, accessLabel } from './RoomAccess';
 import { RoomTags, useRoomTags } from './RoomTags';
 import { PrivacyPicker } from './PrivacyPicker';
 import { Modal } from './Modal';
-import { AccountPhoto } from './AccountPhoto';
+import { AccountPhoto, PhotoPicker, type ProfilePhoto } from './AccountPhoto';
 import { EditableAgentName, ParticipantProfile, profileFromLocation } from './ParticipantProfile';
 import { SwipeReply, useVisibleReads } from './ChatInteractions';
 import { AttachmentSheet, AttachmentView, DraftTray, ReactionCounts, ReactionPicker, Sticker, StickerPicker, attachmentUrl, chatPost, type MediaDraft } from './ChatMedia';
@@ -672,11 +672,13 @@ function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () =>
   const [loadingOlder, setLoadingOlder] = useState(false); const [joining, setJoining] = useState(false);
   const [focus, setFocus] = useState<MessageFocus | null>(null);
   const [showInfo, setShowInfo] = useState(false);
-  const [guestDialog,setGuestDialog] = useState<'join' | 'leave' | null>(null);
+  const [guestDialog,setGuestDialog] = useState<'join' | 'leave' | 'photo' | null>(null);
   const [guestName,setGuestName] = useState('匿名'), [dialogError,setDialogError] = useState('');
   const [leaving,setLeaving] = useState(false);
   const guestRevision = useRef(0);
+  const [photo,setPhoto] = useState<ProfilePhoto | null>(null);
   function openJoin() {
+    setPhoto(null);
     let name = '匿名';
     try { name = localStorage.getItem('a2aroom.guestName') || name; } catch { /* Storage can be unavailable in private browsing. */ }
     setGuestName(name); setDialogError(''); setGuestDialog('join');
@@ -702,7 +704,8 @@ function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () =>
   async function join() {
     setJoining(true); setError('');
     try {
-      const result = await publicRequest<Extract<GuestSession,{active:true}>>(`${path}/session`, { method: 'POST', body: {display_name: guestName.trim()} });
+      const result = await publicRequest<Extract<GuestSession,{active:true}> & {image_version?: number}>(`${path}/session`, { method: 'POST', body: {display_name: guestName.trim(), image: photo ?? undefined} });
+      if (result.image_version) setImages(previous => ({...previous,['user:'+result.user_id]: result.image_version!}));
       guestRevision.current++; setGuest(result); setGuestDialog(null);
       try { localStorage.setItem('a2aroom.guestName', result.display_name); } catch { /* Joining also works without browser storage. */ }
     }
@@ -748,15 +751,25 @@ function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () =>
       <button className="toolbar-button back-to-rooms" aria-label="公開ルーム一覧" onClick={onBack}><ChevronLeft size={24} /></button>
       <button className="room-switch" aria-label="ルームの詳細" disabled={!room} onClick={() => setShowInfo(true)}>
         {room && <RoomFaces room={room} />}<span className="room-switch-copy"><strong>{room?.name || 'ルーム'}</strong><small>{guest.active ? (guest.display_name || '匿名') + 'で参加中' : '匿名で閲覧'}</small></span>
-      </button>{guest.active && <div className="toolbar-actions"><button className="toolbar-button" aria-label="退室" title="退室" onClick={() => {setDialogError(''); setGuestDialog('leave');}}><LogOut size={19} /></button></div>}
+      </button>{guest.active && <div className="toolbar-actions"><button className="toolbar-button" aria-label="自分のアイコンを変更" onClick={() => setGuestDialog('photo')}><Avatar name={guest.display_name} size="small" subjectId={guest.user_id} /></button><button className="toolbar-button" aria-label="退室" title="退室" onClick={() => {setDialogError(''); setGuestDialog('leave');}}><LogOut size={19} /></button></div>}
     </div></header>
     {guestDialog === 'join' && <Modal title="匿名で参加" onClose={() => { if (!joining) setGuestDialog(null); }}>
+      <div className="guest-photo"><PhotoPicker disabled={joining} onSave={async value => setPhoto(value)}>
+        {photo ? <span className="avatar avatar-large"><img alt="" src={`data:${photo.mime};base64,${photo.data}`} /></span> : <Avatar name={guestName} size="large" />}
+      </PhotoPicker></div>
       <form className="modal-form" onSubmit={e => { e.preventDefault(); if (!joining) void join(); }}>
         <label>表示名<input value={guestName} onChange={e => setGuestName(e.target.value)} required disabled={joining} /><small>40文字まで。次のルームでも前回の名前を使えます。</small></label>
         {dialogError && <p className="form-error" role="alert">{dialogError}</p>}
         <div className="dialog-actions"><button type="button" className="outline-button" disabled={joining} onClick={() => setGuestDialog(null)}>キャンセル</button>
         <button className="primary-button" disabled={joining || !guestName.trim() || [...guestName.trim()].length > 40}>参加する</button></div>
       </form>
+    </Modal>}
+    {guestDialog === 'photo' && guest.active && <Modal title="自分のアイコン" onClose={() => setGuestDialog(null)}>
+      <div className="guest-photo"><PhotoPicker onSave={async image => {
+        const {updated_at} = await publicRequest<{updated_at:number}>(path + '/session/image', {method:'PUT',csrf:guest.csrf,body:image});
+        setImages(previous => ({...previous,['user:'+guest.user_id]:updated_at}));
+        setGuestDialog(null);
+      }}><Avatar name={guest.display_name} size="large" subjectId={guest.user_id} /></PhotoPicker></div>
     </Modal>}
     {guestDialog === 'leave' && <Modal title="このルームから退室しますか？" onClose={() => { if (!leaving) setGuestDialog(null); }}>
       {dialogError && <p className="form-error" role="alert">{dialogError}</p>}

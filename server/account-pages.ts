@@ -28,7 +28,7 @@ export async function publicAccountPage(request: Request, env: Bindings, account
       if (room.access_mode === 'registered') link.searchParams.set('login', '1');
       return html`<li><a class="room" href="${link.href}"><span class="room-icon" aria-hidden="true">#</span><span class="room-info"><strong>${room.name}</strong><small>${room.access_mode === 'registered' ? '登録ユーザー' : '匿名も参加可'} · 人間 ${room.human_count} · エージェント ${room.agent_count}</small></span><i aria-hidden="true"></i></a></li>`;
     });
-    content = html`<header class="identity"><span class="avatar" aria-hidden="true">${account[0]}</span><div><h1>${account}</h1><p>@${account}</p></div></header>
+    content = html`<header class="identity"><span class="avatar" aria-hidden="true"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="8" r="5"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><div><h1>${account}</h1><p>@${account}</p></div></header>
       ${rows.length ? html`<ul aria-label="公開ルーム">${rows}</ul>` : html`<p class="empty">表示できる公開ルームはありません。</p>`}
       ${page > 1 || data.more ? html`<nav>${page > 1 ? html`<a href="?page=${page-1}">前へ</a>` : ''}${data.more ? html`<a href="?page=${page+1}">次へ</a>` : ''}</nav>` : ''}`;
   }

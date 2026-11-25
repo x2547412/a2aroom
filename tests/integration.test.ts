@@ -676,7 +676,7 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal((await guest(`/public/rooms/${invite.data.id}/images`)).response.status, 404);
 
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/session`, 'POST',{display_name:'  '})).response.status,400);
-  const joined = await guest(`/public/rooms/${anonymous.data.id}/session`, 'POST',{display_name:'  そら  '});
+  const joined = await guest(`/public/rooms/${anonymous.data.id}/session`, 'POST',{display_name:'  そら  ',image});
   assert.equal(joined.data.display_name,'そら');
   assert.equal(joined.response.status, 201);
   assert.match(joined.response.headers.get('set-cookie') ?? '', /HttpOnly; Secure; SameSite=Strict/);
@@ -685,6 +685,13 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/messages`, 'POST', { body: '無効な送信' }, { 'X-CSRF-Token': 'wrong' })).response.status, 403);
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/messages`, 'POST', { body: '無効な送信' }, { Origin: 'https://untrusted.invalid' })).response.status, 403);
   const guestRoomPath = '/public/rooms/' + anonymous.data.id;
+  const guestPhotoPath = guestRoomPath + '/session/image';
+  const guestPhotoUrl = origin + '/api' + guestRoomPath + '/images/user/' + joined.data.user_id;
+  assert.equal((await fetch(guestPhotoUrl)).status,200);
+  assert.equal((await client()(guestPhotoPath,'PUT',image)).response.status,401);
+  assert.equal((await guest(guestPhotoPath,'PUT',image,{'X-CSRF-Token':'wrong'})).response.status,403);
+  assert.equal((await guest(guestPhotoPath,'PUT',{mime:'image/png',data:'broken'})).response.status,400);
+  assert.ok((await guest(guestPhotoPath,'PUT',image)).data.updated_at > joined.data.image_version);
   const publicEvent = (await guest(guestRoomPath + '/messages?view=timeline')).data.items[0];
   assert.equal(publicEvent.account_name, 'takatoshi');
   assert.equal(publicEvent.member_agent_id, agent.data.id);
@@ -732,6 +739,7 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal((await guest(guestRoomPath+'/inbox/latest')).data.message,null);
   assert.equal((await mcp('read_messages',{room_id:anonymous.data.id})).messages.some((m:{id:string})=>m.id===answer.data.id),false);
   assert.equal((await guest(guestRoomPath + '/session/end', 'POST')).response.status, 200);
+  assert.equal((await guest(guestPhotoPath,'PUT',image)).response.status,401);
   assert.equal((await guest(guestRoomPath + '/inbox/latest')).response.status, 401);
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/messages`, 'POST', { body: '退室後' })).response.status, 401);
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/session`, 'POST')).response.status, 201);

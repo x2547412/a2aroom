@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react';
-import { Monitor } from 'lucide-react';
+import { Monitor, UserRound } from 'lucide-react';
 
 export type ImageKind = 'user' | 'agent' | 'platform';
 export type ImageVersions = Record<string, number>;
@@ -16,10 +16,9 @@ export function Avatar({ name, agent = false, size = 'normal', subjectId }: { na
   const { images, publicRoomId } = useContext(ImageContext); const src = imageSource(images, agent ? 'agent' : 'user', subjectId, publicRoomId);
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [src]);
-  const initial = [...name.trim()][0] || '?';
   let hash = 0;
   for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  return <span className={`avatar avatar-${size} color-${hash % 5} ${agent ? 'avatar-agent' : ''}`} aria-hidden="true">{src && !failed ? <img src={src} alt="" onError={() => setFailed(true)} /> : initial}</span>;
+  return <span className={`avatar avatar-${size} color-${hash % 5} ${agent ? 'avatar-agent' : ''}`} aria-hidden="true">{src && !failed ? <img src={src} alt="" onError={() => setFailed(true)} /> : agent ? ([...name.trim()][0] || '?') : <UserRound size="60%" strokeWidth={1.7} />}</span>;
 }
 
 export function PlatformIcon({ agentId, fallback = true }: { agentId: string | null; fallback?: boolean }) {

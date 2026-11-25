@@ -11,7 +11,7 @@ import { publicAccessEnabled } from './public-access';
 import { postHumanMessage } from './store';
 import { roomProfile } from './room-profiles';
 import { recordHumanReads, roomMessagePage, roomTimelinePage } from './messages';
-import { imageKind, publicRoomImageData, publicRoomImages } from './images';
+import { parseImage, imageKind, publicRoomImageData, publicRoomImages } from './images';
 import { validateText } from './domain';
 
 export const publicApi = new Hono<{ Bindings: Bindings }>();
@@ -128,6 +128,26 @@ publicApi.get('/rooms/:id/session', async (c) => {
   return c.json(session ? { active: true, user_id: session.user.id, display_name: session.user.display_name || '匿名', csrf: session.csrf } : { active: false });
 });
 
+publicApi.put('/rooms/:id/session/image', async c => {
+  requireOrigin(c.req.raw, c.env);
+  const room = c.req.param('id');
+  const session = await guestSession(c.req.raw, c.env, room);
+  if (!session) throw new HttpError(401, 'GUEST_REQUIRED', '匿名で参加してください。');
+  requireCsrf(c.req.raw, session);
+  await enforceIpRate(c.env, c.req.raw, 'guest-image', 30, 3_600_000);
+  const image = parseImage(await body(c.req.raw));
+  const id = session.user.id;
+  const row = await c.env.DB.prepare(`INSERT INTO profile_images (kind, subject_id, owner_id, mime_type, image_data, updated_at)
+    SELECT 'user', ?, ?, ?, ?, ? FROM guest_sessions s JOIN rooms r ON r.id=s.room_id
+    JOIN room_members m ON m.room_id=r.id AND m.user_id=s.user_id AND m.kind='human'
+    WHERE s.token_hash=? AND s.user_id=? AND s.room_id=? AND s.expires_at>? AND r.visibility='public' AND r.access_mode='anonymous'
+    ON CONFLICT(kind,subject_id) DO UPDATE SET mime_type=excluded.mime_type,image_data=excluded.image_data,
+    updated_at=MAX(profile_images.updated_at+1,excluded.updated_at) RETURNING updated_at`)
+    .bind(id,id,image.mime,image.bytes.buffer,Date.now(),session.tokenHash,id,room,Date.now()).first<{updated_at:number}>();
+  if (!row) throw new HttpError(401, 'GUEST_REQUIRED', '匿名で参加してください。');
+  return c.json(row);
+});
+
 publicApi.post('/rooms/:id/session', async (c) => {
   requireOrigin(c.req.raw, c.env);
   const roomId = c.req.param('id'); await anonymousRoom(c.env, roomId);
@@ -137,6 +157,8 @@ publicApi.post('/rooms/:id/session', async (c) => {
   const id = crypto.randomUUID(); const token = randomToken(); const csrf = randomToken(); const now = Date.now();
   const input = await body(c.req.raw, true);
   const name = input.display_name === undefined ? '匿名' : validateText(input.display_name, 40, '表示名');
+  const photo = input.image === undefined ? null : parseImage(
+    input.image && typeof input.image === 'object' ? input.image as Record<string,unknown> : {});
   const identifier = crypto.randomUUID().replaceAll('-', '').slice(0, 20);
   const results = await c.env.DB.batch([
     c.env.DB.prepare(`INSERT INTO users (id, account_name, email, display_name, created_at, is_guest)
@@ -149,11 +171,14 @@ publicApi.post('/rooms/:id/session', async (c) => {
     c.env.DB.prepare(`INSERT INTO guest_sessions (token_hash, user_id, room_id, csrf_token, expires_at, created_at)
       SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM room_members WHERE room_id = ? AND user_id = ? AND kind = 'human')`)
       .bind(await sha256(token), id, roomId, csrf, now + GUEST_TTL, now, roomId, id),
+    ...(photo ? [c.env.DB.prepare(`INSERT INTO profile_images (kind,subject_id,owner_id,mime_type,image_data,updated_at)
+      SELECT 'user',user_id,user_id,?,?,? FROM guest_sessions WHERE user_id=? AND room_id=?`)
+      .bind(photo.mime,photo.bytes.buffer,now,id,roomId)] : []),
   ]);
   if (!results[2].meta.changes) throw new HttpError(404, 'ROOM_NOT_FOUND', 'ルームが見つかりません。');
   c.executionCtx.waitUntil(roomDirectoryChanged(c.env, roomId));
   c.header('Set-Cookie', `${GUEST_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${GUEST_TTL / 1000}`);
-  return c.json({ active: true, user_id: id, display_name: name, csrf }, 201);
+  return c.json({ active: true, user_id: id, display_name: name, csrf, image_version: photo ? now : null }, 201);
 });
 
 publicApi.post('/rooms/:id/messages', async (c) => {

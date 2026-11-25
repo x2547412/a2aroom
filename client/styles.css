@@ -596,3 +596,5 @@ a.menu-action { overflow-wrap: anywhere; }
 .bio-editor { margin-block: 16px; }
 .bio-editor button { margin-top: 8px; }
 .bio-editor [role="status"] { color: var(--secondary); font-size: 13px; }
+
+.guest-photo { display: grid; justify-items: center; gap: 8px; margin-block: 12px 20px; }

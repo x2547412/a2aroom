@@ -101,10 +101,28 @@ function CropPhoto({ file, onClose, onSave }: { file: File; onClose: () => void;
   </Modal>;
 }
 
-export function AccountPhoto({ user, onProfileSaved }: { user: User; onProfileSaved: (patch: Partial<Pick<User, 'bio' | 'display_name'>>) => void }) {
-  const { images, refresh } = useContext(ImageContext);
+export type ProfilePhoto = { mime: string; data: string };
+export function PhotoPicker({ children, disabled, onSave }: { children: React.ReactNode; disabled?: boolean; onSave: (photo: ProfilePhoto) => Promise<void> }) {
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null), [error, setError] = useState('');
+  return <>
+    <button className="photo-trigger" type="button" aria-label="プロフィール画像を変更" disabled={disabled} onClick={() => input.current?.click()}>
+      {children}<span><Camera size={14} /></span>
+    </button>
+    <input hidden type="file" ref={input} accept="image/jpeg,image/png,image/webp" onChange={e => {
+      const selected = e.currentTarget.files?.[0]; e.currentTarget.value = '';
+      if (!selected) return;
+      if (!['image/jpeg','image/png','image/webp'].includes(selected.type) || selected.size > 10 * 1024 * 1024) { setError('10MB以下のJPEG・PNG・WebP画像を選んでください。'); return; }
+      setError(''); setFile(selected);
+    }} />
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {file && <CropPhoto file={file} onClose={() => setFile(null)} onSave={async (image, crop) => onSave(await encodePhoto(image, crop))} />}
+  </>;
+}
+
+export function AccountPhoto({ user, onProfileSaved }: { user: User; onProfileSaved: (patch: Partial<Pick<User, 'bio' | 'display_name'>>) => void }) {
+  const { images, refresh } = useContext(ImageContext);
+  const [error, setError] = useState('');
   const [bio,setBio] = useState(user.bio ?? '');
   const [bioBusy,setBioBusy] = useState(false), [bioStatus,setBioStatus] = useState('');
   const [removing, setRemoving] = useState(false);
@@ -117,9 +135,9 @@ export function AccountPhoto({ user, onProfileSaved }: { user: User; onProfileSa
   }
   return <>
     <div className="settings-profile">
-      <button className="photo-trigger" type="button" aria-label="プロフィール画像を変更" disabled={removing} onClick={() => input.current?.click()}>
-        <Avatar name={user.display_name || user.account_name} size="large" subjectId={user.id} /><span><Camera size={14} /></span>
-      </button>
+      <PhotoPicker disabled={removing} onSave={async body => { await request(path, { method: 'PUT', body }); await refresh(); }}>
+        <Avatar name={user.display_name || user.account_name} size="large" subjectId={user.id} />
+      </PhotoPicker>
       <div><EditableName dialog as="strong" name={user.display_name || user.account_name} onSave={async name => {
         const saved = await request<{ display_name: string }>('/account/profile', { method: 'PATCH', body: { display_name: name } });
         onProfileSaved(saved);
@@ -140,17 +158,7 @@ export function AccountPhoto({ user, onProfileSaved }: { user: User; onProfileSa
       <span role="status">{bioStatus}</span>
       {bio !== (user.bio ?? '') && <button className="outline-button compact" disabled={bioBusy || [...bio.trim()].length > 300}>保存</button>}
     </form>
-    <input hidden type="file" ref={input} accept="image/jpeg,image/png,image/webp" onChange={e => {
-      const selected = e.currentTarget.files?.[0]; e.currentTarget.value = '';
-      if (!selected) return;
-      if (!['image/jpeg','image/png','image/webp'].includes(selected.type) || selected.size > 10 * 1024 * 1024) { setError('10MB以下のJPEG・PNG・WebP画像を選んでください。'); return; }
-      setError(''); setFile(selected);
-    }} />
     {imageSource(images, 'user', user.id) && <button className="text-button" disabled={removing} onClick={() => void remove()}>画像を削除</button>}
     {error && <p className="form-error" role="alert">{error}</p>}
-    {file && <CropPhoto file={file} onClose={() => setFile(null)} onSave={async (image, crop) => {
-      const body = await encodePhoto(image, crop);
-      await request(path, { method: 'PUT', body }); await refresh();
-    }} />}
   </>;
 }
