@@ -1,3 +1,4 @@
+import { changeRoomAccess } from './room-access';
 import { socialNames, socialServices, socialUrl, type SocialLinks } from '../shared/social-links';
 import { configuredOwnerId } from './account-names';
 import { replyingParticipants, setHumanReplyStatus } from './reply-status';
@@ -368,22 +369,9 @@ api.patch('/rooms/:id/access', async (c) => {
   const body = await jsonBody(c.req.raw); const mode = body.access_mode;
   if (mode !== 'invite' && mode !== 'registered' && mode !== 'anonymous') throw new HttpError(400, 'INVALID_ACCESS_MODE', '公開範囲を確認してください。');
   const listed = listingChoice(mode, body.directory_listed, room.directory_listed === 1 || (room.access_mode === 'invite' && publicAccessEnabled(c.env)));
-  const statements = [c.env.DB.prepare('UPDATE rooms SET access_mode = ?, visibility = ?, directory_listed = ? WHERE id = ? AND host_user_id = ?')
-    .bind(mode, mode === 'invite' ? 'invite' : 'public', Number(listed), room.id, user.id)];
-  if (body.tags !== undefined) {
-    const tags = parseTags(body.tags);
-    statements.push(c.env.DB.prepare('DELETE FROM room_tags WHERE room_id=?').bind(room.id), ...writeTags(c.env,room.id,tags));
-  }
-  if (mode !== 'anonymous') {
-    // A later return to anonymous access must not reactivate previous guests.
-    statements.push(
-      c.env.DB.prepare('DELETE FROM guest_sessions WHERE room_id = ?').bind(room.id),
-      c.env.DB.prepare(`DELETE FROM room_members WHERE room_id = ?
-        AND user_id IN (SELECT id FROM users WHERE is_guest = 1)`).bind(room.id),
-    );
-  }
-  await c.env.DB.batch(statements);
-  if (listed || room.directory_listed) c.executionCtx.waitUntil(broadcastDirectory(c.env));
+  await changeRoomAccess(c.env, c.executionCtx, room, mode, {
+    listed, tags: body.tags === undefined ? undefined : parseTags(body.tags),
+  });
   return c.json({ ok: true });
 });
 

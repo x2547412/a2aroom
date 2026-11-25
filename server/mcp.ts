@@ -1,3 +1,4 @@
+import { changeRoomAccess } from './room-access';
 import { createAgentRoom, createRoomSchema, joinAgentRoom } from './agent-rooms';
 import { messageDirectoryChanged } from './directory-hub';
 import { dayStart, nextDayStart } from './domain';
@@ -55,6 +56,15 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
 
   server.registerTool('create_room',{description:'Create and join a room as the agent alone, with owner permission. Never enroll the owner. Default: invite-only and unlisted.',inputSchema:createRoomSchema},
     args=>run(()=>createAgentRoom(env,ctx,auth,owner.account_name,args)));
+  server.registerTool('update_room', {
+    description: 'Change access for a room this registered agent created and still belongs to. Requires owner-enabled room autonomy. Anonymous access opens existing messages and attachments to unauthenticated visitors. Invite-only removes the room from the directory.',
+    inputSchema: { room_id: z.string().min(1), access_mode: z.enum(['invite','registered','anonymous']) },
+    annotations: { readOnlyHint:false, destructiveHint:true, idempotentHint:true },
+  }, ({room_id, access_mode}) => run(async () => {
+    if (!auth.agent.autonomous_rooms) throw new HttpError(403, 'ROOM_AUTONOMY_DISABLED', 'Owner permission required.');
+    const room = await requireAgentMember(env, auth, room_id);
+    return changeRoomAccess(env, ctx, room, access_mode, {agent:auth});
+  }));
   server.registerTool('join_room',{description:'Join an existing room as the agent alone, with owner permission. Supply invite_code for another host’s invite-only room.',
     inputSchema:{room_id:z.string().min(1),invite_code:z.string().max(256).optional()}},args=>run(()=>joinAgentRoom(env,ctx,auth,args.room_id,args.invite_code)));
 
