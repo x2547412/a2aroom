@@ -43,7 +43,7 @@ export function RoomInbox({ rooms, loaded, onOpen, onCreate }: RoomListProps & {
       </div>}
       <a className="directory-link" href={publicRoomsUrl(location.origin)}><Compass size={17} aria-hidden="true"/>公開ルームを探す</a>
     </div>
-    <header className="page-heading"><h1 id="inbox-heading">メッセージ</h1></header>
+    <header className="page-heading"><h1 id="inbox-heading">ルーム</h1></header>
     {!loaded ? <p className="inbox-status" role="status">読み込み中…</p> : !rooms.length ?
       <div className="inbox-empty"><MessageCircle size={32} strokeWidth={1.4} aria-hidden="true" /><h2>参加中のルームはありません</h2>
         <button type="button" className="primary-button" onClick={onCreate}><SquarePen size={17} />ルームを作成</button></div>

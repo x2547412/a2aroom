@@ -1,5 +1,5 @@
 import { configuredOwnerId } from './account-names';
-import { replyingAgents } from './reply-status';
+import { replyingParticipants, setHumanReplyStatus } from './reply-status';
 import { prepareUpload, serveAttachment, setReaction } from './chat-media';
 import { webhookTarget } from './webhook';
 import { latestIncoming, subscribeInbox } from './message-inbox';
@@ -364,13 +364,20 @@ api.delete('/rooms/:id/members/:memberId', async (c) => {
   return c.json({ ok: true });
 });
 
+api.put('/rooms/:id/reply-status', async c => {
+  const room = c.req.param('id');
+  const user = c.get('user');
+  await enforceIpRate(c.env,c.req.raw,'typing',1200,3600_000);
+  return c.json(await setHumanReplyStatus(c.env,room,user.id,(await c.req.json()).active));
+});
+
 api.get('/rooms/:id/reply-status', async c => {
   const room = c.req.param('id');
   const user = c.get('user');
   await requireHumanMember(c.env, user, room);
   const viewer = user.id;
   c.header('Cache-Control', 'private, no-store');
-  return c.json(await replyingAgents(c.env, room, viewer));
+  return c.json(await replyingParticipants(c.env, room, viewer));
 });
 
 api.get('/rooms/:id/messages', async (c) => {

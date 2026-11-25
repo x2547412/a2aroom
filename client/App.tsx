@@ -3,7 +3,7 @@ import { emptyTimeline, isMessage, prependTimeline, timelinePath, updateTimeline
 import { MessageToast } from './MessageToast';
 import { RoomRoster } from './RoomRoster';
 import { RoomAgentsButton } from './RoomAgentsDialog';
-import { useReplyStatus } from './useReplyStatus';
+import { useComposerPresence, useReplyStatus } from './useReplyStatus';
 import { ExternalLogin, RegistrationConfirmation, registrationFromSearch } from './ExternalLogin';
 import { PublicHome, SiteLinks, InquiryInbox } from './Directory';
 import { SelectField } from './SelectField';
@@ -448,6 +448,7 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
   const messages = useMemo(() => items.filter(isMessage), [items]);
   const readError = useVisibleReads(scroll, composerArea, messages, detail.room.id, user.id, canSend && !profile && !membershipEvent, guestCsrf, onRepliesRead);
   const group = (detail.room.member_count ?? detail.members.length) > 2;
+  const setComposerFocus = useComposerPresence(detail.room.id, canSend, guestCsrf);
   const preparing = useReplyStatus(detail.room.id, Boolean(publicRoomId), refreshHistory);
   const follow = useRef(true);
   const lastItem = items.at(-1)?.id;
@@ -618,10 +619,12 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
             </article>
           </div>;
         })}
-        <div role="status">{preparing.map(agent => <div className="reply-preparing" key={agent.id} aria-label={agent.name + 'が返信を準備中'}>
-          <Avatar name={agent.name} agent size="small" subjectId={agent.id} />
-          <span className="reply-dots" title={agent.name + 'が返信を準備中'} aria-hidden="true"><i /><i /><i /></span>
-        </div>)}</div>
+        <div role="status">{preparing.length > 0 && <div className="reply-preparing">
+          <span className="reply-faces" aria-hidden="true">{preparing.slice(0,4).map(p =>
+            <Avatar key={(p.agent ? 'a' : 'u') + p.id} name={p.name} agent={p.agent} size="small" subjectId={p.id} />)}</span>
+          {preparing.length > 4 && <small>+{preparing.length - 4}</small>}
+          <span className="reply-dots" role="img" aria-label={preparing.map(p => p.name).join('、') + 'が入力中'}><i /><i /><i /></span>
+        </div>}</div>
       </div>
     </div>
     <div className="composer-area" ref={composerArea}>{!canSend ? <div className="guest-join"><div className="guest-join-actions">
@@ -631,7 +634,7 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
       <form className="composer" onSubmit={submit}>
         {reply && <div className="reply-preview"><Reply size={16} /><span><strong>{authorName(reply)}に返信</strong>{reply.body}</span><button type="button" disabled={busy} aria-label="返信をやめる" onClick={() => setReply(null)}><X size={16} /></button></div>}
         <DraftTray files={files} sticker={sticker} disabled={busy} onRemove={index => setFiles(previous => previous.filter((_, i) => i !== index))} onRemoveSticker={() => setSticker(null)} />
-        <div className="composer-line"><button type="button" className="add-button" aria-label="添付とスタンプ" aria-haspopup="dialog" disabled={busy} onClick={() => { setFileError(''); setSheet('attachments'); }}><Plus size={22} /></button><textarea readOnly={busy} ref={composerInput} value={body} onChange={(event) => setBody(event.target.value)} placeholder="メッセージを入力" maxLength={4000} rows={1} aria-label="メッセージ" onKeyDown={(event) => {
+        <div className="composer-line"><button type="button" className="add-button" aria-label="添付とスタンプ" aria-haspopup="dialog" disabled={busy} onClick={() => { setFileError(''); setSheet('attachments'); }}><Plus size={22} /></button><textarea readOnly={busy} ref={composerInput} onFocus={() => setComposerFocus(true)} onBlur={() => setComposerFocus(false)} value={body} onChange={(event) => setBody(event.target.value)} placeholder="メッセージを入力" maxLength={4000} rows={1} aria-label="メッセージ" onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
         }} /><button className="send-button" disabled={busy || !hasContent} aria-label={busy ? '送信中' : '送信'} aria-busy={busy}><Send size={20} strokeWidth={1.9} /></button></div>
       </form>}

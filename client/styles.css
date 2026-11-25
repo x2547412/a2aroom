@@ -607,3 +607,7 @@ a.menu-action { overflow-wrap: anywhere; }
   height: var(--visible-height);
 }
 .modal-backdrop[data-editing] > .modal { max-height: 100%; }
+
+.auth-form > button.full + button.full { margin-top: 12px; }
+.reply-faces { display: inline-flex; align-items: center; }
+.reply-faces .avatar + .avatar { margin-inline-start: -9px; box-shadow: 0 0 0 2px var(--paper); }

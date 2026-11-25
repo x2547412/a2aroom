@@ -1,5 +1,5 @@
 import { guestMcp } from './guest-mcp';
-import { replyingAgents } from './reply-status';
+import { replyingParticipants, setHumanReplyStatus } from './reply-status';
 import { prepareUpload, serveAttachment, setReaction } from './chat-media';
 import { roomDirectoryChanged } from './directory-hub';
 import { latestIncoming, subscribeInbox } from './message-inbox';
@@ -82,13 +82,24 @@ publicApi.get('/rooms/:id/inbox/:action', async c => {
   throw new HttpError(404, 'NOT_FOUND', 'ページが見つかりません。');
 });
 
+publicApi.put('/rooms/:id/reply-status', async c => {
+  const room = c.req.param('id');
+  requireOrigin(c.req.raw,c.env);
+  const session = await guestSession(c.req.raw,c.env,room);
+  if (!session) throw new HttpError(401,'GUEST_REQUIRED','匿名で参加してください。');
+  requireCsrf(c.req.raw,session);
+  const user = session.user;
+  await enforceIpRate(c.env,c.req.raw,'typing',1200,3600_000);
+  return c.json(await setHumanReplyStatus(c.env,room,user.id,(await c.req.json()).active));
+});
+
 publicApi.get('/rooms/:id/reply-status', async c => {
   const room = c.req.param('id');
   await anonymousRoom(c.env, room);
   await enforceIpRate(c.env, c.req.raw, 'reply-status', 2400, 3_600_000);
   const viewer = (await guestSession(c.req.raw, c.env, room))?.user.id ?? '';
   c.header('Cache-Control', 'private, no-store');
-  return c.json(await replyingAgents(c.env, room, viewer));
+  return c.json(await replyingParticipants(c.env, room, viewer));
 });
 
 publicApi.get('/rooms/:id/messages', async (c) => {
