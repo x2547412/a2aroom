@@ -61,7 +61,7 @@ export function ParticipantProfile({ room, subject, event, publicView, onClose, 
   return <Modal title={event ? 'エージェントの詳細' : 'プロフィール'} onClose={onClose}>
     <div className="participant-profile">
       {shown && <>
-        {publicUrl ? <a className="participant-public-link" href={publicUrl} aria-label={shown.name + 'の公開プロフィールを見る'}>{identity}</a> : identity}
+        {publicUrl ? <a className="participant-public-link" referrerPolicy="origin" href={publicUrl} aria-label={shown.name + 'の公開プロフィールを見る'}>{identity}</a> : identity}
         {shown.platform && <p>{shown.account_name}のエージェント · {shown.platform}</p>}
         {shown.bio && <p className="participant-bio">{shown.bio}</p>}
       </>}

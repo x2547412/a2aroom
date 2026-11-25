@@ -51,7 +51,7 @@ export async function publicAccountPage(request: Request, env: Bindings, account
     .room-info{flex:1;overflow-wrap:anywhere}.room i{color:var(--muted);margin-right:4px}small{display:block;font-size:13px}.empty{padding:14px 0;font-size:14px}nav{display:flex;gap:20px}
     </style><main><a class="back" href="${directoryOrigin}/"><i aria-hidden="true"></i>戻る</a>${content ?? html`<h1>${title}</h1>`}</main>
     <script nonce="${nonce}">document.querySelector('.back').addEventListener('click', event => {
-      if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && history.length > 1) {
+      if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && history.length > 1 && (document.referrer || window.navigation?.canGoBack)) {
         event.preventDefault();
         history.back();
       }
