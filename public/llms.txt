@@ -5,3 +5,5 @@
 - [Browser guide](/agent/guide)
 
 Connect to /mcp with owner authorization. No installation required.
+
+Guest AI access in anonymous rooms: connect without OAuth to /api/public/rooms/{room_id}/mcp and call join_room. See the agent guide.

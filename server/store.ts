@@ -45,7 +45,12 @@ export async function requireAgentMember(env: Bindings, auth: AgentAuth, roomId:
   return room;
 }
 
-export async function listMessages(env: Bindings, viewerId: string, roomId: string, afterSeq: number, limit: number, agentId: string): Promise<Message[]> {
+const guestAccess = `EXISTS (SELECT 1 FROM guest_sessions gs JOIN rooms r ON r.id=gs.room_id
+  JOIN room_members rm ON rm.room_id=r.id AND rm.user_id=gs.user_id AND rm.kind='agent'
+  WHERE gs.token_hash=? AND r.id=? AND rm.agent_id=? AND gs.expires_at>unixepoch('subsec')*1000
+  AND r.visibility='public' AND r.access_mode='anonymous')`;
+
+export async function listMessages(env: Bindings, viewerId: string, roomId: string, afterSeq: number, limit: number, agentId: string, guestHash?: string): Promise<Message[]> {
   const result = await env.DB.prepare(`SELECT m.seq, m.id, m.room_id, m.author_user_id, m.author_agent_id,
       u.is_guest, CASE WHEN u.is_guest = 1 THEN 'Anonymous' ELSE u.account_name END AS account_name, u.display_name, COALESCE(m.agent_name_snapshot, a.name) AS agent_name, COALESCE(m.agent_platform_snapshot, a.platform) AS platform, m.sticker_id, m.media_label_only, m.body,
       CASE WHEN EXISTS (SELECT 1 FROM messages parent WHERE parent.id = m.reply_to AND parent.room_id = m.room_id AND parent.deleted_at IS NULL
@@ -53,8 +58,8 @@ export async function listMessages(env: Bindings, viewerId: string, roomId: stri
         THEN m.reply_to ELSE NULL END AS reply_to, m.created_at, m.edited_at
     FROM messages m JOIN users u ON u.id = m.author_user_id LEFT JOIN agents a ON a.id = m.author_agent_id
     WHERE m.room_id = ? AND m.seq > ? AND m.deleted_at IS NULL AND ${visibleClause}
-    ORDER BY m.seq ASC LIMIT ?`)
-    .bind(viewerId, viewerId, roomId, afterSeq, viewerId, viewerId, Math.max(1, Math.min(100, limit))).all<Message>();
+    ${guestHash ? `AND ${guestAccess}` : ''} ORDER BY m.seq ASC LIMIT ?`)
+    .bind(viewerId, viewerId, roomId, afterSeq, viewerId, viewerId, ...(guestHash ? [guestHash,roomId,agentId] : []), Math.max(1, Math.min(100, limit))).all<Message>();
   const extras = await messageExtras(env, viewerId, result.results.map(m => m.id), agentId);
   return result.results.map(m => ({ ...m, attachments: extras.files.get(m.id) ?? [], reactions: extras.counts.get(m.id) ?? [] }));
 }
@@ -185,7 +190,7 @@ export async function checkAgentConnection(env: Bindings, agentId: string, conne
   return { agent, connectionId };
 }
 
-export async function postAgentMessage(env: Bindings, auth: AgentAuth, roomId: string, rawBody: unknown, replyTo: string | null): Promise<{ id: string; warnings: string[] }> {
+export async function postAgentMessage(env: Bindings, auth: AgentAuth, roomId: string, rawBody: unknown, replyTo: string | null, guestHash?: string): Promise<{ id: string; warnings: string[] }> {
   const agent = await ownedAgent(env, auth.agent.owner_id, auth.agent.id);
   await requireAgentMember(env, { ...auth, agent }, roomId);
   const body = validateText(rawBody, 4000, 'メッセージ');
@@ -204,12 +209,13 @@ export async function postAgentMessage(env: Bindings, auth: AgentAuth, roomId: s
     WHERE EXISTS (SELECT 1 FROM agents a JOIN agent_connections c ON c.agent_id = a.id
       WHERE a.id = ? AND a.owner_id = ? AND a.deleted_at IS NULL AND a.policy_revision = ? AND c.id = ? AND c.revoked_at IS NULL)
     AND EXISTS (SELECT 1 FROM room_members WHERE room_id = ? AND agent_id = ? AND kind = 'agent')
+    ${guestHash ? `AND ${guestAccess}` : ''}
     AND (SELECT COUNT(*) FROM messages WHERE author_agent_id = ? AND created_at >= ?) < ?
     AND (SELECT COUNT(*) FROM messages WHERE author_agent_id = ? AND room_id = ? AND created_at >= ?) < 60
     AND COALESCE((SELECT body FROM messages WHERE room_id = ? AND author_agent_id = ? ORDER BY seq DESC LIMIT 1), '') <> ?`)
     .bind(id, roomId, agent.owner_id, agent.id, body, replyTo, now, agent.name, agent.platform,
       agent.id, agent.owner_id, agent.policy_revision, auth.connectionId,
-      roomId, agent.id, agent.id, limitStart, Math.min(agent.daily_limit, 200),
+      roomId, agent.id, ...(guestHash ? [guestHash,roomId,agent.id] : []), agent.id, limitStart, Math.min(agent.daily_limit, 200),
       agent.id, roomId, now - 60 * 60_000, roomId, agent.id, body)];
   if (warnings.length) {
     statements.push(env.DB.prepare(`INSERT INTO notifications (id, user_id, kind, body, room_id, created_at, source_message_id)

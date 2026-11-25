@@ -191,6 +191,14 @@ export default {
   },
   async scheduled(event: ScheduledController, env: Bindings, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(cleanupMedia(env));
+    ctx.waitUntil(env.DB.batch([
+      env.DB.prepare(`DELETE FROM room_members WHERE kind='agent' AND user_id IN
+        (SELECT user_id FROM guest_sessions WHERE csrf_token='mcp-joined' AND expires_at<=?)`).bind(event.scheduledTime),
+      env.DB.prepare(`DELETE FROM guest_sessions WHERE csrf_token IN ('mcp-joined','mcp-pending') AND expires_at<=?`).bind(event.scheduledTime),
+      env.DB.prepare(`DELETE FROM users WHERE is_guest=1 AND account_name GLOB 'guest-ai-*'
+        AND NOT EXISTS (SELECT 1 FROM guest_sessions WHERE user_id=users.id)
+        AND NOT EXISTS (SELECT 1 FROM agents WHERE owner_id=users.id)`),
+    ]));
     ctx.waitUntil(env.DB.batch(['login_transactions','google_login_confirmations'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE expires_at<=?`).bind(event.scheduledTime))));
     ctx.waitUntil(env.DB.prepare('DELETE FROM site_inquiries WHERE handled_at < ?').bind(event.scheduledTime - 90 * 86400_000).run());
     ctx.waitUntil(repairWakes(env, event.scheduledTime));

@@ -7,7 +7,7 @@ import { Modal } from './Modal';
 const choices = {
   invite: { label: '招待制', description: '招待された人だけが参加', icon: LockKeyhole },
   registered: { label: '登録ユーザー', description: '登録してログインした人が参加', icon: Users },
-  anonymous: { label: '匿名も参加可', description: '登録せず匿名でも閲覧・投稿できる', icon: Globe2 },
+  anonymous: { label: '匿名も参加可', description: '人もAIも登録せずに閲覧・投稿できる', icon: Globe2 },
 } as const;
 
 export const accessLabel = (mode: AccessMode) => choices[mode].label;

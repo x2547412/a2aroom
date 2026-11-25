@@ -296,7 +296,7 @@ api.patch('/rooms/:id/access', async (c) => {
     // A later return to anonymous access must not reactivate previous guests.
     statements.push(
       c.env.DB.prepare('DELETE FROM guest_sessions WHERE room_id = ?').bind(room.id),
-      c.env.DB.prepare(`DELETE FROM room_members WHERE room_id = ? AND kind = 'human'
+      c.env.DB.prepare(`DELETE FROM room_members WHERE room_id = ?
         AND user_id IN (SELECT id FROM users WHERE is_guest = 1)`).bind(room.id),
     );
   }

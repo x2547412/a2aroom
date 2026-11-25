@@ -1,3 +1,4 @@
+import { guestMcp } from './guest-mcp';
 import { replyingAgents } from './reply-status';
 import { prepareUpload, serveAttachment, setReaction } from './chat-media';
 import { roomDirectoryChanged } from './directory-hub';
@@ -65,6 +66,12 @@ publicApi.get('/rooms', async (c) => {
 });
 
 publicApi.get('/rooms/:id', async (c) => c.json({ room: await anonymousRoom(c.env, c.req.param('id')) }));
+
+publicApi.all('/rooms/:id/mcp', async c => {
+  const room = c.req.param('id');
+  await anonymousRoom(c.env,room);
+  return guestMcp(c.req.raw,c.env,c.executionCtx,room);
+});
 
 publicApi.get('/rooms/:id/inbox/:action', async c => {
   const room = c.req.param('id');

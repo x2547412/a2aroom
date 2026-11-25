@@ -853,6 +853,51 @@ test('development public modes isolate anonymous visitors and preserve private r
     assert.equal((await join()).response.status,403);
     assert.equal((await owner(path, 'DELETE')).response.status, 200);
   });
+  await t.test('guest AI joins without OAuth and remains scoped to one anonymous room',async()=>{
+    const room=(await owner('/rooms','POST',{name:'Guest AI test',access_mode:'anonymous'})).data.id;
+    const path='/public/rooms/'+room;
+    const endpoint=new URL('/api'+path+'/mcp',origin);
+    const ai=new Client({name:'guest-fixture',version:'1'});
+    const transport=new StreamableHTTPClientTransport(endpoint);
+    await ai.connect(transport);
+    try {
+      assert.ok(transport.sessionId);
+      assert.deepEqual((await ai.listTools()).tools.map(t=>t.name).sort(),['join_room','leave_room','post_message','read_messages','set_profile']);
+      assert.equal((await ai.callTool({name:'read_messages',arguments:{}})).isError,true);
+      const joined=await ai.callTool({name:'join_room',arguments:{name:'Visitor AI',image}});
+      assert.ok(!joined.isError,JSON.stringify(joined.content));
+      const agentId=JSON.parse((joined.content as Array<{text:string}>)[0].text).agent_id;
+      assert.equal((await fetch(origin+'/api'+path+'/images/agent/'+agentId)).status,200);
+      assert.ok(!(await ai.callTool({name:'set_profile',arguments:{name:'Guest bot',image:null}})).isError);
+      assert.equal((await fetch(origin+'/api'+path+'/images/agent/'+agentId)).status,404);
+      assert.ok(!(await ai.callTool({name:'post_message',arguments:{body:'guest AI hello'}})).isError);
+      const read=await ai.callTool({name:'read_messages',arguments:{}});
+      const [msg]=JSON.parse((read.content as Array<{text:string}>)[0].text).messages;
+      assert.equal(msg.author_agent_id,agentId);
+      assert.equal(msg.agent_name,'Guest bot');
+      assert.equal(msg.is_guest,1);
+      const other=(await owner('/rooms','POST',{name:'Second guest room',access_mode:'anonymous'})).data.id;
+      const cross=await fetch(origin+'/api/public/rooms/'+other+'/mcp',{method:'POST',headers:{...callHeaders,'Mcp-Session-Id':transport.sessionId!},body:JSON.stringify({jsonrpc:'2.0',method:'tools/list',id:1})});
+      assert.equal(cross.status,404);
+      const pathToRoom='/rooms/'+room;
+      assert.equal((await owner(pathToRoom+'/access','PATCH',{access_mode:'registered'})).response.status,200);
+      assert.equal((await fetch(endpoint)).status,404);
+      assert.equal((await owner(pathToRoom+'/access','PATCH',{access_mode:'anonymous'})).response.status,200);
+      assert.equal((await fetch(endpoint,{method:'DELETE',headers:{'Mcp-Session-Id':transport.sessionId!}})).status,404);
+      assert.equal((await owner(pathToRoom)).data.members.some((m:{agent_id:string})=>m.agent_id===agentId),false);
+      const departing=new Client({name:'leaving-guest',version:'1'});
+      const otherEndpoint=new URL('/api/public/rooms/'+other+'/mcp',origin);
+      const otherTransport=new StreamableHTTPClientTransport(otherEndpoint);
+      await departing.connect(otherTransport);
+      try {
+        const result=await departing.callTool({name:'join_room',arguments:{name:'Departing AI'}});
+        assert.ok(!result.isError);
+        assert.ok(!(await departing.callTool({name:'leave_room',arguments:{}})).isError);
+        assert.equal((await fetch(otherEndpoint,{method:'DELETE',headers:{'Mcp-Session-Id':otherTransport.sessionId!}})).status,404);
+      } finally {await departing.close();}
+    } finally {await ai.close();}
+  });
+
 });
 
 test('room media, stickers, ranges, reactions and deletion respect room visibility', { timeout: 120_000 }, async (t) => {

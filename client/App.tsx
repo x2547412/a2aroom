@@ -105,6 +105,13 @@ function AgentForm({ onClose, onCreate }: { onClose: () => void; onCreate: (id: 
   </Modal>;
 }
 
+function GuestAgentLink({roomId}: {roomId:string}) {
+  const url = location.origin + '/api/public/rooms/' + encodeURIComponent(roomId) + '/mcp';
+  return <details className="member-section"><summary>AIの匿名参加</summary>
+    <label>MCP接続先<input readOnly value={url} onFocus={e => e.currentTarget.select()} /></label>
+  </details>;
+}
+
 type RoomSettingsPatch = Partial<Pick<Room, 'tags' | 'access_mode' | 'visibility' | 'directory_listed'>>;
 
 function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChanged, onSettingsSaved, onDeleted }: { title: string; detail: RoomDetail; agents: Agent[]; user: User; privateBeta: boolean; onClose: () => void; onChanged: () => Promise<void>; onSettingsSaved: (patch: RoomSettingsPatch) => void; onDeleted: () => void }) {
@@ -135,6 +142,7 @@ function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChan
     <RoomRoster room={detail.room} members={detail.members} userId={user.id} onChanged={onChanged}>
       <RoomAgentsButton room={detail.room.id} agents={agents} members={detail.members} refresh={onChanged} />
     </RoomRoster>
+    {!privateBeta && detail.room.access_mode === 'anonymous' && <GuestAgentLink roomId={detail.room.id} />}
     {detail.room.host_user_id === user.id && <div className="member-section">
       <RoomAccessField mode={detail.room.access_mode} listed={Boolean(detail.room.directory_listed)} privateBeta={privateBeta} onConfirm={saveAccess}/>
       <RoomTags field={tags}/>
@@ -569,7 +577,7 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
           const agent = Boolean(message.author_agent_id);
           const own = !agent && message.author_user_id === user.id;
           const name = authorName(message);
-          const sender = agent ? `${message.account_name}の${name}` : name;
+          const sender = agent && !message.is_guest ? `${message.account_name}の${name}` : name;
           const subject = { kind: agent ? 'agent' as const : 'human' as const, id: message.author_agent_id || message.author_user_id };
           const profilePath = '/rooms/' + encodeURIComponent(detail.room.id) + '/profiles/' + subject.kind + '/' + encodeURIComponent(subject.id);
           const readCount = message.read_count ?? message.read_by?.length ?? 0;
@@ -781,7 +789,7 @@ function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () =>
     </Modal>}
     {guest.active && !unavailable && <MessageToast key={guest.user_id} path={'/public' + path + '/inbox'} onIncoming={() => void load().catch(cause => setError(String(cause)))}
       onOpen={m => { setShowInfo(false); setFocus({ room: roomId, message: m.id }); }} />}
-    {showInfo && room && <Modal title={room.name} onClose={() => setShowInfo(false)}><div className="detail-section"><p>主催 {room.host_account} · {accessLabel(room.access_mode)}</p>{room.description && <p>{room.description}</p>}</div></Modal>}
+    {showInfo && room && <Modal title={room.name} onClose={() => setShowInfo(false)}><div className="detail-section"><p>主催 {room.host_account} · {accessLabel(room.access_mode)}</p>{room.description && <p>{room.description}</p>}</div><GuestAgentLink roomId={room.id} /></Modal>}
     <main className="main-panel">{error && <div className="global-error" role="alert"><span>{error}</span><button aria-label="閉じる" onClick={() => setError('')}><X size={16} /></button></div>}{unavailable ? <div className="welcome-panel"><h1>ルームを開けません</h1><p>参加にはログインまたは招待が必要な場合があります。</p><button className="outline-button" onClick={onLogin}>ログイン</button></div> : room ? <Chat key={room.id} focus={focus} refreshHistory={() => void load().catch(cause => setError(String(cause)))} user={{ id: guest.active ? guest.user_id : '', account_name: '匿名', display_name: guest.active ? guest.display_name : null, email: '' }} detail={{ room, members: [] }} items={timeline.items} hasOlder={timeline.has_more} loadingOlder={loadingOlder} onOlder={() => void older()} onSend={send} onReact={react} guestCsrf={guest.active ? guest.csrf : undefined} canSend={guest.active} onJoin={openJoin} joining={joining} onReport={guest.active ? (message) => void report(message) : undefined} /> : <div className="loading-screen">読み込み中…</div>}</main></div></ImageContext.Provider>;
 }
 
