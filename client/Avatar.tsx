@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { Bot, Monitor } from 'lucide-react';
 
-import { defaultUserAvatar } from '../shared/avatar';
+import defaultUserAvatar from './default-avatar.webp?inline';
 
 export type ImageKind = 'user' | 'agent' | 'platform';
 export type ImageVersions = Record<string, number>;
@@ -17,15 +17,16 @@ export function imageSource(images: ImageVersions, kind: ImageKind, subjectId?: 
 export function Avatar({ name, agent = false, size = 'normal', subjectId, credentialedSrc }: { name: string; agent?: boolean; size?: 'normal' | 'small' | 'large'; subjectId?: string | null; credentialedSrc?: string }) {
   const { images, publicRoomId } = useContext(ImageContext);
   const src = credentialedSrc ?? imageSource(images, agent ? 'agent' : 'user', subjectId, publicRoomId);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   let hash = 0;
   for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  const hasPhoto = Boolean(src && !failed);
+  const hasPhoto = Boolean(src && loadedSrc === src);
   const appearance = !agent && !hasPhoto ? 'avatar-portrait' : `color-${hash % 5}`;
   return <span className={`avatar avatar-${size} ${appearance} ${agent ? 'avatar-agent' : ''}`} aria-hidden="true">
-    {src && !failed ? <img crossOrigin={credentialedSrc ? 'use-credentials' : undefined} src={src} alt="" onError={() => setFailed(true)} /> : agent ? <Bot className="avatar-robot" aria-hidden="true" strokeWidth={2} /> :
-      <img src={defaultUserAvatar} alt="" />}
+    {!hasPhoto && (agent ? <Bot className="avatar-robot" aria-hidden="true" strokeWidth={2} /> :
+      <img src={defaultUserAvatar} alt="" />)}
+    {src && <img key={src} crossOrigin={credentialedSrc ? 'use-credentials' : undefined} src={src} alt=""
+      style={{ opacity: hasPhoto ? 1 : 0 }} onLoad={() => setLoadedSrc(src)} onError={() => setLoadedSrc(null)} />}
   </span>;
 }
 

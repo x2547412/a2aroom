@@ -626,6 +626,9 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal((await browse('?mode=registered')).rooms[0].description, description);
   assert.equal((await owner(descriptionPath, 'PATCH', { description: '' })).data.description, '');
   assert.equal((await browse('?mode=registered')).rooms[0].description, '');
+  const imageVersions = (await owner('/images')).data.images as {kind: string; subject_id: string; updated_at: number}[];
+  const ownerVersion = imageVersions.find(image => image.kind === 'user' && image.subject_id === ownerId)!.updated_at;
+  const agentVersion = imageVersions.find(image => image.kind === 'agent' && image.subject_id === agent.data.id)!.updated_at;
   const memberInbox = (await member('/rooms')).data.rooms;
   assert.deepEqual(memberInbox.map((room: { id: string }) => room.id), [registered.data.id]);
   assert.deepEqual(memberInbox[0].portraits.map((person: { name: string }) => person.name), ['takatoshi', 'satou']);
@@ -636,7 +639,7 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal(memberInbox[0].human_count, 2);
   assert.equal(memberInbox[0].agent_count, 0);
   assert.deepEqual(ownerInbox.find((room: { id: string }) => room.id === anonymous.data.id).portraits, [
-    { kind: 'agent', id: agent.data.id, name: 'Muse' }, { kind: 'human', id: ownerId, name: 'takatoshi' },
+    { kind: 'agent', id: agent.data.id, name: 'Muse', image_version: agentVersion }, { kind: 'human', id: ownerId, name: 'takatoshi', image_version: ownerVersion },
   ]);
   assert.equal((await member('/images')).data.images.some((item: { kind: string; subject_id: string }) => item.kind === 'user' && item.subject_id === ownerId), true);
   assert.equal((await member(`/images/agent/${agent.data.id}`)).response.status, 404);
@@ -720,7 +723,7 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal((await member(ownerProfile)).response.status, 404);
   assert.deepEqual((await member('/rooms')).data.rooms[0].portraits.map((person: { name: string }) => person.name), ['satou']);
   assert.deepEqual((await owner('/rooms')).data.rooms.find((room: { id: string }) => room.id === registered.data.id).portraits, [
-    { kind: 'human', id: ownerId, name: 'takatoshi' },
+    { kind: 'human', id: ownerId, name: 'takatoshi', image_version: ownerVersion },
   ]);
   assert.equal((await member(`/images/user/${ownerId}`)).response.status, 404);
   assert.equal((await member(`/directory/rooms/${anonymous.data.id}`)).response.status, 404);

@@ -64,7 +64,7 @@ for (const path of ['/directory', '/directory/', '/explore/']) app.get(path, c =
 app.get('/explore', c => new URL(c.req.url).origin === directoryAppOrigin
   ? redirectDirectory(c.req.url) : c.env.ASSETS.fetch(c.req.raw));
 // Only these GET responses can be read by the first-party directory.
-for (const path of [directorySessionPath, directoryAvatarPath, '/api/rooms']) app.use(path, async (c,next) => {
+for (const path of [directorySessionPath, directoryAvatarPath, '/api/rooms', '/api/images/user/:id', '/api/images/agent/:id']) app.use(path, async (c,next) => {
   if (c.req.method !== 'GET') return next();
   c.header('Vary', 'Origin');
   const origin = c.req.header('Origin');

@@ -136,7 +136,7 @@ api.get('/images', async (c) => c.json({ images: await visibleImages(c.env, c.ge
 api.get('/images/:kind/:id', async (c) => {
   const image = await visibleImageData(c.env, c.get('user').id, imageKind(c.req.param('kind')), c.req.param('id'));
   if (!image) throw new HttpError(404, 'IMAGE_NOT_FOUND', '画像が見つかりません。');
-  return new Response(Uint8Array.from(image.image_data), { headers: { 'Content-Type': image.mime_type, 'Cache-Control': 'private, no-store' } });
+  return c.body(Uint8Array.from(image.image_data), 200, { 'Content-Type': image.mime_type, 'Cache-Control': 'private, no-store' });
 });
 
 api.put('/images/:kind/:id', async (c) => {
@@ -260,8 +260,8 @@ api.get('/rooms', async (c) => {
       AND (m.kind='human' OR EXISTS (SELECT 1 FROM agents a WHERE a.id=m.agent_id AND a.deleted_at IS NULL))
     GROUP BY m.room_id
   ) SELECT counts.human_count, counts.agent_count, r.id, r.name, r.description, r.visibility, r.access_mode, r.created_at, CASE WHEN u.is_guest=1 THEN '匿名' ELSE u.account_name END AS host_account,
-    (SELECT json_group_array(json_object('kind', portrait.kind, 'id', portrait.subject_id, 'name', portrait.name))
-      FROM (SELECT member.kind, COALESCE(member.agent_id, member.user_id) AS subject_id, COALESCE(agent.name, person.account_name) AS name
+    (SELECT json_group_array(json_object('kind', portrait.kind, 'id', portrait.subject_id, 'name', portrait.name, 'image_version', portrait.image_version))
+      FROM (SELECT member.kind, photo.updated_at AS image_version, COALESCE(member.agent_id, member.user_id) AS subject_id, COALESCE(agent.name, person.account_name) AS name
         FROM room_members member JOIN users person ON person.id = member.user_id
         LEFT JOIN agents agent ON agent.id = member.agent_id
         LEFT JOIN profile_images photo ON photo.subject_id = COALESCE(member.agent_id, member.user_id)

@@ -108,6 +108,11 @@ test('worker delivers a signed wake immediately, retries, disables and notifies 
     assert.equal(photo.headers.get('Cache-Control'), 'no-store');
     assert.equal(photo.headers.get('Content-Type'), 'image/png');
     assert.deepEqual(Buffer.from(await photo.arrayBuffer()), bytes);
+    const portraitUrl = origin + '/api/images/user/u?v=1';
+    const portrait = await mf.dispatchFetch(portraitUrl, { headers });
+    assert.equal(portrait.headers.get('Access-Control-Allow-Origin'), directoryOrigin);
+    assert.deepEqual(Buffer.from(await portrait.arrayBuffer()), bytes);
+    assert.equal((await mf.dispatchFetch(portraitUrl, { headers: { Origin: directoryOrigin } })).status, 401);
     const blocked = await mf.dispatchFetch(avatarUrl, { headers: { ...headers, Origin: 'https://example.test' } });
     assert.equal(blocked.status, 403);
     assert.equal(blocked.headers.get('Access-Control-Allow-Origin'), null);

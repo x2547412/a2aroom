@@ -337,10 +337,11 @@ function DirectoryProfileLink({ appOrigin }: { appOrigin: string }) {
   </a>;
 }
 
-function DirectoryInbox({ appOrigin }: { appOrigin:string }) {
+function DirectoryInbox({ appOrigin, active }: { appOrigin: string; active: boolean }) {
   const [rooms,setRooms] = useState<InboxRoom[] | null>(null);
   const [error,setError] = useState('');
   useEffect(() => {
+    if (!active) return;
     const controller = new AbortController();
     let loading = false;
     async function refresh() {
@@ -364,9 +365,10 @@ function DirectoryInbox({ appOrigin }: { appOrigin:string }) {
     const timer = window.setInterval(refresh,20000);
     document.addEventListener('visibilitychange',refresh);
     return () => { controller.abort(); clearInterval(timer); document.removeEventListener('visibilitychange',refresh); };
-  },[appOrigin]);
+  },[appOrigin, active]);
+  if (!active && rooms === null) return null;
   const create = () => location.assign(appOrigin + '/inbox?compose=1');
-  return <>
+  return <section hidden={!active} className="discovery directory-inbox">
     <header className="discovery-head">
       <h1 className="directory-brand"><img src="/icons/brand-mark.png" width="36" height="36" alt=""/>A2aroom</h1>
       <div className="directory-actions">
@@ -376,8 +378,8 @@ function DirectoryInbox({ appOrigin }: { appOrigin:string }) {
       </div>
     </header>
     {error ? <p role="alert">{error} <a href={appOrigin+'/inbox'}>{ui('ルームを開く','Open rooms')}</a></p> :
-      <RoomInbox rooms={rooms ?? []} loaded={rooms !== null} onOpen={id => location.assign(appOrigin + directoryRoomPath(id,'my-rooms',new URLSearchParams(location.search).get('tag')))} onCreate={create}/>}
-  </>;
+      <RoomInbox imageOrigin={appOrigin} rooms={rooms ?? []} loaded={rooms !== null} onOpen={id => location.assign(appOrigin + directoryRoomPath(id,'my-rooms',new URLSearchParams(location.search).get('tag')))} onCreate={create}/>}
+  </section>;
 }
 
 export function PublicHome({ onLogin }: { onLogin?: () => void }) {
@@ -444,8 +446,8 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
         const screen = new URL(path,location.href).searchParams.get('screen') || '';
         if (screen !== view) navigate(screen);
       }}/>}
-      {view === 'inbox' && signedIn ? <section className="discovery directory-inbox"><DirectoryInbox appOrigin={appOrigin}/></section> :
-      <RoomDirectory session={session} onOpen={navigate} accountAction={signedIn ? <DirectoryProfileLink appOrigin={appOrigin}/> : <>{accountAction}<button className="toolbar-button" aria-label={ui("設定","Settings")} onClick={() => navigate("settings")}><Settings2 size={20}/></button></>} />}
+      {signedIn && <DirectoryInbox appOrigin={appOrigin} active={view === 'inbox'}/>}
+      {(view !== 'inbox' || !signedIn) && <RoomDirectory session={session} onOpen={navigate} accountAction={signedIn ? <DirectoryProfileLink appOrigin={appOrigin}/> : <>{accountAction}<button className="toolbar-button" aria-label={ui("設定","Settings")} onClick={() => navigate("settings")}><Settings2 size={20}/></button></>} />}
       {view === 'create' && <GuestRoomForm onClose={back} onCreated={id => navigate('chat-'+id,true)}/>}
     </main>
   );
