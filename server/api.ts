@@ -12,7 +12,7 @@ import { deleteSession, enforceIpRate, getSession, randomToken, requireCsrf, req
 import { validTime, validTimezone, validateAccountName, validateText } from './domain';
 import { advanceCursor, getRoom, ownedAgent, postHumanMessage, requireHumanMember } from './store';
 import { imageKind, parseImage, requireImageOwner, visibleImageData, visibleImages } from './images';
-import { changeTags, parseTags, readTags, writeTags, directoryPage } from './directory';
+import { changeTags, parseTags, readTags, writeTags, directoryPage, popularRoomTags } from './directory';
 import { agentDirectoryChanged, broadcastDirectory, roomDirectoryChanged, messageDirectoryChanged } from './directory-hub';
 import { publicAccessEnabled } from './public-access';
 import { roomProfile } from './room-profiles';
@@ -303,6 +303,10 @@ api.patch('/rooms/:id/access', async (c) => {
   await c.env.DB.batch(statements);
   if (listed || room.directory_listed) c.executionCtx.waitUntil(broadcastDirectory(c.env));
   return c.json({ ok: true });
+});
+
+api.get('/directory/popular-tags', async c => {
+  return c.json({ tags: await popularRoomTags(c.env, c.get('user').id) });
 });
 
 api.get('/directory/rooms', async (c) => {

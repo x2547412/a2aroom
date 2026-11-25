@@ -557,6 +557,11 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal((await guest(`/public/rooms/${registered.data.id}`)).response.status, 404);
   assert.equal((await guest(`/public/rooms/${invite.data.id}/messages`)).response.status, 404);
   assert.equal((await guest(`/public/rooms/${registered.data.id}/session`, 'POST')).response.status, 404);
+  const popularTags = async () => (await member('/directory/popular-tags')).data.tags;
+  assert.deepEqual(await popularTags(), ['AI', '音楽']);
+  await owner(`/rooms/${anonymous.data.id}/tags`, 'PATCH', { operation: 'add', tags: ['音楽','Game'] });
+  assert.deepEqual(await popularTags(), ['音楽','AI','Game']);
+  await owner(`/rooms/${anonymous.data.id}/tags`, 'PATCH', { operation: 'remove', tags: ['音楽','Game'] });
   const browse = async (params='') => (await guest('/explore/rooms'+params)).data;
   assert.deepEqual(new Set((await browse()).rooms.map((r:{id:string})=>r.id)), new Set([registered.data.id,anonymous.data.id]));
   assert.deepEqual((await browse('?tag=%EF%BC%A1i&mode=registered')).rooms[0].tags, ['AI','音楽']);

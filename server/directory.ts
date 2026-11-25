@@ -56,6 +56,23 @@ export async function changeTags(env: Bindings, room: string, operation: unknown
   return tags;
 }
 
+const listedRoom = "r.directory_listed=1 AND r.visibility='public' AND r.access_mode IN ('registered','anonymous')";
+const hostVisibleTo = (viewer: '?1' | '?3') => `NOT EXISTS (
+  SELECT 1 FROM blocks b WHERE (b.user_id=${viewer} AND b.blocked_user_id=r.host_user_id)
+    OR (b.blocked_user_id=${viewer} AND b.user_id=r.host_user_id))`;
+
+export async function popularRoomTags(env: Bindings, viewer: string) {
+  const now = Date.now();
+  const since = now - 30 * 24 * 60 * 60_000;
+  // A room has at most one row per normalized tag. Fetch spare candidates for tags already selected.
+  const rows = await env.DB.prepare(`SELECT MIN(t.label) AS label
+    FROM rooms r JOIN room_tags t ON t.room_id=r.id
+    WHERE ${listedRoom} AND r.created_at BETWEEN ?2 AND ?3 AND ${hostVisibleTo('?1')}
+    GROUP BY t.tag_key ORDER BY COUNT(*) DESC, t.tag_key LIMIT ?4`)
+    .bind(viewer, since, now, maxTags * 2).all<{label: string}>();
+  return rows.results.map(row => row.label);
+}
+
 const orders: Record<DirectorySort, string> = {
   popular: 'active_count DESC, (human_count + agent_count) DESC, created_at DESC',
   members: '(human_count + agent_count) DESC, active_count DESC, created_at DESC',
@@ -85,12 +102,11 @@ export async function directoryPage(env: Bindings, url: URL, viewer = '', hostId
     SELECT r.id, r.name, r.description, r.access_mode, r.created_at, u.account_name AS host_account,
       EXISTS (SELECT 1 FROM room_members own WHERE own.room_id=r.id AND own.kind='human' AND own.user_id=?3) AS joined
     FROM rooms r JOIN users u ON u.id=r.host_user_id
-    WHERE r.directory_listed=1 AND r.visibility='public' AND r.access_mode IN ('registered','anonymous')
+    WHERE ${listedRoom}
     AND (?9 IS NULL OR r.host_user_id=?9)
     AND (?1='all' OR r.access_mode=?1)
     AND (?2='' OR EXISTS (SELECT 1 FROM room_tags t WHERE t.room_id=r.id AND instr(t.tag_key,?2)>0))
-    AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=?3 AND b.blocked_user_id=r.host_user_id)
-      OR (b.blocked_user_id=?3 AND b.user_id=r.host_user_id))
+    AND ${hostVisibleTo('?3')}
   ), members AS (
     SELECT rm.room_id, rm.id, rm.user_id, rm.agent_id, rm.kind, rm.joined_at, u.is_guest, u.account_name, u.display_name
     FROM visible v JOIN room_members rm ON rm.room_id=v.id JOIN users u ON u.id=rm.user_id

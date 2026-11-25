@@ -1,9 +1,10 @@
 import { ui } from './language';
-import { useId, useRef, useState } from 'react';
+import { request } from './api';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { isValidTag, maxTagLength, maxTags, splitTags } from '../shared/directory';
 
-const suggestedTags = [
+const fallbackTags = [
   ui('雑談', 'Chat'), 'AI', ui('開発', 'Development'), ui('勉強', 'Learning'), ui('趣味', 'Hobbies'),
 ];
 
@@ -34,9 +35,7 @@ export function useRoomTags(saved?: string[], save?: SaveTags) {
       setSaveError(cause instanceof Error ? cause.message : ui("タグを保存できませんでした。", "Could not save tags."));
     } finally { setBusy(false); }
   }
-  const used = new Set(values.map(tag => tag.toLowerCase()));
-  const suggestions = values.length >= maxTags ? [] : suggestedTags.filter(tag => !used.has(tag.toLowerCase()));
-  return { suggestions, addSuggestion: (tag: string) => suggestions.includes(tag) && change('add', [tag]), tags, draft, setDraft, values, error, saveError, busy,
+  return { addSuggestion: (tag: string) => change('add', [tag]), tags, draft, setDraft, values, error, saveError, busy,
     commit: () => change('add', values.filter(tag => !tags.includes(tag)), true),
     remove: (tag: string) => change('remove', [tag]) };
 }
@@ -44,6 +43,17 @@ export function useRoomTags(saved?: string[], save?: SaveTags) {
 export function RoomTags({ field }: { field: ReturnType<typeof useRoomTags> }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
+  const [popular, setPopular] = useState<string[]>([]);
+  useEffect(() => {
+    let active = true;
+    request<{ tags: string[] }>('/directory/popular-tags')
+      .then(({ tags }) => { if (active) setPopular(tags); })
+      .catch(error => console.warn('Could not load popular room tags.', error));
+    return () => { active = false; };
+  }, []);
+  const used = new Set(field.values.map(tag => tag.toLowerCase()));
+  const suggestions = used.size >= maxTags ? [] : splitTags([...popular, ...fallbackTags].join(' '))
+    .filter(tag => !used.has(tag.toLowerCase())).slice(0, maxTags);
   return <div className="room-tags">
     <label htmlFor={id}>{ui("タグ", "Tags")} <span className="optional">{ui("任意", "Optional")}</span></label>
     <div className="tag-editor">
@@ -61,9 +71,9 @@ export function RoomTags({ field }: { field: ReturnType<typeof useRoomTags> }) {
         {field.draft.trim() && <button type="button" aria-label={ui("タグを追加", "Add tag")} disabled={field.busy || Boolean(field.error)} onClick={() => { field.commit(); input.current?.focus(); }}><Plus size={18}/></button>}
       </div>
     </div>
-    {field.suggestions.length > 0 && <div className="tag-suggestions" role="group" aria-labelledby={id + '-suggestions'}>
+    {suggestions.length > 0 && <div className="tag-suggestions" role="group" aria-labelledby={id + '-suggestions'}>
       <span id={id + '-suggestions'}>{ui('おすすめ', 'Suggested')}</span>
-      {field.suggestions.map(tag => <button key={tag} type="button" disabled={field.busy || Boolean(field.error)}
+      {suggestions.map(tag => <button key={tag} type="button" disabled={field.busy || Boolean(field.error)}
         onClick={() => field.addSuggestion(tag)}><span aria-hidden="true">#</span>{tag}</button>)}
     </div>}
     {field.saveError && <p className="form-error" role="alert">{field.saveError}</p>}
