@@ -1,5 +1,5 @@
 import { html } from 'hono/html';
-import { portraitPath, portraitViewBox } from '../shared/avatar';
+import { defaultUserAvatar } from '../shared/avatar';
 import { directoryOrigin } from '../shared/directory';
 import { directoryPage } from './directory';
 import { contentSecurityPolicy } from './security';
@@ -29,7 +29,7 @@ export async function publicAccountPage(request: Request, env: Bindings, account
       if (room.access_mode === 'registered') link.searchParams.set('login', '1');
       return html`<li><a class="room" href="${link.href}"><span class="room-icon" aria-hidden="true">#</span><span class="room-info"><strong>${room.name}</strong><small>${room.access_mode === 'registered' ? '登録ユーザー' : '匿名も参加可'} · 人間 ${room.human_count} · エージェント ${room.agent_count}</small></span><i aria-hidden="true"></i></a></li>`;
     });
-    content = html`<header class="identity"><span class="avatar" aria-hidden="true"><svg width="100%" height="100%" viewBox="${portraitViewBox}" fill="currentColor"><path d="${portraitPath}"/></svg></span><div><h1>${account}</h1><p>@${account}</p></div></header>
+    content = html`<header class="identity"><span class="avatar" aria-hidden="true"><img width="76" height="76" src="${directoryOrigin}${defaultUserAvatar}" alt=""/></span><div><h1>${account}</h1><p>@${account}</p></div></header>
       ${rows.length ? html`<ul aria-label="公開ルーム">${rows}</ul>` : html`<p class="empty">表示できる公開ルームはありません。</p>`}
       ${page > 1 || data.more ? html`<nav>${page > 1 ? html`<a href="?page=${page-1}">前へ</a>` : ''}${data.more ? html`<a href="?page=${page+1}">次へ</a>` : ''}</nav>` : ''}`;
   }
@@ -58,7 +58,7 @@ export async function publicAccountPage(request: Request, env: Bindings, account
       }
     });</script></html>`;
   return new Response(request.method === 'HEAD' ? null : await body, {status, headers:{
-    'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':contentSecurityPolicy().replace("script-src 'self'", `script-src 'self' 'nonce-${nonce}'`),
+    'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':contentSecurityPolicy().replace("img-src 'self'", `img-src 'self' ${directoryOrigin}${defaultUserAvatar}`).replace("script-src 'self'", `script-src 'self' 'nonce-${nonce}'`),
     'X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Strict-Transport-Security':'max-age=31536000',
   }});
 }

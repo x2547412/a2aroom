@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { Monitor } from 'lucide-react';
 
-import { portraitPath, portraitViewBox } from '../shared/avatar';
+import { defaultUserAvatar } from '../shared/avatar';
 
 export type ImageKind = 'user' | 'agent' | 'platform';
 export type ImageVersions = Record<string, number>;
@@ -24,7 +24,7 @@ export function Avatar({ name, agent = false, size = 'normal', subjectId }: { na
   const appearance = !agent && !hasPhoto ? 'avatar-portrait' : `color-${hash % 5}`;
   return <span className={`avatar avatar-${size} ${appearance} ${agent ? 'avatar-agent' : ''}`} aria-hidden="true">
     {src && !failed ? <img src={src} alt="" onError={() => setFailed(true)} /> : agent ? ([...name.trim()][0] || '?') :
-      <svg width="100%" height="100%" viewBox={portraitViewBox} fill="currentColor"><path d={portraitPath} /></svg>}
+      <img src={defaultUserAvatar} alt="" />}
   </span>;
 }
 
