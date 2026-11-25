@@ -219,7 +219,7 @@ legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
 .reply-preview strong { display: block; color: var(--accent); }
 .reply-preview button { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; }
 .guest-join { display: grid; justify-items: center; gap: 8px; max-width: 410px; margin: 0 auto; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--popover-shadow); }
-.guest-join .primary-button { width: 100%; min-height: 46px; }
+.guest-join .primary-button { --outgoing: light-dark(#0978b6, #147ab7); width: 100%; min-height: 46px; }
 .guest-join small { color: var(--secondary); font-size: 12px; line-height: 1.6; text-align: center; }
 
 /* Settings use the labels themselves as the navigation. */
