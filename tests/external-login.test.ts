@@ -24,6 +24,7 @@ test('External providers register, link and authenticate users while reserving t
       if (req.method === 'GET') return Response.json({keys:[key]});
       const body = new URLSearchParams(await req.text());
       if (new URL(req.url).hostname === 'open.tiktokapis.com') {
+        assert.equal(req.headers.get('Content-Type'),'application/x-www-form-urlencoded');
         assert.equal(body.get('client_key'),'tik-key');
         assert.equal(body.get('client_secret'),'tik-secret');
         return Response.json({open_id:subject,access_token:'fixture-tiktok-access'});

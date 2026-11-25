@@ -166,6 +166,7 @@ externalLogin.get('/:provider/callback', async c => {
   const form = new URLSearchParams({client_id:config.id,code,grant_type:'authorization_code',code_verifier:tx.verifier,redirect_uri:c.env.PUBLIC_ORIGIN+'/api/external/'+p+'/callback'});
   const headers = new Headers();
   if (p === 'tiktok') {
+    headers.set('Content-Type','application/x-www-form-urlencoded');
     form.delete('code_verifier');
     form.delete('client_id');
     form.set('client_key',config.id);
