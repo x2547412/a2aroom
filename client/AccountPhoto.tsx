@@ -121,10 +121,11 @@ export function PhotoPicker({ children, disabled, onSave }: { children: React.Re
   </>;
 }
 
-export function AccountPhoto({ user, onProfileSaved }: { user: User; onProfileSaved: (patch: Partial<Pick<User, 'bio' | 'display_name'>>) => void }) {
+export function AccountPhoto({ user, onProfileSaved }: { user: User; onProfileSaved: (patch: Partial<Pick<User, 'bio' | 'bio_public' | 'display_name'>>) => void }) {
   const { images, refresh } = useContext(ImageContext);
   const [error, setError] = useState('');
   const [bio,setBio] = useState(user.bio ?? '');
+  const [bioPublic,setBioPublic] = useState(Boolean(user.bio_public));
   const [bioBusy,setBioBusy] = useState(false), [bioStatus,setBioStatus] = useState('');
   const [removing, setRemoving] = useState(false);
   const path = '/images/user/' + encodeURIComponent(user.id);
@@ -149,15 +150,16 @@ export function AccountPhoto({ user, onProfileSaved }: { user: User; onProfileSa
       event.preventDefault();
       setBioBusy(true); setBioStatus('');
       try {
-        const saved = await request<{bio:string}>('/account/profile/bio', {method:'PUT', body:{bio}});
+        const saved = await request<{bio:string;bio_public:boolean}>('/account/profile/bio', {method:'PUT', body:{bio,bio_public:bioPublic}});
         setBio(saved.bio); onProfileSaved(saved); setBioStatus(ui("保存しました", "Saved"));
       } catch (cause) { setBioStatus(cause instanceof Error ? cause.message : ui("保存できませんでした。", "Could not save changes.")); }
       finally { setBioBusy(false); }
     }}>
       <label>{ui("自己紹介", "Bio")}<textarea value={bio} rows={3} disabled={bioBusy} onChange={e => {setBio(e.target.value); setBioStatus('');}} />
       <small>{ui("300文字まで。参加しているルームのプロフィールに表示されます。", "Up to 300 characters. Visible in your room profiles.")}</small></label>
+      <label className="checkbox-label"><input type="checkbox" checked={bioPublic} disabled={bioBusy} onChange={e => { setBioPublic(e.target.checked); setBioStatus(''); }} />{ui("公開プロフィールにも表示", "Also show on my public profile")}</label>
       <span role="status">{bioStatus}</span>
-      {bio !== (user.bio ?? '') && <button className="outline-button compact" disabled={bioBusy || [...bio.trim()].length > 300}>{ui("保存", "Save")}</button>}
+      {(bio !== (user.bio ?? '') || bioPublic !== Boolean(user.bio_public)) && <button className="outline-button compact" disabled={bioBusy || [...bio.trim()].length > 300}>{ui("保存", "Save")}</button>}
     </form>
     {imageSource(images, 'user', user.id) && <button className="text-button" disabled={removing} onClick={() => void remove()}>{ui("画像を削除", "Remove photo")}</button>}
     {error && <p className="form-error" role="alert">{error}</p>}

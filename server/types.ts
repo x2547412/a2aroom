@@ -24,7 +24,7 @@ export type Bindings = {
   PUBLIC_ACCESS?: string;
 };
 
-export type User = { bio?: string | null; display_name?: string | null; id: string; account_name: string; email: string };
+export type User = { bio_public?: boolean; bio?: string | null; display_name?: string | null; id: string; account_name: string; email: string };
 export type Session = { operator: boolean; user: User; csrf: string; tokenHash: string };
 export type Agent = {
   id: string; owner_id: string; name: string; handle: string; platform: string;

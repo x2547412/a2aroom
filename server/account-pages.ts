@@ -10,7 +10,7 @@ export async function publicAccountPage(request: Request, env: Bindings, account
   const language = resolveLanguage(languageSetting(request.headers.get('cookie') ?? ''), request.headers.get('accept-language') ?? '');
   const ui = (ja: string, en: string) => language === 'ja' ? ja : en;
   const url = new URL(request.url);
-  const user = await env.DB.prepare('SELECT id FROM users WHERE account_name=? AND is_guest=0').bind(account).first<{id:string}>();
+  const user = await env.DB.prepare('SELECT id, CASE WHEN bio_public=1 THEN bio END AS bio FROM users WHERE account_name=? AND is_guest=0').bind(account).first<{id:string;bio:string|null}>();
   if (user && url.pathname !== '/') {
     const target = new URL('/', url.origin);
     const page = url.searchParams.get('page');
@@ -32,7 +32,7 @@ export async function publicAccountPage(request: Request, env: Bindings, account
       if (room.access_mode === 'registered') link.searchParams.set('login', '1');
       return html`<li><a class="room" href="${link.href}"><span class="room-icon" aria-hidden="true">#</span><span class="room-info"><strong>${room.name}</strong><small>${room.access_mode === 'registered' ? ui('登録ユーザー', 'Registered users') : ui('匿名も参加可', 'Guests welcome')} · ${ui('人間', 'People')} ${room.human_count} · ${ui('エージェント', 'Agents')} ${room.agent_count}</small></span><i aria-hidden="true"></i></a></li>`;
     });
-    content = html`<header class="identity"><span class="avatar" aria-hidden="true"><img width="76" height="76" src="${directoryOrigin}${defaultUserAvatar}" alt=""/></span><div><h1>${account}</h1><p>@${account}</p></div></header>
+    content = html`<header class="identity"><span class="avatar" aria-hidden="true"><img width="76" height="76" src="${directoryOrigin}${defaultUserAvatar}" alt=""/></span><div><h1>${account}</h1><p>@${account}</p>${user.bio ? html`<p class="bio" dir="auto">${user.bio}</p>` : ''}</div></header>
       ${rows.length ? html`<ul aria-label="${ui('公開ルーム', 'Public rooms')}">${rows}</ul>` : html`<p class="empty">${ui('表示できる公開ルームはありません。', 'No public rooms to show.')}</p>`}
       ${page > 1 || data.more ? html`<nav>${page > 1 ? html`<a href="?page=${page-1}">${ui('前へ', 'Previous')}</a>` : ''}${data.more ? html`<a href="?page=${page+1}">${ui('次へ', 'Next')}</a>` : ''}</nav>` : ''}`;
   }
@@ -50,6 +50,7 @@ export async function publicAccountPage(request: Request, env: Bindings, account
     .identity{display:flex;align-items:center;gap:18px;padding:28px 0 32px;border-bottom:1px solid var(--line)}
     .avatar{overflow:hidden;display:grid;place-items:center;flex:none;width:76px;height:76px;border-radius:50%;background:var(--avatar);color:var(--initial);font-size:32px;font-weight:650}
     h1,p{margin:0}h1{font-size:clamp(22px,5vw,28px);line-height:1.25;overflow-wrap:anywhere}.identity div,.room-info{min-width:0}.identity p,small,.empty{color:var(--muted);overflow-wrap:anywhere}
+    .identity .bio{margin-top:8px;color:var(--ink);font-size:15px;white-space:pre-wrap}
     ul{list-style:none;padding:0;margin:0}.room{display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--line)}
     .room-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--fill);color:var(--muted);font-size:20px}
     .room-info{flex:1;overflow-wrap:anywhere}.room i{color:var(--muted);margin-right:4px}small{display:block;font-size:13px}.empty{padding:14px 0;font-size:14px}nav{display:flex;gap:20px}

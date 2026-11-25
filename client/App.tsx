@@ -359,7 +359,7 @@ function Notifications({ items, onOpen }: { items: Notice[]; onOpen: (item: Noti
 
 type ModerationReport = { id: string; reason: string; reporter: string; author: string; message_body: string; handled_at: number | null; unavailable_at: number | null };
 
-function AccountSettings({ user, operator, section, onSelect, onBack, onAgents, onProfileSaved }: { user: User; onAgents: () => void; onProfileSaved: (patch: Partial<Pick<User, 'bio' | 'display_name'>>) => void; operator: boolean; section: AccountSection | null; onSelect: (section: AccountSection) => void; onBack: () => void }) {
+function AccountSettings({ user, operator, section, onSelect, onBack, onAgents, onProfileSaved }: { user: User; onAgents: () => void; onProfileSaved: (patch: Partial<Pick<User, 'bio' | 'bio_public' | 'display_name'>>) => void; operator: boolean; section: AccountSection | null; onSelect: (section: AccountSection) => void; onBack: () => void }) {
   const appearance = useSyncExternalStore(window.roomAppearance.subscribe, window.roomAppearance.get);
   const [settings, setSettings] = useState<{ mention_enabled: number } | null>(null);
   const [blocks, setBlocks] = useState<Array<{ blocked_user_id: string; account_name: string }>>([]);

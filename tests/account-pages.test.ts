@@ -26,10 +26,14 @@ test('account subdomains expose only the current non-guest ID and its listed pub
   await db.batch(Array.from({length:24}, (_, i) => db.prepare(
     "INSERT INTO rooms(id,host_user_id,name,visibility,access_mode,directory_listed,created_at) VALUES(?,'1',?,'public','anonymous',1,1)"
   ).bind('extra-'+i, 'Room '+i)));
+  await db.prepare('UPDATE users SET bio=?, bio_public=(id=?)').bind('Hello <world>','1').run();
+  const hidden = await (await worker.dispatchFetch('https://bob.a2aroom.com/')).text();
+  assert.doesNotMatch(hidden,/Hello|<p class="bio"/);
   const base = 'https://alice.a2aroom.com';
   const profile = await worker.dispatchFetch(base+'/');
   assert.equal(profile.status,200);
   const profileBody = await profile.text();
+  assert.match(profileBody,/Hello &lt;world&gt;/);
   assert.doesNotMatch(profileBody,/private@example|すべて見る|主催する公開ルーム|Unlisted|Secret|Other host/);
   assert.equal(profileBody.match(/class="room"/g)?.length,24);
   assert.match(profileBody,/href="\?page=2"/);
