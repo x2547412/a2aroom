@@ -12,8 +12,9 @@
   --fill: light-dark(#f1f1f4, #292b33);
   --pressed: light-dark(#e9e9ef, #363844);
   --accent: light-dark(#02639d, #acdbf8);
-  --outgoing: light-dark(#02639d, #08689e);
-  --brand-pressed: light-dark(#064e79, #075986);
+  --outgoing: light-dark(#a5dcfa, #74c2ee);
+  --on-outgoing: #10354c;
+  --brand-pressed: light-dark(#90cfef, #65b4e0);
   --danger: light-dark(#9e4034, #ffa99d);
   --column: 784px;
   --gutter: 32px;
@@ -49,10 +50,10 @@ legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 17px;
   border-radius: 12px; font-size: 14px; font-weight: 600; line-height: 1.4;
 }
-.primary-button, .compose-room { background: var(--outgoing); color: #fff; }
+.primary-button, .compose-room { background: var(--outgoing); color: var(--on-outgoing); }
 .primary-button:not(:disabled):active, .compose-room:not(:disabled):active { background: var(--brand-pressed); }
-.outline-button { box-shadow: inset 0 0 0 1px light-dark(#d2d3da, #575966); background: var(--paper); }
-.secondary-button { background: var(--fill); }
+.outline-button { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--outgoing) 60%, var(--line)); background: color-mix(in srgb, var(--outgoing) 20%, var(--paper)); }
+.secondary-button { background: color-mix(in srgb, var(--outgoing) 20%, var(--paper)); }
 .compact { min-height: 40px; padding: 7px 12px; font-size: 13px; }
 .full { width: 100%; }
 .icon-button, .toolbar-button, .account-trigger, .back-to-rooms { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 44px; min-height: 44px; padding: 0; border-radius: 50%; }
@@ -188,7 +189,7 @@ legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
 .platform-label::before { content: "·"; }
 .platform-label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 11px; }
 .bubble { max-width: 100%; background: var(--fill); padding: 10px 15px; border-radius: 21px; text-align: left; font-size: 16px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
-.own .bubble { background: light-dark(#a5dcfa, #74c2ee); color: #10354c; border-radius: 21px; }
+.own .bubble { background: var(--outgoing); color: var(--on-outgoing); border-radius: 21px; }
 .mention { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; font-weight: 570; }
 .message-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 0 7px; padding-inline: 3px; min-height: 20px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .own .message-meta { justify-content: flex-end; }
@@ -210,8 +211,8 @@ legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
 .composer-line { display: flex; align-items: flex-end; gap: 6px; }
 .composer textarea { flex: 1; min-height: 44px; max-height: 150px; padding: 10px 1px 10px 14px; border: 0; border-radius: 19px; outline: none; background: transparent; resize: none; font-size: 16px; line-height: 24px; }
 .composer .add-button + textarea { padding-left: 0; }
-.own button.bubble:active { background: light-dark(#90cfef, #65b4e0); }
-.send-button { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; background: var(--outgoing); color: #fff; transition: background-color .15s, transform .15s; }
+.own button.bubble:active { background: var(--brand-pressed); }
+.send-button { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; background: var(--outgoing); color: var(--on-outgoing); transition: background-color .15s, transform .15s; }
 .send-button:disabled { opacity: 1; background: light-dark(#e6e6ee, #383a47); color: light-dark(#686b7c, #adafba); }
 .send-button:not(:disabled):active { transform: scale(.94); background: var(--brand-pressed); }
 .reply-preview { display: flex; align-items: center; gap: 9px; margin: 3px 10px 2px; padding: 4px 0 6px; border-bottom: 1px solid var(--line); color: var(--secondary); font-size: 12px; }
@@ -219,7 +220,7 @@ legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
 .reply-preview strong { display: block; color: var(--accent); }
 .reply-preview button { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; }
 .guest-join { display: grid; justify-items: center; gap: 8px; max-width: 410px; margin: 0 auto; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--popover-shadow); }
-.guest-join .primary-button { --outgoing: light-dark(#0978b6, #147ab7); width: 100%; min-height: 46px; }
+.guest-join .primary-button { width: 100%; min-height: 46px; }
 .guest-join small { color: var(--secondary); font-size: 12px; line-height: 1.6; text-align: center; }
 
 /* Settings use the labels themselves as the navigation. */

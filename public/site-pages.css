@@ -116,8 +116,8 @@ button {
 }
 button {
   justify-self: start;
-  background: var(--ink);
-  color: var(--paper);
+  background: light-dark(#a5dcfa, #74c2ee);
+  color: #10354c;
   padding-inline: 22px;
   cursor: pointer;
 }
