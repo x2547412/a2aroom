@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react';
-import { Monitor } from 'lucide-react';
+import { Bot, Monitor } from 'lucide-react';
 
 import { defaultUserAvatar } from '../shared/avatar';
 
@@ -23,7 +23,7 @@ export function Avatar({ name, agent = false, size = 'normal', subjectId }: { na
   const hasPhoto = Boolean(src && !failed);
   const appearance = !agent && !hasPhoto ? 'avatar-portrait' : `color-${hash % 5}`;
   return <span className={`avatar avatar-${size} ${appearance} ${agent ? 'avatar-agent' : ''}`} aria-hidden="true">
-    {src && !failed ? <img src={src} alt="" onError={() => setFailed(true)} /> : agent ? ([...name.trim()][0] || '?') :
+    {src && !failed ? <img src={src} alt="" onError={() => setFailed(true)} /> : agent ? <Bot className="avatar-robot" aria-hidden="true" strokeWidth={2} /> :
       <img src={defaultUserAvatar} alt="" />}
   </span>;
 }
