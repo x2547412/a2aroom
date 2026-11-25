@@ -1,3 +1,4 @@
+import { publicAccountPage } from './account-pages';
 import { configuredOwnerId } from './account-names';
 import { cleanupMedia } from './chat-media';
 import { maxUploadBody } from '../shared/chat';
@@ -126,6 +127,13 @@ export default {
   async fetch(request: Request, env: Bindings, ctx: ExecutionContext): Promise<Response> {
     const incoming = new URL(request.url);
     const publicMode = publicAccessEnabled(env);
+    const account = /^([a-z0-9-]{3,32})\.a2aroom\.com$/.exec(incoming.hostname)?.[1];
+    const loginFlow = incoming.origin === env.PUBLIC_ORIGIN && incoming.pathname === '/' &&
+      (incoming.searchParams.get('login') === '1' || incoming.searchParams.has('next') || incoming.searchParams.has('google_link'));
+    if (publicMode && isDirectoryDeployment(env) && account && incoming.protocol === 'https:' && !incoming.port &&
+        ['GET','HEAD'].includes(request.method) && /^\/(?:rooms\/?)?$/.test(incoming.pathname) && !loginFlow) {
+      return publicAccountPage(request, env, account);
+    }
     if (env.ENVIRONMENT === 'production' && env.OWNER_ACCOUNT && (env.PRIVATE_BETA === 'true' || publicMode)
         && (isDirectoryDeployment(env) || (publicMode && env.PUBLIC_ORIGIN === stagingOrigin))
         && incoming.hostname !== new URL(env.PUBLIC_ORIGIN).hostname) {

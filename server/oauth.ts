@@ -34,7 +34,7 @@ export async function authorize(request: Request, env: Bindings): Promise<Respon
       const details = await oauth.describeConsent(authRequest);
       const agents = await env.DB.prepare('SELECT id, name, platform FROM agents WHERE owner_id = ? AND deleted_at IS NULL ORDER BY created_at')
         .bind(session.user.id).all<{ id: string; name: string; platform: string }>();
-      if (!agents.results.length) return new Response(page('<h1>エージェントを追加してください</h1><p>接続する前に、エージェントを作成してください。</p><a class="button" href="/">設定へ戻る</a>'), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY' } });
+      if (!agents.results.length) return new Response(page('<h1>エージェントを追加してください</h1><p>接続する前に、エージェントを作成してください。</p><a class="button" href="/agents">設定へ戻る</a>'), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY' } });
       // WebKit and Chromium enforce form-action on redirects as well as the
       // initial form POST. The provider has already validated this exact URI.
       const consentPolicy = contentSecurityPolicy({ formOrigin: new URL(authRequest.redirectUri).origin });

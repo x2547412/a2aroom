@@ -40,7 +40,7 @@ externalLogin.post('/:provider/start', async c => {
   const body = await c.req.json<{mode:string;next?:string}>();
   if (body.mode !== 'login') throw new HttpError(400,'INVALID_MODE','認証方法を確認してください。');
   const state = randomToken(), browser = randomToken(), verifier = randomToken(48), nonce = randomToken();
-  const next = typeof body.next === 'string' && body.next.length <= 8192 && /^(?:\/authorize\?|\/(?:rooms|invite)\/[\w-]+(?:\?|$))/.test(body.next) ? body.next : '/';
+  const next = typeof body.next === 'string' && body.next.length <= 8192 && /^(?:\/authorize\?|\/(?:rooms|invite)\/[\w-]+(?:\?|$))/.test(body.next) ? body.next : '/inbox';
   await c.env.DB.prepare('INSERT INTO login_transactions VALUES(?,?,?,?,?,?,?,?,?)')
     .bind(await sha256(state),await sha256(browser),p,verifier,nonce,null,null,next,Date.now()+600_000).run();
   const url = new URL(providers[p].authorize);

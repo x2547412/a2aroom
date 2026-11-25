@@ -64,7 +64,7 @@ test('Google registers users and reserves the operator identity through one-use 
   assert.equal(registered.status,200);
   assert.deepEqual(await registered.json(),{next:'/rooms/example'});
   assert.equal((await post(member.path,{account:'member'},member.cookie)).status,410);
-  assert.equal((await (await start())()).headers.get('location'),'/');
+  assert.equal((await (await start())()).headers.get('location'),'/inbox');
   subject='second';
   const second=await pending();
   assert.equal((await post(second.path,{account:'member'},second.cookie)).status,409);

@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { readdir, readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { build } from 'esbuild';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { unstable_splitSqlQuery } from 'wrangler';
+
+test('account subdomains expose only the current non-guest ID and its listed public rooms', async t => {
+  const bundle = await build({entryPoints:['server/index.ts'], write:false, bundle:true, format:'esm', platform:'browser', external:['cloudflare:*','node:*']});
+  const worker = new Miniflare(convertV4MiniflareOptions({modules:true, script:bundle.outputFiles[0].text,
+    compatibilityDate:'2026-11-19', compatibilityFlags:['nodejs_compat'], d1Databases:['DB'],
+    bindings:{ENVIRONMENT:'production', PRIVATE_BETA:'false', PUBLIC_ACCESS:'true', OWNER_ACCOUNT:'takatoshi',
+      PUBLIC_ORIGIN:'https://takatoshi.a2aroom.com', DIRECTORY_ORIGIN:'https://a2aroom.com'}}));
+  t.after(() => worker.dispose());
+  const db = await worker.getD1Database('DB');
+  for (const name of (await readdir('migrations')).sort()) {
+    const statements = unstable_splitSqlQuery(await readFile('migrations/'+name,'utf8'));
+    await db.batch(statements.map(sql => db.prepare(sql)));
+  }
+  await db.batch([
+    db.prepare("INSERT INTO users(id,account_name,email,created_at) VALUES('1','alice','private@example.test',0),('2','bob','other@example.test',0)"),
+    db.prepare(`INSERT INTO rooms(id,host_user_id,name,visibility,access_mode,directory_listed,created_at) VALUES
+      ('1','1','Listed & visible','public','anonymous',1,0),('2','1','Unlisted','public','registered',0,0),
+      ('3','1','Secret','invite','invite',0,0),('4','2','Other host','public','registered',1,0)`),
+  ]);
+  const base = 'https://alice.a2aroom.com';
+  const profile = await worker.dispatchFetch(base+'/');
+  assert.equal(profile.status,200);
+  assert.doesNotMatch(await profile.text(),/private@example/);
+  const list = await worker.dispatchFetch(base+'/rooms');
+  assert.equal(list.status,200);
+  const body = await list.text();
+  assert.match(body,/Listed &amp; visible/);
+  assert.doesNotMatch(body,/Unlisted|Secret|Other host/);
+  assert.equal((await worker.dispatchFetch('https://nobody.a2aroom.com/')).status,404);
+});

@@ -62,7 +62,7 @@ const orders: Record<DirectorySort, string> = {
   recent: 'created_at DESC',
 };
 
-export async function directoryPage(env: Bindings, url: URL, viewer = '') {
+export async function directoryPage(env: Bindings, url: URL, viewer = '', hostId: string | null = null) {
   const params = url.searchParams;
   const sort = params.get('sort') ?? 'popular';
   const mode = params.get('mode') ?? 'all';
@@ -86,6 +86,7 @@ export async function directoryPage(env: Bindings, url: URL, viewer = '') {
       EXISTS (SELECT 1 FROM room_members own WHERE own.room_id=r.id AND own.kind='human' AND own.user_id=?3) AS joined
     FROM rooms r JOIN users u ON u.id=r.host_user_id
     WHERE r.directory_listed=1 AND r.visibility='public' AND r.access_mode IN ('registered','anonymous')
+    AND (?9 IS NULL OR r.host_user_id=?9)
     AND (?1='all' OR r.access_mode=?1)
     AND (?2='' OR EXISTS (SELECT 1 FROM room_tags t WHERE t.room_id=r.id AND instr(t.tag_key,?2)>0))
     AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=?3 AND b.blocked_user_id=r.host_user_id)
@@ -113,7 +114,7 @@ export async function directoryPage(env: Bindings, url: URL, viewer = '') {
   FROM visible v LEFT JOIN counts c ON c.room_id=v.id LEFT JOIN activity a ON a.room_id=v.id
   ORDER BY ${orders[sort as DirectorySort]}, v.id LIMIT ?6 OFFSET ?7`,
   )
-    .bind(mode, tag, viewer, now, now - 24 * 60 * 60_000, pageSize + 1, (page - 1) * pageSize, Number(open))
+    .bind(mode, tag, viewer, now, now - 24 * 60 * 60_000, pageSize + 1, (page - 1) * pageSize, Number(open), hostId)
     .all<Omit<DirectoryRoom, 'tags' | 'participants'> & { tags: string; participants: string | null }>();
   return {
     rooms: result.results

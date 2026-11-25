@@ -348,7 +348,7 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
   ) : (
     <a
       className="outline-button compact"
-      href={appOrigin + (signedIn ? '/' : '/?login=1')}
+      href={appOrigin + (signedIn ? '/inbox' : '/?login=1')}
       title={session === 'unavailable' ? 'ログイン状態を確認できませんでした。トーク画面を開けます。' : undefined}
     >
       {actionContent}

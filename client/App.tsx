@@ -769,6 +769,12 @@ function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () =>
     <main className="main-panel">{error && <div className="global-error" role="alert"><span>{error}</span><button aria-label="閉じる" onClick={() => setError('')}><X size={16} /></button></div>}{unavailable ? <div className="welcome-panel"><h1>ルームを開けません</h1><p>参加にはログインまたは招待が必要な場合があります。</p><button className="outline-button" onClick={onLogin}>ログイン</button></div> : room ? <Chat key={room.id} focus={focus} refreshHistory={() => void load().catch(cause => setError(String(cause)))} user={{ id: guest.active ? guest.user_id : '', account_name: '匿名', display_name: guest.active ? guest.display_name : null, email: '' }} detail={{ room, members: [] }} items={timeline.items} hasOlder={timeline.has_more} loadingOlder={loadingOlder} onOlder={() => void older()} onSend={send} onReact={react} guestCsrf={guest.active ? guest.csrf : undefined} canSend={guest.active} onJoin={openJoin} joining={joining} onReport={guest.active ? (message) => void report(message) : undefined} /> : <div className="loading-screen">読み込み中…</div>}</main></div></ImageContext.Provider>;
 }
 
+function hostListUrl() {
+  const host = new URLSearchParams(location.search).get('host_list');
+  return location.origin === directoryAppOrigin && host && /^[a-z0-9-]{3,32}$/.test(host)
+    ? 'https://' + host + '.a2aroom.com/rooms' : null;
+}
+
 function PublicApp({ initialRoom, onLogin }: { initialRoom: string | null; onLogin: () => void }) {
   const [roomId, setRoomId] = useState(initialRoom);
   useEffect(() => { const listener = () => setRoomId(location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null); window.addEventListener('popstate', listener); return () => window.removeEventListener('popstate', listener); }, []);
@@ -778,7 +784,7 @@ function PublicApp({ initialRoom, onLogin }: { initialRoom: string | null; onLog
     if (redirectHome) location.replace(directoryUrl);
   }, [redirectHome, directoryUrl]);
   if (redirectHome) return null;
-  function back() { location.assign(directoryUrl); }
+  function back() { location.assign(hostListUrl() ?? directoryUrl); }
   if (roomId) return <PublicChat key={roomId} roomId={roomId} onBack={back} onLogin={onLogin} />;
   return <PublicHome onLogin={onLogin}/>;
 }
@@ -789,7 +795,7 @@ export function App() {
   const [rooms, setRooms] = useState<Room[]>([]); const [agents, setAgents] = useState<Agent[]>([]); const [connections, setConnections] = useState<Connection[]>([]); const [notifications, setNotifications] = useState<Notice[]>([]);
   const [roomsLoaded, setRoomsLoaded] = useState(false);
   const [images, setImages] = useState<ImageVersions>({});
-  const [showLogin, setShowLogin] = useState(new URLSearchParams(location.search).get('login') === '1' || Boolean(new URLSearchParams(location.search).get('next')) || /^\/invite\/[^/]+/.test(location.pathname));
+  const [showLogin, setShowLogin] = useState(location.pathname === '/inbox' || new URLSearchParams(location.search).get('login') === '1' || Boolean(new URLSearchParams(location.search).get('next')) || /^\/invite\/[^/]+/.test(location.pathname));
   const [joinCandidate, setJoinCandidate] = useState<PublicRoomSummary | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null); const [selectedAgent, setSelectedAgent] = useState<string | null>(() => agentIdFromPath(location.pathname)); const [addingAgent, setAddingAgent] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false), [logoutBusy, setLogoutBusy] = useState(false);
@@ -887,26 +893,28 @@ export function App() {
   function openRoom(id: string) { cancelJump();
     setMenu(null); setError(''); setInviteCode(null);
     if (id === activeId && tab === 'rooms') {
-      if (location.pathname !== `/rooms/${id}`) history.pushState({ fromInbox: location.pathname === '/' }, '', `/rooms/${id}`);
+      if (location.pathname !== `/rooms/${id}`) history.pushState({ fromInbox: location.pathname === '/inbox' }, '', `/rooms/${id}`);
       if (detail?.room.id !== id) run(loadRoom(id));
       return;
     }
-    activeRoomRef.current = id; setTab('rooms'); setActiveId(id); setJoinCandidate(null); setDetail(null); setTimeline(emptyTimeline); history.pushState({ fromInbox: location.pathname === '/' }, '', `/rooms/${id}`);
+    activeRoomRef.current = id; setTab('rooms'); setActiveId(id); setJoinCandidate(null); setDetail(null); setTimeline(emptyTimeline); history.pushState({ fromInbox: location.pathname === '/inbox' }, '', `/rooms/${id}`);
   }
   function openInbox() { cancelJump();
     setMenu(null); setError(''); setMembersOpen(null);
+    const hostList = hostListUrl();
+    if (hostList) { location.assign(hostList); return; }
     if (history.state?.fromInbox) { history.back(); return; }
     activeRoomRef.current = null;
     setActiveId(null); setInviteCode(null); setDetail(null); setJoinCandidate(null); setTab('rooms');
-    if (location.pathname !== '/') history.pushState(null, '', '/');
+    if (location.pathname !== '/inbox') history.pushState(null, '', '/inbox');
   }
   function openAgent(id: string | null) { cancelJump();
     if (!id && history.state?.fromAgentList) { history.back(); return; }
     setSelectedAgent(id); setMenu(null); setError(''); setTab('agents');
     const path = id ? '/agents/' + encodeURIComponent(id) : '/agents';
-    if (location.pathname !== path) history.pushState({ fromInbox: location.pathname === '/', fromSettings: location.pathname === '/account', fromAgentList: location.pathname === '/agents' }, '', path);
+    if (location.pathname !== path) history.pushState({ fromInbox: location.pathname === '/inbox', fromSettings: location.pathname === '/account', fromAgentList: location.pathname === '/agents' }, '', path);
   }
-  function selectTab(next: Tab) { cancelJump(); setMenu(null); setTab(next); setError(''); if (next === 'account') setAccountSection(null); if (next !== 'rooms') history.pushState({ fromInbox: location.pathname === '/' }, '', `/${next}`); else history.pushState(null, '', activeId ? `/rooms/${activeId}` : '/'); }
+  function selectTab(next: Tab) { cancelJump(); setMenu(null); setTab(next); setError(''); if (next === 'account') setAccountSection(null); if (next !== 'rooms') history.pushState({ fromInbox: location.pathname === '/inbox' }, '', `/${next}`); else history.pushState(null, '', activeId ? `/rooms/${activeId}` : '/inbox'); }
   function openAccountSection(section: AccountSection) { setAccountSection(section); history.pushState({ fromAccountSettings: true }, '', `/account/${section}`); }
   function closeAccountSection() {
     if (history.state?.fromAccountSettings) history.back();

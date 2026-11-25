@@ -1,3 +1,4 @@
+import { directoryAppOrigin } from '../shared/directory';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Camera, Minus, Plus } from 'lucide-react';
 import { Avatar, ImageContext, imageSource } from './Avatar';
@@ -124,7 +125,7 @@ export function AccountPhoto({ user, onProfileSaved }: { user: User; onProfileSa
         onProfileSaved(saved);
       }} /><small>{user.email}</small></div>
     </div>
-    <div className="profile-id-row"><span>アカウントID</span><span className="profile-id-value">@{user.account_name}</span></div>
+    <div className="profile-id-row"><span>アカウントID</span><span className="profile-id-value">{location.origin === directoryAppOrigin ? <a href={'https://' + user.account_name + '.a2aroom.com/'} aria-label="公開プロフィールを見る">@{user.account_name}</a> : '@' + user.account_name}</span></div>
     <form className="bio-editor" onSubmit={async event => {
       event.preventDefault();
       setBioBusy(true); setBioStatus('');
