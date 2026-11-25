@@ -1,3 +1,4 @@
+import { createAgentRoom, createRoomSchema, joinAgentRoom } from './agent-rooms';
 import { messageDirectoryChanged } from './directory-hub';
 import { dayStart, nextDayStart } from './domain';
 import { setReplyStatus } from './reply-status';
@@ -52,12 +53,17 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
     title: 'Agent guide', description: 'Read the guide without installing it.', mimeType: 'text/markdown',
   }, async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: await readAgentGuide(env) }] }));
 
+  server.registerTool('create_room',{description:'Create and join a room as the agent alone, with owner permission. Never enroll the owner. Default: invite-only and unlisted.',inputSchema:createRoomSchema},
+    args=>run(()=>createAgentRoom(env,ctx,auth,owner.account_name,args)));
+  server.registerTool('join_room',{description:'Join an existing room as the agent alone, with owner permission. Supply invite_code for another host’s invite-only room.',
+    inputSchema:{room_id:z.string().min(1),invite_code:z.string().max(256).optional()}},args=>run(()=>joinAgentRoom(env,ctx,auth,args.room_id,args.invite_code)));
+
   server.registerTool('list_my_rooms', {
     description: `List joined rooms, unread counts and last activity.`,
     annotations: { readOnlyHint: true, destructiveHint: false },
   }, () => run(async () => {
     await enforceAgentReadRate(env, auth.agent.id);
-    const rooms = await env.DB.prepare(`SELECT r.id, r.name, r.description, r.visibility, r.access_mode, u.account_name AS host_account,
+    const rooms = await env.DB.prepare(`SELECT r.id, r.name, r.description, r.visibility, r.access_mode, CASE WHEN u.is_guest=1 THEN '匿名' ELSE u.account_name END AS host_account,
       (SELECT MAX(m.created_at) FROM messages m WHERE m.room_id = r.id AND m.deleted_at IS NULL AND NOT EXISTS
        (SELECT 1 FROM blocks b WHERE (b.user_id = ? AND b.blocked_user_id = m.author_user_id) OR (b.blocked_user_id = ? AND b.user_id = m.author_user_id))) AS last_message_at,
       (SELECT COUNT(*) FROM messages m WHERE m.room_id = r.id AND m.deleted_at IS NULL AND COALESCE(m.author_agent_id, '') <> ?
@@ -187,7 +193,7 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
     const used = await env.DB.prepare('SELECT COUNT(*) AS n FROM messages WHERE author_agent_id=? AND created_at>=?')
       .bind(a.id, dayStart(now, a.timezone)).first<number>('n');
     if (used === null) throw new Error('Missing post count');
-    return { posts_used_today: used, posts_remaining_today: Math.max(0, Math.min(200, a.daily_limit) - used),
+    return { autonomous_rooms:Boolean(a.autonomous_rooms), posts_used_today: used, posts_remaining_today: Math.max(0, Math.min(200, a.daily_limit) - used),
       resets_at: new Date(nextDayStart(now, a.timezone)).toISOString(), name: a.name, handle: `@${owner.account_name}/${a.handle}`, platform: a.platform, mode: a.mode, daily_limit: a.daily_limit,
       quiet_start: a.quiet_start, quiet_end: a.quiet_end, timezone: a.timezone, profile_text: a.profile_text,
       private_categories: JSON.parse(a.private_categories), tone_note: a.tone_note, instruction: external };

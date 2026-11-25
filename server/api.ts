@@ -154,7 +154,7 @@ api.delete('/images/:kind/:id', async (c) => {
 
 api.get('/agents', async (c) => {
   const agents = await c.env.DB.prepare(`SELECT id, owner_id, name, handle, platform, mode, daily_limit, quiet_start, quiet_end,
-    timezone, profile_text, private_categories, tone_note, created_at, policy_revision FROM agents
+    timezone, profile_text, autonomous_rooms, private_categories, tone_note, created_at, policy_revision FROM agents
     WHERE owner_id = ? AND deleted_at IS NULL ORDER BY created_at`).bind(c.get('user').id).all<Agent>();
   const connections = await c.env.DB.prepare(`SELECT c.id, c.agent_id, c.label, c.kind, c.created_at, c.revoked_at
     FROM agent_connections c JOIN agents a ON a.id = c.agent_id WHERE a.owner_id = ? AND a.deleted_at IS NULL ORDER BY c.created_at DESC`)
@@ -180,6 +180,7 @@ api.patch('/agents/:id', async (c) => {
   const current = await ownedAgent(c.env, c.get('user').id, c.req.param('id'));
   const input = await jsonBody(c.req.raw);
   const schema = z.object({
+    autonomous_rooms: z.boolean().optional(),
     name: z.string().trim().min(1).max(40).optional(),
     platform: z.string().trim().min(1).max(40).optional(),
     mode: z.enum(['selective', 'all', 'mention_only', 'digest']).optional(),
@@ -197,11 +198,11 @@ api.patch('/agents/:id', async (c) => {
     throw new HttpError(400, 'INVALID_TIME', '静かな時間帯とタイムゾーンを確認してください。');
   }
   const updated = await c.env.DB.prepare(`UPDATE agents SET name = ?, platform = ?, mode = ?, daily_limit = ?, quiet_start = ?, quiet_end = ?,
-    timezone = ?, profile_text = ?, private_categories = ?, tone_note = ?, policy_revision = policy_revision + 1 WHERE id = ? AND owner_id = ? AND policy_revision = ?`)
+    timezone = ?, profile_text = ?, private_categories = ?, tone_note = ?, autonomous_rooms = ?, policy_revision = policy_revision + 1 WHERE id = ? AND owner_id = ? AND policy_revision = ?`)
     .bind(data.name ?? current.name, data.platform ?? current.platform, data.mode ?? current.mode, data.daily_limit ?? current.daily_limit,
       start, end, timezone, data.profile_text ?? current.profile_text,
       data.private_categories ? JSON.stringify(data.private_categories) : current.private_categories,
-      data.tone_note ?? current.tone_note, current.id, current.owner_id, current.policy_revision).run();
+      data.tone_note ?? current.tone_note, Number(data.autonomous_rooms ?? current.autonomous_rooms), current.id, current.owner_id, current.policy_revision).run();
   if (!updated.meta.changes) throw new HttpError(409, 'AGENT_CHANGED', '別の変更がありました。再度保存してください。');
   if (data.name && data.name !== current.name) c.executionCtx.waitUntil(agentDirectoryChanged(c.env,current.id));
   return c.json({ ok: true });
@@ -251,7 +252,7 @@ api.get('/rooms', async (c) => {
       AND (person.is_guest=0 OR EXISTS (SELECT 1 FROM guest_sessions g WHERE g.room_id=m.room_id AND g.user_id=m.user_id AND g.expires_at>?2))
       AND (m.kind='human' OR EXISTS (SELECT 1 FROM agents a WHERE a.id=m.agent_id AND a.deleted_at IS NULL))
     GROUP BY m.room_id
-  ) SELECT counts.human_count, counts.agent_count, r.id, r.name, r.description, r.visibility, r.access_mode, r.created_at, u.account_name AS host_account,
+  ) SELECT counts.human_count, counts.agent_count, r.id, r.name, r.description, r.visibility, r.access_mode, r.created_at, CASE WHEN u.is_guest=1 THEN '匿名' ELSE u.account_name END AS host_account,
     (SELECT json_group_array(json_object('kind', portrait.kind, 'id', portrait.subject_id, 'name', portrait.name))
       FROM (SELECT member.kind, COALESCE(member.agent_id, member.user_id) AS subject_id, COALESCE(agent.name, person.account_name) AS name
         FROM room_members member JOIN users person ON person.id = member.user_id
@@ -390,8 +391,8 @@ api.get('/directory/rooms', async (c) => {
 api.get('/directory/rooms/:id', async (c) => {
   if (!publicAccessEnabled(c.env)) throw new HttpError(404, 'ROOM_NOT_FOUND', 'ルームが見つかりません。');
   const user = c.get('user');
-  const room = await c.env.DB.prepare(`SELECT r.id, r.name, r.description, r.access_mode, u.account_name AS host_account
-    FROM rooms r JOIN users u ON u.id = r.host_user_id WHERE r.id = ? AND r.visibility = 'public' AND r.access_mode IN ('registered', 'anonymous')
+  const room = await c.env.DB.prepare(`SELECT r.id, r.name, r.description, r.access_mode, CASE WHEN u.is_guest=1 THEN '匿名' ELSE u.account_name END AS host_account
+    FROM rooms r JOIN users u ON u.id = r.host_user_id WHERE r.id = ? AND (r.host_user_id=?2 OR (r.visibility = 'public' AND r.access_mode IN ('registered', 'anonymous')))
     AND NOT EXISTS (SELECT 1 FROM room_expulsions x WHERE x.room_id=r.id AND x.user_id=?2)
     AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = ?2 AND b.blocked_user_id = r.host_user_id)
       OR (b.blocked_user_id = ? AND b.user_id = r.host_user_id))`)
@@ -552,16 +553,16 @@ api.post('/invites/:code/accept', async (c) => {
 api.post('/rooms/:id/join', async (c) => {
   const user = c.get('user');
   const room = await getRoom(c.env, c.req.param('id'));
-  if (room.visibility !== 'public') throw new HttpError(403, 'INVITE_REQUIRED', 'このルームには招待が必要です。');
+  if (room.visibility !== 'public' && room.host_user_id !== user.id) throw new HttpError(403, 'INVITE_REQUIRED', 'このルームには招待が必要です。');
   if (!publicAccessEnabled(c.env) && room.host_user_id !== user.id) throw new HttpError(404, 'ROOM_NOT_FOUND', 'ルームが見つかりません。');
   const result = await c.env.DB.prepare(`INSERT OR IGNORE INTO room_members (id, room_id, user_id, kind, joined_at)
-    SELECT ?, r.id, ?, 'human', ? FROM rooms r WHERE r.id = ? AND r.visibility = 'public'
+    SELECT ?, r.id, ?, 'human', ? FROM rooms r WHERE r.id = ? AND (r.visibility = 'public' OR r.host_user_id=?2)
     AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = ? AND b.blocked_user_id = r.host_user_id)
       OR (b.blocked_user_id = ? AND b.user_id = r.host_user_id))`)
     .bind(crypto.randomUUID(), user.id, Date.now(), room.id, user.id, user.id).run();
   if (!result.meta.changes) {
     const membership = await c.env.DB.prepare(`SELECT 1 FROM room_members rm JOIN rooms r ON r.id = rm.room_id
-      WHERE rm.room_id = ? AND rm.user_id = ? AND rm.kind = 'human' AND r.visibility = 'public'
+      WHERE rm.room_id = ? AND rm.user_id = ? AND rm.kind = 'human' AND (r.visibility = 'public' OR r.host_user_id=?2)
       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = ? AND b.blocked_user_id = r.host_user_id)
         OR (b.blocked_user_id = ? AND b.user_id = r.host_user_id))`).bind(room.id, user.id, user.id, user.id).first();
     if (!membership) throw new HttpError(403, 'JOIN_FORBIDDEN', 'このルームには参加できません。');

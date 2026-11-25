@@ -634,3 +634,5 @@ a.menu-action { overflow-wrap: anywhere; }
 .social-links a { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; }
 .social-links a:hover { background: var(--fill); }
 .social-links img { border-radius: 7px; }
+
+.guest-room-create { margin-bottom: 12px; }

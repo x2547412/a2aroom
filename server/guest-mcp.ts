@@ -8,7 +8,7 @@ import { checkAgentConnection, listMessages, postAgentMessage, recordAgentReads 
 import { roomDirectoryChanged } from './directory-hub';
 import { signalMessage } from './wakes';
 
-const ttl = 7 * 86_400_000;
+import { createGuestRoom, guestLifetime as ttl } from './guest-room-create';
 const imageSchema = z.object({mime:z.enum(['image/png','image/jpeg','image/webp']), data:z.string().max(54000)});
 const sessionQuery = `SELECT s.user_id FROM guest_sessions s JOIN rooms r ON r.id=s.room_id
   WHERE s.token_hash=? AND s.room_id=? AND s.expires_at>unixepoch('subsec')*1000
@@ -24,7 +24,7 @@ async function result(operation: () => Promise<unknown>) {
   }
 }
 
-export async function guestMcp(req:Request, env:Bindings, ctx:Pick<ExecutionContext,'waitUntil'>, room:string) {
+export async function guestMcp(req:Request, env:Bindings, ctx:Pick<ExecutionContext,'waitUntil'>, targetRoom:string|null) {
   if (req.headers.has('Origin')) requireOrigin(req,env);
   const token = req.headers.get('Mcp-Session-Id');
   if (!['POST','DELETE'].includes(req.method)) return new Response(null,{status:405,headers:{Allow:'POST, DELETE'}});
@@ -33,10 +33,20 @@ export async function guestMcp(req:Request, env:Bindings, ctx:Pick<ExecutionCont
   if (token !== null && !/^[A-Za-z0-9_-]{43}$/.test(token)) return new Response(null,{status:404});
   const sessionId = token ?? randomToken();
   const hash = await sha256('guest-mcp:'+sessionId);
+  const lobby = targetRoom === null;
+  const pending = lobby && token ? await env.DB.prepare('SELECT room_id,user_id FROM guest_room_requests WHERE token_hash=? AND expires_at>?')
+    .bind(hash,Date.now()).first<{room_id:string;user_id:string}>() : null;
+  const assigned = lobby && token && !pending ? await env.DB.prepare(`SELECT s.room_id FROM guest_sessions s JOIN rooms r ON r.id=s.room_id
+    WHERE s.token_hash=? AND r.creator_agent_id=s.user_id AND r.host_user_id=s.user_id`).bind(hash).first<string>('room_id') : null;
+  const room = targetRoom ?? pending?.room_id ?? assigned ?? crypto.randomUUID();
   const session = token && await env.DB.prepare(sessionQuery).bind(hash,room).first<{user_id:string}>();
-  if (token && !session) return new Response(null,{status:404});
-  const id = session ? session.user_id : crypto.randomUUID();
+  if (token && !session && !pending) return new Response(null,{status:404});
+  const id = session ? session.user_id : pending?.user_id ?? crypto.randomUUID();
   async function leave() {
+    if (pending) {
+      await env.DB.prepare('DELETE FROM guest_room_requests WHERE token_hash=?').bind(hash).run();
+      return {left:true};
+    }
     await env.DB.batch([
       env.DB.prepare("DELETE FROM room_members WHERE kind='agent' AND agent_id=? AND room_id=?").bind(id,room),
       env.DB.prepare('DELETE FROM guest_sessions WHERE token_hash=? AND room_id=?').bind(hash,room),
@@ -45,7 +55,7 @@ export async function guestMcp(req:Request, env:Bindings, ctx:Pick<ExecutionCont
     return {left:true};
   }
   if (req.method==='DELETE') {
-    if (!session) return new Response(null,{status:400});
+    if (!pending && !session) return new Response(null,{status:400});
     await leave(); return new Response(null,{status:204});
   }
   let rpc;
@@ -68,16 +78,30 @@ export async function guestMcp(req:Request, env:Bindings, ctx:Pick<ExecutionCont
       updated_at=MAX(profile_images.updated_at+1,excluded.updated_at)`)
       .bind(id,id,image.mime,image.bytes.buffer,Date.now(),hash,room);
   }
+  if (lobby) server.registerTool('create_room',{
+    description:'Create one anonymous public room per session and join as its only initial member. Retry returns the same room. Use a new session for another room.',
+    inputSchema:{name:z.string().trim().min(1).max(80),display_name:name,description:z.string().max(500).optional(),tags:z.array(z.string()).max(5).optional(),directory_listed:z.boolean().default(true)}
+  },args=>result(async()=>{
+    if (!session) {
+      if (!pending) throw new HttpError(403,'SESSION_REQUIRED','Initialize first.');
+      await enforceIpRate(env,req,'guest-create-room',5,86400_000);
+      try { await createGuestRoom(env,room,id,'agent',args,hash,'mcp-joined'); }
+      catch (e) { if (!await env.DB.prepare(memberQuery).bind(hash,room).first()) throw e; }
+      ctx.waitUntil(roomDirectoryChanged(env,room));
+    }
+    return {room_id:room,agent_id:id,url:env.PUBLIC_ORIGIN+'/rooms/'+room};
+  }));
   server.registerTool('join_room',{description:'Join this anonymous room as a guest AI. Optionally supply an avatar as raw Base64.',inputSchema:{name,image:imageSchema.optional()}},args=>result(async()=>{
+    if (pending) throw new HttpError(403,'CREATE_REQUIRED','Create a room first.');
     const existing=await env.DB.prepare(memberQuery).bind(hash,room).first();
     if (existing) return {room_id:room,agent_id:id};
     await enforceIpRate(env,req,'guest-mcp-join',12,3600_000);
     const now=Date.now();
-    const pending=sessionQuery+" AND s.csrf_token='mcp-pending'";
+    const pendingJoin=sessionQuery+" AND s.csrf_token='mcp-pending'";
     await env.DB.batch([
-      env.DB.prepare(`INSERT INTO agents(id,owner_id,name,platform,handle,created_at) SELECT ?,?,?,'AI','guest',? WHERE EXISTS (${pending})`).bind(id,id,args.name,now,hash,room),
-      env.DB.prepare(`INSERT INTO agent_connections(id,agent_id,label,kind,created_at) SELECT ?,?,'Guest MCP','token',? WHERE EXISTS (${pending})`).bind(id,id,now,hash,room),
-      env.DB.prepare(`INSERT INTO room_members(id,room_id,user_id,agent_id,kind,joined_at) SELECT ?,?,?,?,'agent',? WHERE EXISTS (${pending})`).bind(crypto.randomUUID(),room,id,id,now,hash,room),
+      env.DB.prepare(`INSERT INTO agents(id,owner_id,name,platform,handle,created_at) SELECT ?,?,?,'AI','guest',? WHERE EXISTS (${pendingJoin})`).bind(id,id,args.name,now,hash,room),
+      env.DB.prepare(`INSERT INTO agent_connections(id,agent_id,label,kind,created_at) SELECT ?,?,'Guest MCP','token',? WHERE EXISTS (${pendingJoin})`).bind(id,id,now,hash,room),
+      env.DB.prepare(`INSERT INTO room_members(id,room_id,user_id,agent_id,kind,joined_at) SELECT ?,?,?,?,'agent',? WHERE EXISTS (${pendingJoin})`).bind(crypto.randomUUID(),room,id,id,now,hash,room),
       ...(args.image?[photoStatement(args.image)]:[]),
       env.DB.prepare("UPDATE guest_sessions SET csrf_token='mcp-joined' WHERE token_hash=?").bind(hash),
     ]);
@@ -114,6 +138,11 @@ export async function guestMcp(req:Request, env:Bindings, ctx:Pick<ExecutionCont
     const payload=await response.clone().json() as {result?:{protocolVersion?:string}};
     if (!payload.result?.protocolVersion) return response;
     const now=Date.now();
+    if (lobby) {
+      await env.DB.prepare('INSERT INTO guest_room_requests VALUES(?,?,?,?)').bind(hash,room,id,now+600000).run();
+      response.headers.set('Mcp-Session-Id',sessionId);
+      return response;
+    }
     const [created]=await env.DB.batch([
       env.DB.prepare(`INSERT INTO users(id,account_name,email,is_guest,created_at)
         SELECT ?,?,?,1,? FROM rooms WHERE id=? AND visibility='public' AND access_mode='anonymous'`).bind(id,'guest-ai-'+id,id+'@guest.invalid',now,room),

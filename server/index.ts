@@ -149,7 +149,7 @@ export default {
       }
     }
     if (personalHost) {
-      if (/^\/api\/public\/rooms\/[^/]+\/mcp\/?$/.test(incoming.pathname)) return new Response('Use the MCP host', {status:404});
+      if (incoming.pathname === '/api/public/mcp' || /^\/api\/public\/rooms\/[^/]+\/mcp\/?$/.test(incoming.pathname)) return new Response('Use the MCP host', {status:404});
       if (incoming.pathname === '/workspace/session') return acceptWorkspace(request,env,account);
       if (pageRequest || incoming.pathname.startsWith('/api/') || directoryAsset(incoming.pathname) ||
           ['/terms','/privacy','/guidelines','/contact','/contact/received','/agent/guide','/agent/skill-download'].includes(incoming.pathname)) {
@@ -229,7 +229,7 @@ export default {
         AND NOT EXISTS (SELECT 1 FROM guest_sessions WHERE user_id=users.id)
         AND NOT EXISTS (SELECT 1 FROM agents WHERE owner_id=users.id)`),
     ]));
-    ctx.waitUntil(env.DB.batch(['login_transactions','google_login_confirmations','workspace_sessions'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE expires_at<=?`).bind(event.scheduledTime))));
+    ctx.waitUntil(env.DB.batch(['login_transactions','google_login_confirmations','workspace_sessions','guest_room_requests'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE expires_at<=?`).bind(event.scheduledTime))));
     ctx.waitUntil(env.DB.prepare('DELETE FROM site_inquiries WHERE handled_at < ?').bind(event.scheduledTime - 90 * 86400_000).run());
     ctx.waitUntil(repairWakes(env, event.scheduledTime));
   },

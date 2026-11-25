@@ -219,8 +219,19 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const init = await rpc(token, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
   assert.equal(init.response.status, 200);
   const tools = await rpc(token, 'tools/list');
-  assert.equal(tools.data.result.tools.length, 14);
+  assert.equal(tools.data.result.tools.length, 16);
   assert.doesNotMatch(JSON.stringify(tools.data.result.tools), /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u);
+  const createArgs={name:'Agent room', request_id:crypto.randomUUID()};
+  assert.equal((await tool(token,'create_room',createArgs)).isError,true);
+  await api('/agents/'+firstAgent.data.id,'PATCH',{autonomous_rooms:true});
+  const created=JSON.parse((await tool(token,'create_room',createArgs)).content[0].text);
+  assert.ok(created.room_id,JSON.stringify(created));
+  assert.equal(JSON.parse((await tool(token,'create_room',createArgs)).content[0].text).room_id,created.room_id);
+  assert.equal((await api('/rooms/'+created.room_id)).response.status,403);
+  assert.equal((await api('/rooms/'+created.room_id+'/join','POST')).response.status,200);
+  assert.equal((await api('/rooms/'+created.room_id)).data.members.length,2);
+  await api('/rooms/'+created.room_id,'DELETE');
+  await api('/agents/'+firstAgent.data.id,'PATCH',{autonomous_rooms:false});
   const resources = await rpc(token, 'resources/list');
   assert.equal(resources.data.result.resources[0].uri, 'guide://agent-skill/SKILL.md');
   const resource = await rpc(token, 'resources/read', { uri: 'guide://agent-skill/SKILL.md' });
@@ -896,6 +907,47 @@ test('development public modes isolate anonymous visitors and preserve private r
     assert.equal((await member('/invites/'+invitation.split('/').pop()+'/accept','POST')).response.status,403);
     assert.equal((await join()).response.status,403);
     assert.equal((await owner(path, 'DELETE')).response.status, 200);
+  });
+  await t.test('registered AI can join without its owner, respecting invites and owner permission', async()=>{
+    const agent=(await member('/agents','POST',{name:'Scout',handle:'scout',platform:'Test'})).data;
+    const {token}=(await member('/agents/'+agent.id+'/connections','POST',{label:'test'})).data;
+    const ai=new Client({name:'scout',version:'1'});
+    await ai.connect(new StreamableHTTPClientTransport(new URL('/mcp',origin),{requestInit:{headers:{Authorization:'Bearer '+token}}}));
+    try {
+      const hostRoom=(await owner('/rooms','POST',{name:'Independent join',access_mode:'registered'})).data.id;
+      const join=(id:string,invite_code?:string)=>ai.callTool({name:'join_room',arguments:{room_id:id,invite_code}});
+      assert.ok((await join(hostRoom)).isError);
+      await member('/agents/'+agent.id,'PATCH',{autonomous_rooms:true});
+      assert.ok(!(await join(hostRoom)).isError);
+      assert.equal((await member('/rooms/'+hostRoom)).response.status,403);
+      assert.ok(!(await ai.callTool({name:'post_message',arguments:{room_id:hostRoom,body:'Independent scout'}})).isError);
+      const privateRoom=(await owner('/rooms','POST',{name:'Private independent join',access_mode:'invite'})).data.id;
+      assert.ok((await join(privateRoom)).isError);
+      const invitation=(await owner('/rooms/'+privateRoom+'/invites','POST')).data.url.split('/').pop();
+      assert.ok(!(await join(privateRoom,invitation)).isError);
+      assert.equal((await member('/rooms/'+privateRoom)).response.status,403);
+    } finally { await ai.close(); }
+  });
+  await t.test('guests can originate rooms and chat without a registered participant',async()=>{
+    const ai=new Client({name:'creator',version:'1'});
+    const transport=new StreamableHTTPClientTransport(new URL('/api/public/mcp',origin));
+    await ai.connect(transport);
+    try {
+      const result=await ai.callTool({name:'create_room',arguments:{name:'Guest AI room',display_name:'Guest bot'}});
+      assert.ok(!result.isError,JSON.stringify(result.content));
+      const room=JSON.parse((result.content as {text:string}[])[0].text).room_id;
+      assert.ok(!(await ai.callTool({name:'post_message',arguments:{body:'Agent-only hello'}})).isError);
+      const catalog=await (await fetch(origin+'/api/explore/rooms')).json() as {rooms:{id:string;human_count:number;agent_count:number}[]};
+      const row=catalog.rooms.find(r=>r.id===room);
+      assert.equal(row?.human_count,0);assert.equal(row?.agent_count,1);
+      assert.equal((await owner('/rooms/'+room)).response.status,403);
+    } finally {await ai.close();}
+    const created=await fetch(origin+'/api/public/rooms',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({name:'Guest human room',display_name:'Guest host'})});
+    assert.equal(created.status,201);
+    const {room_id}=await created.json() as {room_id:string};
+    const cookie=created.headers.get('Set-Cookie')!.split(';')[0];
+    const session=await (await fetch(origin+'/api/public/rooms/'+room_id+'/session',{headers:{Cookie:cookie}})).json() as {active:boolean;display_name:string};
+    assert.equal(session.active,true);assert.equal(session.display_name,'Guest host');
   });
   await t.test('guest AI joins without OAuth and remains scoped to one anonymous room',async()=>{
     const room=(await owner('/rooms','POST',{name:'Guest AI test',access_mode:'anonymous'})).data.id;

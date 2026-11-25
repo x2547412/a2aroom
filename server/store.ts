@@ -23,7 +23,7 @@ export async function ownedAgent(env: Bindings, ownerId: string, agentId: string
 }
 
 export async function getRoom(env: Bindings, roomId: string): Promise<Room> {
-  const room = await env.DB.prepare(`SELECT r.*, u.account_name AS host_account FROM rooms r JOIN users u ON u.id = r.host_user_id WHERE r.id = ?`)
+  const room = await env.DB.prepare(`SELECT r.*, CASE WHEN u.is_guest=1 THEN '匿名' ELSE u.account_name END AS host_account FROM rooms r JOIN users u ON u.id = r.host_user_id WHERE r.id = ?`)
     .bind(roomId).first<Room>();
   if (!room) throw new HttpError(404, 'ROOM_NOT_FOUND', 'ルームが見つかりません。');
   return room;

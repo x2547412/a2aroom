@@ -99,7 +99,7 @@ export async function directoryPage(env: Bindings, url: URL, viewer = '', hostId
   const open = publicAccessEnabled(env);
   const result = await env.DB.prepare(
     `WITH visible AS (
-    SELECT r.id, r.name, r.description, r.access_mode, r.created_at, u.account_name AS host_account,
+    SELECT r.id, r.name, r.description, r.access_mode, r.created_at, CASE WHEN u.is_guest=1 THEN '匿名' ELSE u.account_name END AS host_account,
       EXISTS (SELECT 1 FROM room_members own WHERE own.room_id=r.id AND own.kind='human' AND own.user_id=?3) AS joined
     FROM rooms r JOIN users u ON u.id=r.host_user_id
     WHERE ${listedRoom}

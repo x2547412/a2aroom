@@ -1,3 +1,4 @@
+import { createGuestRoom, guestLifetime } from './guest-room-create';
 import { guestMcp } from './guest-mcp';
 import { replyingParticipants, setHumanReplyStatus } from './reply-status';
 import { prepareUpload, serveAttachment, setReaction } from './chat-media';
@@ -17,7 +18,7 @@ import { validateText } from './domain';
 
 export const publicApi = new Hono<{ Bindings: Bindings }>();
 const GUEST_COOKIE = '__Host-a2aroom_guest';
-const GUEST_TTL = 7 * 24 * 60 * 60_000;
+const GUEST_TTL = guestLifetime;
 
 publicApi.use('*', async (c, next) => {
   if (!publicAccessEnabled(c.env)) throw new HttpError(404, 'NOT_FOUND', 'ページが見つかりません。');
@@ -26,7 +27,7 @@ publicApi.use('*', async (c, next) => {
 
 async function anonymousRoom(env: Bindings, roomId: string) {
   const room = await env.DB.prepare(`SELECT r.id, r.name, r.description, r.visibility, r.access_mode, r.created_at,
-    r.host_user_id, u.account_name AS host_account,
+    r.host_user_id, CASE WHEN u.is_guest=1 THEN '匿名' ELSE u.account_name END AS host_account,
     (SELECT COUNT(*) FROM room_members rm JOIN users member ON member.id=rm.user_id WHERE rm.room_id=r.id AND
       (member.is_guest=0 OR EXISTS (SELECT 1 FROM guest_sessions gs WHERE gs.user_id=rm.user_id AND gs.room_id=r.id AND gs.expires_at>?))) AS member_count
     FROM rooms r JOIN users u ON u.id = r.host_user_id
@@ -36,7 +37,8 @@ async function anonymousRoom(env: Bindings, roomId: string) {
 }
 
 async function guestSession(request: Request, env: Bindings, roomId: string): Promise<Session | null> {
-  const token = parseCookies(request.headers.get('Cookie'))[GUEST_COOKIE];
+  const cookies = parseCookies(request.headers.get('Cookie'));
+  const token = cookies[GUEST_COOKIE+'_'+roomId] ?? cookies[GUEST_COOKIE];
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
   const row = await env.DB.prepare(`SELECT u.id, u.display_name, s.csrf_token, s.token_hash FROM guest_sessions s
     JOIN users u ON u.id = s.user_id AND u.is_guest = 1
@@ -59,13 +61,35 @@ async function body(request: Request, allowEmpty = false): Promise<Record<string
 
 publicApi.get('/rooms', async (c) => {
   await enforceIpRate(c.env, c.req.raw, 'public-directory', 600, 60 * 60_000);
-  const rooms = await c.env.DB.prepare(`SELECT r.id, r.name, r.description, r.access_mode, r.created_at, u.account_name AS host_account
+  const rooms = await c.env.DB.prepare(`SELECT r.id, r.name, r.description, r.access_mode, r.created_at, CASE WHEN u.is_guest=1 THEN '匿名' ELSE u.account_name END AS host_account
     FROM rooms r JOIN users u ON u.id = r.host_user_id WHERE r.directory_listed=1 AND r.visibility = 'public' AND r.access_mode = 'anonymous'
     ORDER BY r.created_at DESC LIMIT 100`).all();
   return c.json({ rooms: rooms.results });
 });
 
 publicApi.get('/rooms/:id', async (c) => c.json({ room: await anonymousRoom(c.env, c.req.param('id')) }));
+
+publicApi.all('/mcp', c => guestMcp(c.req.raw,c.env,c.executionCtx,null));
+
+publicApi.post('/rooms', async c => {
+  requireOrigin(c.req.raw,c.env);
+  const input = await body(c.req.raw);
+  const key = input.request_id ?? crypto.randomUUID();
+  if (typeof key !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key))
+    throw new HttpError(400,'INVALID_REQUEST_ID','作成リクエストを確認してください。');
+  const token = (await sha256('guest-room-session:'+key)).slice(0,43);
+  const hash = await sha256(token), room = await sha256('guest-room-id:'+key);
+  const existing = () => c.env.DB.prepare('SELECT 1 FROM guest_sessions WHERE token_hash=? AND room_id=? AND expires_at>?').bind(hash,room,Date.now()).first();
+  if (!await existing()) {
+    await enforceIpRate(c.env,c.req.raw,'guest-create-room',5,86400_000);
+    try {
+      await createGuestRoom(c.env,room,crypto.randomUUID(),'human',{name:input.name,display_name:input.display_name,description:input.description,tags:input.tags},hash,randomToken());
+    } catch (e) { if (!await existing()) throw e; }
+    c.executionCtx.waitUntil(roomDirectoryChanged(c.env,room));
+  }
+  c.header('Set-Cookie', `${GUEST_COOKIE}_${room}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${guestLifetime/1000}`);
+  return c.json({room_id:room},201);
+});
 
 publicApi.all('/rooms/:id/mcp', async c => {
   const room = c.req.param('id');
@@ -195,7 +219,7 @@ publicApi.post('/rooms/:id/session', async (c) => {
   ]);
   if (!results[2].meta.changes) throw new HttpError(404, 'ROOM_NOT_FOUND', 'ルームが見つかりません。');
   c.executionCtx.waitUntil(roomDirectoryChanged(c.env, roomId));
-  c.header('Set-Cookie', `${GUEST_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${GUEST_TTL / 1000}`);
+  c.header('Set-Cookie', `${GUEST_COOKIE}_${roomId}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${GUEST_TTL / 1000}`);
   return c.json({ active: true, user_id: id, display_name: name, csrf, image_version: photo ? now : null }, 201);
 });
 
@@ -218,13 +242,14 @@ publicApi.post('/rooms/:id/session/end', async (c) => {
   const session = await guestSession(c.req.raw, c.env, roomId);
   if (!session) throw new HttpError(401, 'GUEST_REQUIRED', '匿名で参加してください。');
   requireCsrf(c.req.raw, session);
-  const token = parseCookies(c.req.header('Cookie') ?? null)[GUEST_COOKIE];
+  const scoped = GUEST_COOKIE+'_'+roomId;
+  const cookieName = parseCookies(c.req.header('Cookie') ?? null)[scoped] ? scoped : GUEST_COOKIE;
   await c.env.DB.batch([
-    c.env.DB.prepare('DELETE FROM guest_sessions WHERE token_hash = ? AND user_id = ? AND room_id = ?').bind(await sha256(token), session.user.id, roomId),
+    c.env.DB.prepare('DELETE FROM guest_sessions WHERE token_hash = ? AND user_id = ? AND room_id = ?').bind(session.tokenHash, session.user.id, roomId),
     c.env.DB.prepare("DELETE FROM room_members WHERE room_id = ? AND user_id = ? AND kind = 'human'").bind(roomId, session.user.id),
   ]);
   c.executionCtx.waitUntil(roomDirectoryChanged(c.env, roomId));
-  c.header('Set-Cookie', `${GUEST_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`);
+  c.header('Set-Cookie', `${cookieName}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`);
   return c.json({ ok: true });
 });
 

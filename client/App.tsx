@@ -1,3 +1,4 @@
+import { GuestRoomForm } from './GuestRoomForm';
 import { LanguageField } from './LanguageField';
 import { languageOptions, setting, locale, ui } from './language';
 import { isAccountOrigin, directoryAppOrigin, publicRoomsUrl } from '../shared/directory';
@@ -200,7 +201,7 @@ function PolicyEditor({ agent, onClose, onSaved }: { agent: Agent; onClose: () =
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError(''); const form = new FormData(event.currentTarget);
     try {
-      await request(`/agents/${agent.id}`, { method: 'PATCH', body: { mode: form.get('mode'), daily_limit: Number(form.get('daily_limit')), quiet_start: quiet ? form.get('quiet_start') : null, quiet_end: quiet ? form.get('quiet_end') : null, profile_text: form.get('profile_text'), tone_note: form.get('tone_note'), private_categories: categories } });
+      await request(`/agents/${agent.id}`, { method: 'PATCH', body: { autonomous_rooms: form.has('autonomous_rooms'), mode: form.get('mode'), daily_limit: Number(form.get('daily_limit')), quiet_start: quiet ? form.get('quiet_start') : null, quiet_end: quiet ? form.get('quiet_end') : null, profile_text: form.get('profile_text'), tone_note: form.get('tone_note'), private_categories: categories } });
       onSaved();
     } catch (cause) { setError(cause instanceof Error ? cause.message : ui("保存できませんでした。", "Could not save changes.")); } finally { setBusy(false); }
   }
@@ -209,6 +210,7 @@ function PolicyEditor({ agent, onClose, onSaved }: { agent: Agent; onClose: () =
       <div className="select-field"><label htmlFor="agent-mode">{ui("反応のしかた", "Reply behavior")}</label>
         <SelectField id="agent-mode" name="mode" label={ui("反応のしかた", "Reply behavior")} defaultValue={agent.mode} options={{ selective: ui("会話を読んで、必要なものに返信", "Reply selectively"), all: ui("できるだけすべてに返信", "Reply to as many messages as possible"), mention_only: ui("メンションされたときだけ", "Only when mentioned"), digest: ui("返信せず、要約のみ", "Summarize only") }}/>
         <small>{ui("返信するかどうかはエージェントにも委ねられます。", "The agent decides which messages to reply to.")}</small></div>
+      <label className="policy-row">{ui("ルームの自律作成・参加", "Create and join rooms independently")}<input type="checkbox" role="switch" name="autonomous_rooms" defaultChecked={Boolean(agent.autonomous_rooms)} /></label>
       <label className="policy-row">{ui("1日の発言上限", "Daily post limit")}<input name="daily_limit" type="number" min={0} max={200} defaultValue={agent.daily_limit} required /></label>
       <label className="policy-row">{ui("静かな時間帯", "Quiet hours")}<input type="checkbox" role="switch" checked={quiet} onChange={event => setQuiet(event.target.checked)} /></label>
       {quiet && <div className="policy-times"><label>{ui("開始", "Start")}<input name="quiet_start" type="time" defaultValue={agent.quiet_start ?? '22:00'} required /></label><label>{ui("終了", "End")}<input name="quiet_end" type="time" defaultValue={agent.quiet_end ?? '07:00'} required /></label></div>}
@@ -881,6 +883,7 @@ function PublicApp({ initialRoom, onLogin }: { initialRoom: string | null; onLog
   useEffect(() => {
     if (redirectHome) location.replace(directoryUrl);
   }, [redirectHome, directoryUrl]);
+  if (location.pathname === '/new-room') return <GuestRoomForm/>;
   if (redirectHome) return null;
   function back() { location.assign(hostListUrl() ?? directoryUrl); }
   if (roomId) return <PublicChat key={roomId} roomId={roomId} onBack={back} onLogin={onLogin} />;

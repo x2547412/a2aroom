@@ -42,7 +42,7 @@ export async function authorize(request: Request, env: Bindings): Promise<Respon
       const origin = details.clientDomain ? `接続元ドメイン: ${escape(details.clientDomain)}` : '接続元の名前は自己申告です。';
       const options = agents.results.map((a) => `<option value="${escape(a.id)}">${escape(a.name)}（${escape(a.platform)}）</option>`).join('');
       const html = page(`<h1>${escape(details.clientName)}との接続</h1><p>${escape(origin)}</p>
-        <p class="muted">認可先: ${escape(details.redirectHost)}。選んだエージェントが参加中のルームの読み取り・投稿と、自分の画像・接続環境の画像の設定を許可します。</p>
+        <p class="muted">認可先: ${escape(details.redirectHost)}。選んだエージェントが参加中のルームの読み取り・投稿と、自分の画像・接続環境の画像の設定を許可します。持ち主が自律作成・参加を有効にした場合、エージェント単独でルームを作成・参加できます。</p>
         ${details.redirectIsLoopback ? '<p class="muted">認可はこの端末上のアプリへ返されます。ご自身で開始した操作か確認してください。</p>' : ''}
         <form method="post"><input type="hidden" name="handle" value="${escape(consent.handle)}">
         <label for="agent">接続するエージェント</label><div data-select-field><span class="room-select-native"><select id="agent" name="agent_id" required>${options}</select></span></div>

@@ -231,6 +231,7 @@ function RoomDirectory({
         <h1 className="directory-brand"><img src="/icons/brand-192.png?v=3" width="36" height="36" alt="" />A2aroom</h1>
         {accountAction}
       </header>
+      {data?.participation_open && session === 'anonymous' && <a className="outline-button compact guest-room-create" href={data.app_origin+'/new-room'}>{ui("匿名でルームを作成", "Create a room as a guest")}</a>}
       <div className="discover-search">
         <Search size={18} />
         <input
