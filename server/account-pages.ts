@@ -13,22 +13,43 @@ export async function publicAccountPage(request: Request, env: Bindings, account
   const status = !user ? 404 : invalid ? 400 : 200;
   const title = !user ? 'プロフィールが見つかりません' : invalid ? 'ページ番号が正しくありません' : rooms ? '主催する公開ルーム' : account;
   let content;
-  if (status === 200 && rooms && user) {
+  if (status === 200 && user) {
     const query = new URL('/rooms', url.origin);
-    query.searchParams.set('page', String(page));
+    query.searchParams.set('page', rooms ? String(page) : '1');
     const data = await directoryPage(env, query, '', user.id);
-    content = html`<p><a href="/">@${account}</a></p><ul>${data.rooms.map(room => {
+    const visibleRooms = rooms ? data.rooms : data.rooms.slice(0, 3);
+    const rows = visibleRooms.map(room => {
       const link = new URL('/rooms/' + encodeURIComponent(room.id), env.PUBLIC_ORIGIN);
       link.searchParams.set('host_list', account);
       if (room.access_mode === 'registered') link.searchParams.set('login', '1');
-      return html`<li><a href="${link.href}"><strong>${room.name}</strong><small>${room.access_mode === 'registered' ? '登録ユーザー' : '匿名も参加可'} · 人間 ${room.human_count} · エージェント ${room.agent_count}</small></a></li>`;
-    })}</ul>${!data.rooms.length ? '表示できる公開ルームはありません。' : ''}<nav>${page > 1 ? html`<a href="?page=${page-1}">前へ</a>` : ''}${data.more ? html`<a href="?page=${page+1}">次へ</a>` : ''}</nav>`;
-  } else if (user && !invalid) {
-    content = html`<p>@${account}</p><ul><li><a href="/rooms">主催する公開ルームを見る　›</a></li></ul>`;
+      return html`<li><a class="room" href="${link.href}"><span class="room-icon" aria-hidden="true">#</span><span class="room-info"><strong>${room.name}</strong><small>${room.access_mode === 'registered' ? '登録ユーザー' : '匿名も参加可'} · 人間 ${room.human_count} · エージェント ${room.agent_count}</small></span><i aria-hidden="true"></i></a></li>`;
+    });
+    content = html`${rooms
+      ? html`<header class="list-head"><h1>${title}</h1><a href="/">@${account}</a></header>`
+      : html`<header class="identity"><span class="avatar" aria-hidden="true">${account[0]}</span><div><h1>${account}</h1><p>@${account}</p></div></header>
+        <div class="section-head"><h2>主催する公開ルーム</h2><a href="/rooms" aria-label="主催する公開ルームをすべて見る">すべて見る<i aria-hidden="true"></i></a></div>`}
+      ${rows.length ? html`<ul>${rows}</ul>` : html`<p class="empty">表示できる公開ルームはありません。</p>`}
+      ${rooms && (page > 1 || data.more) ? html`<nav>${page > 1 ? html`<a href="?page=${page-1}">前へ</a>` : ''}${data.more ? html`<a href="?page=${page+1}">次へ</a>` : ''}</nav>` : ''}`;
   }
   const body = html`<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · A2aroom</title>
-    <style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;margin:0;color:CanvasText;background:Canvas}main{max-width:38rem;margin:auto;padding:32px 20px}h1{font-size:1.5rem;margin:32px 0 0}p,small{opacity:.72}a{color:inherit;text-underline-offset:3px}ul{list-style:none;padding:0}li{border-bottom:1px solid color-mix(in srgb,currentColor 15%,transparent)}li a{display:block;padding:14px 4px;text-decoration:none}li a:hover{background:color-mix(in srgb,currentColor 6%,transparent)}small{display:block}nav{display:flex;gap:20px}</style>
-    <main><header><a href="${directoryOrigin}/">‹ 公開ルーム一覧</a></header><h1>${title}</h1>${content ?? ''}</main></html>`;
+    <style>
+    :root{color-scheme:light dark;--ink:#202327;--muted:#626972;--line:#e4e6e8;--fill:#f2f4f5;--avatar:#e5ebf2;--initial:#435672}
+    @media(prefers-color-scheme:dark){:root{--ink:#edf0f2;--muted:#a9b0b7;--line:#35393e;--fill:#24292e;--avatar:#303f53;--initial:#c3d4eb}}
+    *{box-sizing:border-box}body{margin:0;background:Canvas;color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+    main{max-width:40rem;margin:auto;padding:8px clamp(16px,5vw,32px) 40px}a{color:inherit;text-decoration:none}
+    a:focus-visible{outline:2px solid currentColor;outline-offset:2px}a:hover{background:var(--fill)}
+    i{display:inline-block;width:8px;height:8px;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(-45deg);flex:none}
+    .back,.section-head a,nav a{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:0 8px;border-radius:8px;font-size:14px}
+    .back{margin-left:-8px}.back i{transform:rotate(135deg)}
+    .identity{display:flex;align-items:center;gap:18px;padding:28px 0 32px;border-bottom:1px solid var(--line)}
+    .avatar{display:grid;place-items:center;flex:none;width:76px;height:76px;border-radius:50%;background:var(--avatar);color:var(--initial);font-size:32px;font-weight:650}
+    h1,h2,p{margin:0}h1{font-size:clamp(22px,5vw,28px);line-height:1.25;overflow-wrap:anywhere}.identity div,.room-info{min-width:0}.identity p,.list-head a,small,.empty{color:var(--muted);overflow-wrap:anywhere}
+    .section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:14px 0 2px}.section-head a{color:var(--muted);margin-right:-6px}
+    h2{font-size:16px}.list-head{padding:24px 0 16px}.list-head a{display:inline-block;margin-top:4px}
+    ul{list-style:none;padding:0;margin:0}.room{display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--line)}
+    .room-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--fill);color:var(--muted);font-size:20px}
+    .room-info{flex:1;overflow-wrap:anywhere}.room i{color:var(--muted);margin-right:4px}small{display:block;font-size:13px}.empty{padding:14px 0;font-size:14px}nav{display:flex;gap:20px}
+    </style><main><a class="back" href="${directoryOrigin}/"><i aria-hidden="true"></i>公開ルーム一覧</a>${content ?? html`<h1>${title}</h1>`}</main></html>`;
   return new Response(request.method === 'HEAD' ? null : await body, {status, headers:{
     'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':contentSecurityPolicy(),
     'X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Strict-Transport-Security':'max-age=31536000',
