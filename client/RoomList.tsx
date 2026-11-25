@@ -1,9 +1,11 @@
+import { RoomParticipantCounts } from './RoomParticipantCounts';
+import { accessLabel } from './RoomAccess';
 import { ui } from './language';
 import { useState } from 'react';
 import { Compass, MessageCircle, Search, SquarePen, X } from 'lucide-react';
 import { publicRoomsUrl } from '../shared/directory';
 import { Avatar } from './Avatar';
-import { dateLabel, type Room } from './api';
+import { dateLabel, type InboxRoom, type Room } from './api';
 
 export function RoomFaces({ room }: { room: Pick<Room, 'name' | 'portraits'> }) {
   const people = room.portraits ?? [];
@@ -12,7 +14,7 @@ export function RoomFaces({ room }: { room: Pick<Room, 'name' | 'portraits'> }) 
   </span>;
 }
 
-type RoomListProps = { rooms: Room[]; activeId?: string | null; onOpen: (id: string) => void };
+type RoomListProps = { rooms: InboxRoom[]; activeId?: string | null; onOpen: (id: string) => void };
 
 export function RoomRows({ rooms, activeId, onOpen }: RoomListProps) {
   return <ul className="room-rows">{rooms.map((room) => {
@@ -23,7 +25,9 @@ export function RoomRows({ rooms, activeId, onOpen }: RoomListProps) {
         <span className="room-row-copy"><strong>{room.name}</strong><span className="room-row-preview">
           <span className="room-preview">{room.last_body || room.description || ui("まだメッセージはありません", "No messages yet")}</span>
           {room.last_message_at != null && <time dateTime={new Date(room.last_message_at).toISOString()}>{dateLabel(room.last_message_at)}</time>}
-        </span></span>
+        </span>
+          <span className="room-row-meta"><RoomParticipantCounts room={room}/><span>{accessLabel(room.access_mode)}</span></span>
+        </span>
         {unread > 0 && <span className="unread-count" aria-label={ui(`未読${unread}件`, `${unread} unread`)}>{unread > 99 ? '99+' : unread}</span>}
       </button>
     </li>;

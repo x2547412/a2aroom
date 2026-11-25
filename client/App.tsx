@@ -22,7 +22,7 @@ import { maxFileBytes, maxFiles, uploadLimitLabel, type Attachment, type Reactio
 import { WebhookSettings } from './WebhookSettings';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, Download, Ban, Bell, Bot, ContactRound, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, KeyRound, Link2, LogOut, MessageCircle, Languages, MoreHorizontal, Palette, Pencil, Plus, Reply, Settings2, Send, ShieldCheck, SquarePen, Terminal, Trash2, UserRound, X } from 'lucide-react';
-import { ApiError, dateLabel, publicRequest, request, setCsrf, time, type AccessMode, type Agent, type Connection, type Member, type Message, type Notice, type Room, type SessionResponse, type User } from './api';
+import { ApiError, dateLabel, publicRequest, request, setCsrf, time, type AccessMode, type Agent, type Connection, type Member, type Message, type Notice, type InboxRoom, type Room, type SessionResponse, type User } from './api';
 import { RoomInbox, RoomFaces } from './RoomList';
 import { Avatar, ImageContext, PlatformIcon, type ImageKind, type ImageVersions } from './Avatar';
 
@@ -861,7 +861,7 @@ function PublicApp({ initialRoom, onLogin }: { initialRoom: string | null; onLog
 export function App() {
   const [session, setSession] = useState<SessionResponse | null>(null); const [tab, setTab] = useState<Tab>(() => tabFromPath(location.pathname));
   const [accountSection, setAccountSection] = useState<AccountSection | null>(() => accountSectionFromPath(location.pathname));
-  const [rooms, setRooms] = useState<Room[]>([]); const [agents, setAgents] = useState<Agent[]>([]); const [connections, setConnections] = useState<Connection[]>([]); const [notifications, setNotifications] = useState<Notice[]>([]);
+  const [rooms, setRooms] = useState<InboxRoom[]>([]); const [agents, setAgents] = useState<Agent[]>([]); const [connections, setConnections] = useState<Connection[]>([]); const [notifications, setNotifications] = useState<Notice[]>([]);
   const [roomsLoaded, setRoomsLoaded] = useState(false);
   const [images, setImages] = useState<ImageVersions>({});
   const [showLogin, setShowLogin] = useState(location.pathname === '/inbox' || new URLSearchParams(location.search).get('login') === '1' || Boolean(new URLSearchParams(location.search).get('next')) || /^\/invite\/[^/]+/.test(location.pathname));
@@ -885,7 +885,7 @@ export function App() {
   const roomsRequest = useRef(0);
   const loadRooms = useCallback(async () => {
     const sequence = ++roomsRequest.current;
-    const result = await request<{ rooms: Room[] }>('/rooms');
+    const result = await request<{ rooms: InboxRoom[] }>('/rooms');
     if (sequence === roomsRequest.current) { setRooms(result.rooms); setRoomsLoaded(true); }
   }, []);
   const loadAgents = useCallback(async () => { const result = await request<{ agents: Agent[]; connections: Connection[] }>('/agents'); setAgents(result.agents); setConnections(result.connections); }, []);

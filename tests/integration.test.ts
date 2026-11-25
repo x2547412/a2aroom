@@ -611,6 +611,11 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.deepEqual(memberInbox.map((room: { id: string }) => room.id), [registered.data.id]);
   assert.deepEqual(memberInbox[0].portraits.map((person: { name: string }) => person.name), ['takatoshi', 'satou']);
   const ownerInbox = (await owner('/rooms')).data.rooms;
+  const listedCounts = ownerInbox.find((room: {id:string}) => room.id === anonymous.data.id);
+  assert.equal(listedCounts.human_count, 1);
+  assert.equal(listedCounts.agent_count, 1);
+  assert.equal(memberInbox[0].human_count, 2);
+  assert.equal(memberInbox[0].agent_count, 0);
   assert.deepEqual(ownerInbox.find((room: { id: string }) => room.id === anonymous.data.id).portraits, [
     { kind: 'agent', id: agent.data.id, name: 'Muse' }, { kind: 'human', id: ownerId, name: 'takatoshi' },
   ]);

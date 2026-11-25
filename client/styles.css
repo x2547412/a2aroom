@@ -154,6 +154,7 @@ legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
 .room-row-preview { display: flex; align-items: baseline; gap: 6px; margin-top: 2px; font-size: 14px; color: var(--muted); }
 .room-preview { min-width: 0; }
 .room-row-preview time { flex: none; font-size: 12px; white-space: nowrap; }
+.room-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 3px; color: var(--secondary); font-size: 13px; }
 .room-row-preview time::before { content: "·"; margin-right: 5px; }
 .unread-count { display: grid; place-items: center; min-width: 18px; height: 18px; border-radius: 12px; padding-inline: 5px; background: var(--accent); color: var(--paper); font-size: 11px; font-weight: 650; }
 .room-row[aria-current=page] { background: var(--fill); }

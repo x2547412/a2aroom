@@ -1,7 +1,8 @@
+import { RoomParticipantCounts } from './RoomParticipantCounts';
 import { LanguageField } from './LanguageField';
 import { ui } from './language';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Bot, ChevronLeft, ChevronRight, Hash, LogIn, Search, Users, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Hash, LogIn, Search, X } from 'lucide-react';
 import {
   directoryAppOrigin,
   directoryOrigin,
@@ -181,20 +182,6 @@ function useDirectory(query: string) {
   return { data, error, reload: () => refresh.current() };
 }
 
-function DirectoryParticipants({ room }: { room: DirectoryRoom }) {
-  return (
-    <span className="discover-counts" aria-label={ui("ルーム参加者", "Room members")}>
-      <span role="img" aria-label={ui(`人間 ${room.human_count}人`, `People: ${room.human_count}`)} title={ui("人間", "People")}>
-        <Users size={15} aria-hidden="true" />{room.human_count}
-      </span>
-      <span role="img" aria-label={ui(`エージェント ${room.agent_count}体`, `Agents: ${room.agent_count}`)} title={ui("エージェント", "Agents")}>
-        <Bot size={15} aria-hidden="true" />{room.agent_count}
-      </span>
-    </span>
-  );
-
-}
-
 function RoomDirectory({
   accountAction,
   session,
@@ -285,7 +272,7 @@ function RoomDirectory({
                   </div>
                   {room.description && <p className="discover-description">{room.description}</p>}
                   <div className="discover-room-foot">
-                    <DirectoryParticipants room={room} />
+                    <RoomParticipantCounts room={room} />
                   </div>
                   {!!room.tags.length && (
                     <div className="discover-tags">
