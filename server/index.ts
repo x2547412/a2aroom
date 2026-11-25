@@ -3,7 +3,7 @@ import { publicAccountPage } from './account-pages';
 import { configuredOwnerId } from './account-names';
 import { cleanupMedia } from './chat-media';
 import { maxUploadBody } from '../shared/chat';
-import { directoryOrigin, directoryAppOrigin, directorySessionPath, publicRoomsUrl } from '../shared/directory';
+import { directoryOrigin, directoryAppOrigin, directoryAvatarPath, directorySessionPath, publicRoomsUrl } from '../shared/directory';
 export { DirectoryHub } from './directory-hub';
 import { directoryAsset, site } from './site-pages';
 import { isDirectoryHost, isDirectoryDeployment, publicAccessEnabled, stagingOrigin } from './public-access';
@@ -64,7 +64,7 @@ for (const path of ['/directory', '/directory/', '/explore/']) app.get(path, c =
 app.get('/explore', c => new URL(c.req.url).origin === directoryAppOrigin
   ? redirectDirectory(c.req.url) : c.env.ASSETS.fetch(c.req.raw));
 // Only these GET responses can be read by the first-party directory.
-for (const path of [directorySessionPath, '/api/rooms']) app.use(path, async (c,next) => {
+for (const path of [directorySessionPath, directoryAvatarPath, '/api/rooms']) app.use(path, async (c,next) => {
   if (c.req.method !== 'GET') return next();
   c.header('Vary', 'Origin');
   const origin = c.req.header('Origin');

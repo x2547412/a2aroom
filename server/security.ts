@@ -1,5 +1,5 @@
 import { configuredOwnerId } from './account-names';
-import { directoryAppOrigin, directorySessionPath } from '../shared/directory';
+import { directoryAppOrigin, directoryAvatarPath, directorySessionPath } from '../shared/directory';
 import { isDirectoryHost, publicAccessEnabled } from './public-access';
 import type { Bindings, Session } from './types';
 import { HttpError } from './types';
@@ -14,8 +14,9 @@ export function contentSecurityPolicy({ formOrigin, directoryHome = false }: { f
   if (formOrigin !== undefined && !/^https?:\/\/(?:[a-z0-9.-]+|\[[a-f0-9:.]+\])(?::\d{1,5})?$/i.test(formOrigin)) {
     throw new HttpError(400, 'INVALID_REDIRECT', '認可先の形式を確認できません。');
   }
+  const avatarSource = directoryHome ? ` ${directoryAppOrigin}${directoryAvatarPath}` : '';
   const sessionSource = directoryHome ? ` ${directoryAppOrigin}${directorySessionPath} ${directoryAppOrigin}/api/rooms` : '';
-  return `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'${sessionSource}; base-uri 'none'; frame-ancestors 'none'; form-action 'self'${formOrigin ? ` ${formOrigin}` : ''}`;
+  return `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:${avatarSource}; media-src 'self' blob:; connect-src 'self'${sessionSource}; base-uri 'none'; frame-ancestors 'none'; form-action 'self'${formOrigin ? ` ${formOrigin}` : ''}`;
 }
 
 export function randomToken(bytes = 32): string {

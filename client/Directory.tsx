@@ -1,4 +1,5 @@
 import { AccountSettings, PublicChat } from './App';
+import { Avatar } from './Avatar';
 import { RoomInbox } from './RoomList';
 import { GuestRoomForm } from './GuestRoomForm';
 import { PrimaryNavigation } from './PrimaryNavigation';
@@ -6,11 +7,12 @@ import { RoomParticipantCounts } from './RoomParticipantCounts';
 import { LanguageField } from './LanguageField';
 import { ui } from './language';
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { Bell, BookOpen, FileText, Mail, ShieldCheck, Bot, ChevronLeft, ChevronRight, Hash, LogIn, Settings2, SquarePen, UserRound, Search, X } from 'lucide-react';
+import { Bell, BookOpen, FileText, Mail, ShieldCheck, Bot, ChevronLeft, ChevronRight, Hash, LogIn, Settings2, SquarePen, Search, X } from 'lucide-react';
 import {
   directoryAppOrigin,
   directoryOrigin,
   directorySessionPath,
+  directoryAvatarPath,
   directoryRoomPath,
   maxTagLength,
   type DirectoryPage,
@@ -329,6 +331,12 @@ export function RoomDirectory({
   );
 }
 
+function DirectoryProfileLink({ appOrigin }: { appOrigin: string }) {
+  return <a className="toolbar-button" href={appOrigin + '/account/profile'} aria-label={ui('プロフィール', 'My profile')}>
+    <Avatar name="" size="small" credentialedSrc={appOrigin + directoryAvatarPath}/>
+  </a>;
+}
+
 function DirectoryInbox({ appOrigin }: { appOrigin:string }) {
   const [rooms,setRooms] = useState<InboxRoom[] | null>(null);
   const [error,setError] = useState('');
@@ -362,7 +370,7 @@ function DirectoryInbox({ appOrigin }: { appOrigin:string }) {
     <header className="discovery-head">
       <h1 className="directory-brand"><img src="/icons/brand-mark.png" width="36" height="36" alt=""/>A2aroom</h1>
       <div className="directory-actions">
-        <a className="toolbar-button" href={appOrigin+'/account/profile'} aria-label={ui('プロフィール','My profile')}><UserRound/></a>
+        <DirectoryProfileLink appOrigin={appOrigin}/>
         <a className="toolbar-button" href={appOrigin+'/notifications'} aria-label={ui('通知','Notifications')}><Bell size={22}/></a>
         <button className="toolbar-button" onClick={create} aria-label={ui('ルームを作成','Create room')}><SquarePen size={22}/></button>
       </div>
@@ -437,7 +445,7 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
         if (screen !== view) navigate(screen);
       }}/>}
       {view === 'inbox' && signedIn ? <section className="discovery directory-inbox"><DirectoryInbox appOrigin={appOrigin}/></section> :
-      <RoomDirectory session={session} onOpen={navigate} accountAction={signedIn ? <a className="toolbar-button" href={appOrigin + '/account/profile'} aria-label={ui('プロフィール','My profile')}><UserRound/></a> : <>{accountAction}<button className="toolbar-button" aria-label={ui("設定","Settings")} onClick={() => navigate("settings")}><Settings2 size={20}/></button></>} />}
+      <RoomDirectory session={session} onOpen={navigate} accountAction={signedIn ? <DirectoryProfileLink appOrigin={appOrigin}/> : <>{accountAction}<button className="toolbar-button" aria-label={ui("設定","Settings")} onClick={() => navigate("settings")}><Settings2 size={20}/></button></>} />}
       {view === 'create' && <GuestRoomForm onClose={back} onCreated={id => navigate('chat-'+id,true)}/>}
     </main>
   );

@@ -124,6 +124,13 @@ api.post('/logout', async (c) => {
   return c.json({ ok: true });
 });
 
+api.get('/account/avatar', async c => {
+  const userId = c.get('user').id;
+  const image = await visibleImageData(c.env, userId, 'user', userId);
+  if (!image) return c.body(null, 204);
+  return c.body(Uint8Array.from(image.image_data), 200, { 'Content-Type': image.mime_type });
+});
+
 api.get('/images', async (c) => c.json({ images: await visibleImages(c.env, c.get('user').id) }));
 
 api.get('/images/:kind/:id', async (c) => {

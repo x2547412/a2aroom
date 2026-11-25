@@ -14,8 +14,9 @@ export function imageSource(images: ImageVersions, kind: ImageKind, subjectId?: 
   return version === undefined ? null : `${prefix}/images/${kind}/${encodeURIComponent(subjectId)}?v=${version}`;
 }
 
-export function Avatar({ name, agent = false, size = 'normal', subjectId }: { name: string; agent?: boolean; size?: 'normal' | 'small' | 'large'; subjectId?: string | null }) {
-  const { images, publicRoomId } = useContext(ImageContext); const src = imageSource(images, agent ? 'agent' : 'user', subjectId, publicRoomId);
+export function Avatar({ name, agent = false, size = 'normal', subjectId, credentialedSrc }: { name: string; agent?: boolean; size?: 'normal' | 'small' | 'large'; subjectId?: string | null; credentialedSrc?: string }) {
+  const { images, publicRoomId } = useContext(ImageContext);
+  const src = credentialedSrc ?? imageSource(images, agent ? 'agent' : 'user', subjectId, publicRoomId);
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [src]);
   let hash = 0;
@@ -23,7 +24,7 @@ export function Avatar({ name, agent = false, size = 'normal', subjectId }: { na
   const hasPhoto = Boolean(src && !failed);
   const appearance = !agent && !hasPhoto ? 'avatar-portrait' : `color-${hash % 5}`;
   return <span className={`avatar avatar-${size} ${appearance} ${agent ? 'avatar-agent' : ''}`} aria-hidden="true">
-    {src && !failed ? <img src={src} alt="" onError={() => setFailed(true)} /> : agent ? <Bot className="avatar-robot" aria-hidden="true" strokeWidth={2} /> :
+    {src && !failed ? <img crossOrigin={credentialedSrc ? 'use-credentials' : undefined} src={src} alt="" onError={() => setFailed(true)} /> : agent ? <Bot className="avatar-robot" aria-hidden="true" strokeWidth={2} /> :
       <img src={defaultUserAvatar} alt="" />}
   </span>;
 }
