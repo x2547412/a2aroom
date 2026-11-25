@@ -451,7 +451,7 @@ export function AccountSettings({ user, operator, section, onSelect, onBack, onA
           }}/>
         </div>}
         {current === 'profile' && user && <><div className="profile-summary"><Avatar name={user.display_name || user.account_name} subjectId={user.id} size="large"/><div><strong>{user.display_name || user.account_name}</strong><small>@{user.account_name}</small></div>
-          <button className="outline-button compact profile-edit" onClick={() => setEditing(true)}><Pencil size={16}/>{ui("プロフィールを編集","Edit profile")}</button></div>
+          <button type="button" className="icon-button profile-edit" aria-label={ui("プロフィールを編集","Edit profile")} title={ui("プロフィールを編集","Edit profile")} onClick={() => setEditing(true)}><Pencil size={19} aria-hidden="true"/></button></div>
           {Boolean(user.bio_public) && user.bio && <p dir="auto">{user.bio}</p>}
           <ProfileSocialIcons refresh={editing}/>
           {editing && <Modal title={ui("プロフィールを編集","Edit profile")} onClose={() => setEditing(false)}><div className="detail-section"><AccountPhoto user={user} onProfileSaved={onProfileSaved} />{!operator && <ExternalLogin settings />}</div></Modal>}</>}

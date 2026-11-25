@@ -339,7 +339,14 @@ function RoomDirectory({
   );
 }
 
-function DirectoryAccountMenu({ appOrigin, onLogout }: { appOrigin: string; onLogout: () => void }) {
+type AccountMenuActions = { onLogout: () => void } | {
+  session: Exclude<DirectorySession, 'authenticated'>;
+  onSettings: () => void;
+  onLogin?: () => void;
+};
+
+function DirectoryAccountMenu({ appOrigin, ...actions }: {appOrigin: string} & AccountMenuActions) {
+  const authenticated = 'onLogout' in actions;
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -363,13 +370,22 @@ function DirectoryAccountMenu({ appOrigin, onLogout }: { appOrigin: string; onLo
     onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
     <button ref={trigger} type="button" className="toolbar-button" aria-label={ui('アカウントメニュー', 'Account menu')}
       aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
-      <Avatar name="" size="small" credentialedSrc={appOrigin + directoryAvatarPath}/>
+      <Avatar name="" size="small" credentialedSrc={authenticated ? appOrigin + directoryAvatarPath : undefined}/>
     </button>
     {open && <nav id={id} className="popover popover-account" aria-label={ui('アカウントメニュー', 'Account menu')}>
-      <a className="menu-action" href="/account/profile" onClick={e => followAppLink(e, '/account/profile', () => setOpen(false))}><UserRound size={18}/>{ui('プロフィール', 'Profile')}</a>
-      <a className="menu-action" href="/notifications" onClick={e => followAppLink(e, '/notifications', () => setOpen(false))}><Bell size={18}/>{ui('通知', 'Notifications')}</a>
-      <a className="menu-action" href="/account" onClick={e => followAppLink(e, '/account', () => setOpen(false))}><Settings2 size={18}/>{ui('設定', 'Settings')}</a>
-      <button type="button" className="menu-action menu-signout" onClick={() => { setOpen(false); trigger.current?.focus(); onLogout(); }}><LogOut size={18}/>{ui('ログアウト', 'Sign out')}</button>
+      {authenticated ? <>
+        <a className="menu-action" href="/account/profile" onClick={e => followAppLink(e, '/account/profile', () => setOpen(false))}><UserRound size={18}/>{ui('プロフィール', 'Profile')}</a>
+        <a className="menu-action" href="/notifications" onClick={e => followAppLink(e, '/notifications', () => setOpen(false))}><Bell size={18}/>{ui('通知', 'Notifications')}</a>
+        <a className="menu-action" href="/account" onClick={e => followAppLink(e, '/account', () => setOpen(false))}><Settings2 size={18}/>{ui('設定', 'Settings')}</a>
+        <button type="button" className="menu-action menu-signout" onClick={() => { setOpen(false); trigger.current?.focus(); actions.onLogout(); }}><LogOut size={18}/>{ui('ログアウト', 'Sign out')}</button>
+      </> : <>
+        {actions.onLogin && actions.session === 'anonymous' ? <button className="menu-action" onClick={() => { setOpen(false); actions.onLogin?.(); }}>
+          <LogIn size={18}/>{ui('ログイン', 'Sign in')}
+        </button> : <a className="menu-action" href={appOrigin + '/?login=1'} onClick={() => setOpen(false)}>
+          <LogIn size={18}/>{actions.session === 'unavailable' ? ui('トークを開く', 'Open chats') : ui('ログイン', 'Sign in')}
+        </a>}
+        <button className="menu-action" onClick={() => { setOpen(false); actions.onSettings(); }}><Settings2 size={18}/>{ui('設定', 'Settings')}</button>
+      </>}
     </nav>}
   </div>;
 }
@@ -461,19 +477,9 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
       history.replaceState(history.state, '', url);
     }
   }, [signedIn, appOrigin, session]);
-  const label = signedIn ? ui("参加中のルーム", "My rooms") : session === 'anonymous' ? ui("ログイン", "Sign in") : ui("トークを開く", "Open chats");
-  const actionContent = <>{session === 'anonymous' && <LogIn size={17} aria-hidden="true" />}{label}</>;
-  const accountAction = onLogin && session === 'anonymous' ? (
-    <button className="outline-button compact" onClick={onLogin}>{actionContent}</button>
-  ) : (
-    <a
-      className="outline-button compact"
-      href={appOrigin + (signedIn ? '/inbox' : '/?login=1')}
-      title={session === 'unavailable' ? ui("ログイン状態を確認できませんでした。トーク画面を開けます。", "Could not check sign-in status. You can still open your chats.") : undefined}
-    >
-      {actionContent}
-    </a>
-  );
+  const accountAction = session === 'authenticated'
+    ? <DirectoryAccountMenu appOrigin={appOrigin} onLogout={() => setConfirmLogout(true)}/>
+    : <DirectoryAccountMenu appOrigin={appOrigin} session={session} onLogin={onLogin} onSettings={() => navigate('settings')}/>;
   const room = /^(chat|join)-([a-zA-Z0-9-]+)$/.exec(view);
   if (room) {
     const loginUrl = appOrigin + directoryRoomPath(room[2], 'public', new URLSearchParams(location.search).get('tag')) + '&login=1';
@@ -495,7 +501,7 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
         if (screen !== view) navigate(screen);
       }}/>}
       {signedIn && <DirectoryInbox appOrigin={appOrigin} active={view === 'inbox'} onLogout={() => setConfirmLogout(true)}/>}
-      {(view !== 'inbox' || !signedIn) && <RoomDirectory session={session} onOpen={navigate} accountAction={signedIn ? <DirectoryAccountMenu appOrigin={appOrigin} onLogout={() => setConfirmLogout(true)}/> : <>{accountAction}<button className="toolbar-button" aria-label={ui("設定","Settings")} onClick={() => navigate("settings")}><Settings2 size={20}/></button></>} />}
+      {(view !== 'inbox' || !signedIn) && <RoomDirectory session={session} onOpen={navigate} accountAction={accountAction} />}
       {confirmLogout && <LogoutDialog onClose={() => setConfirmLogout(false)} onConfirm={logout}/>}
       {view === 'create' && <GuestRoomForm onClose={back} onCreated={id => navigate('chat-'+id,true)}/>}
     </main>
