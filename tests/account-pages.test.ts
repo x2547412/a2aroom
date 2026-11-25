@@ -102,8 +102,34 @@ test('account subdomains expose only the current non-guest ID and its listed pub
   assert.deepEqual(await (await checkOwner('https://bob.a2aroom.com')).json(), {owner:false});
   assert.deepEqual(await (await checkOwner(base,false)).json(), {owner:false});
   assert.equal((await checkOwner('https://example.test')).status, 403);
+  const root = 'https://a2aroom.com';
+  const issue = (origin:string) => worker.dispatchFetch(canonical+'/api/session/status', {method:'POST',
+    headers:{Origin:origin, Cookie:'__Host-a2aroom_session=test-browser'}});
+  const consume = (body:string, origin=root) => worker.dispatchFetch(root+'/api/workspace/session', {method:'POST',
+    headers:{Origin:origin, 'Content-Type':'application/x-www-form-urlencoded'},body});
+  assert.equal((await issue(base)).status,404);
+  const issued = await issue(root);
+  assert.equal(issued.headers.get('Access-Control-Allow-Origin'),root);
+  const directoryTicket = (await issued.json() as {ticket:string}).ticket;
+  const body = 'ticket='+directoryTicket;
+  assert.equal((await consume(body,base)).status,403);
+  const accepted = await consume(body);
+  assert.equal(accepted.status,204);
+  assert.equal((await consume(body)).status,403);
+  const rootCookie=accepted.headers.get('Set-Cookie')!.split(';')[0];
+  const privateSession = async (host:string, value:string) => (await worker.dispatchFetch(host+'/api/session',
+    {headers:{Cookie:value}})).json() as Promise<{authenticated:boolean; user?:{account_name:string}}>;
+  assert.equal((await privateSession(root,rootCookie)).user?.account_name,'alice');
+  assert.equal((await privateSession(base,rootCookie)).authenticated,false);
+  assert.equal((await privateSession(root,cookie)).authenticated,false);
+  assert.equal((await worker.dispatchFetch(root+'/api/account/profile',{method:'PATCH',
+    headers:{Cookie:rootCookie,Origin:root,'Content-Type':'application/json'},body:'{}'})).status,403);
+  for (const path of ['/rooms/1','/account/profile','/account']) {
+    assert.equal(await (await worker.dispatchFetch(root+path)).text(), 'workspace application shell');
+  }
   const logout=await worker.dispatchFetch(base+'/api/logout',{method:'POST',headers:{Cookie:cookie,Origin:base,'X-CSRF-Token':'csrf'}});
   assert.equal(logout.status,200);
+  assert.equal((await privateSession(root,rootCookie)).authenticated,false);
   assert.equal((await session(base)).authenticated,false);
   assert.equal((await db.prepare('SELECT count(*) AS n FROM sessions').first('n')),0);
 });

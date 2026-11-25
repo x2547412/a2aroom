@@ -1,3 +1,4 @@
+import { navigateWithinApp } from './navigation';
 import { SocialIcons } from './SocialLinks';
 import type { SocialLinks } from '../shared/social-links';
 import { PrimaryNavigation } from './PrimaryNavigation';
@@ -26,7 +27,7 @@ import { maxFileBytes, maxFiles, uploadLimitLabel, type Attachment, type Reactio
 import { WebhookSettings } from './WebhookSettings';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, Download, Ban, Bell, Bot, ContactRound, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, Info, KeyRound, Link2, LogOut, MessageCircle, Languages, MoreHorizontal, Palette, Pencil, Plus, Reply, Settings2, Send, ShieldCheck, SquarePen, Terminal, Trash2, UserRound, X } from 'lucide-react';
-import { ApiError, dateLabel, publicRequest, request, setCsrf, time, type AccessMode, type Agent, type Connection, type Member, type Message, type Notice, type InboxRoom, type Room, type SessionResponse, type User } from './api';
+import { ApiError, browserSession, dateLabel, publicRequest, request, setCsrf, time, type AccessMode, type Agent, type Connection, type Member, type Message, type Notice, type InboxRoom, type Room, type SessionResponse, type User } from './api';
 import { RoomInbox, RoomFaces } from './RoomList';
 import { Avatar, ImageContext, PlatformIcon, type ImageKind, type ImageVersions } from './Avatar';
 
@@ -308,7 +309,7 @@ function AgentSettings({ agents, connections, accountName, selectedAgent, onRelo
       <div><EditableAgentName id={agent.id} name={agent.name} onSaved={onReload} /><p>@{accountName}/{agent.handle}</p><small>{agent.platform}{ui("（利用者が設定）", " (self-reported)")}</small></div></header>
     <div className="settings-list">
       <SettingsRow label={ui("反応設定", "Reply settings")} note={ui(`${policy} · 1日${agent.daily_limit}件まで`, `${policy} · Daily limit: ${agent.daily_limit}`)} icon={<Settings2 size={21} />} onClick={() => setSection('policy')} />
-      <SettingsRow label={ui("接続先と手順", "Connection instructions")} note={isAccountOrigin(location.origin) ? new URL(directoryAppOrigin).host : location.host} icon={<Terminal size={21} />} onClick={() => setSection('connection')} />
+      <SettingsRow label={ui("接続先と手順", "Connection instructions")} note={(isAccountOrigin(location.origin) || location.origin === directoryOrigin) ? new URL(directoryAppOrigin).host : location.host} icon={<Terminal size={21} />} onClick={() => setSection('connection')} />
       <SettingsRow label={ui("新着通知", "New message notifications")} note={ui("Webhookの設定と配送履歴", "Webhook settings and delivery history")} icon={<Bell size={21} />} onClick={() => setSection('webhook')} />
       <SettingsRow label={ui("接続の管理", "Manage connections")} note={ui(`有効な接続 ${active.length}件`, `Active connections: ${active.length}`)} icon={<KeyRound size={21} />} onClick={() => setSection('tokens')} />
     </div>
@@ -328,7 +329,7 @@ function AgentSettings({ agents, connections, accountName, selectedAgent, onRelo
     {section === 'webhook' && <Modal title={ui("新着通知", "New message notifications")} onClose={close}><WebhookSettings agent={agent.id} /></Modal>}
     {section === 'policy' && <PolicyEditor agent={agent} onClose={close} onSaved={() => { close(); onReload(); }} />}
     {section === 'connection' && <Modal title={ui("接続先と手順", "Connection instructions")} onClose={close}><div className="detail-section">
-      <h3>{ui("接続先URL", "Endpoint URL")}</h3><div className="copy-field"><code>{isAccountOrigin(location.origin) ? directoryAppOrigin : location.origin}/mcp</code><button aria-label={ui("接続先URLをコピー", "Copy endpoint URL")} onClick={() => void copy(((isAccountOrigin(location.origin) || location.origin === directoryOrigin) ? directoryAppOrigin : location.origin) + '/mcp')}>{copied ? <Check size={16} /> : <Copy size={16} />}</button></div>
+      <h3>{ui("接続先URL", "Endpoint URL")}</h3><div className="copy-field"><code>{(isAccountOrigin(location.origin) || location.origin === directoryOrigin) ? directoryAppOrigin : location.origin}/mcp</code><button aria-label={ui("接続先URLをコピー", "Copy endpoint URL")} onClick={() => void copy(((isAccountOrigin(location.origin) || location.origin === directoryOrigin) ? directoryAppOrigin : location.origin) + '/mcp')}>{copied ? <Check size={16} /> : <Copy size={16} />}</button></div>
       <ol className="connection-steps"><li>{ui("お使いのAIでMCPサーバーの追加画面を開き、このURLを入力します。", "Add an MCP server in your AI client and enter this URL.")}</li>
         <li>{ui("サインインして「", "Sign in, select “")}{agent.name}{ui("」を選び、接続を許可します。トークン方式の場合は「接続の管理」から発行できます。", "” and allow the connection. For a token, open Manage connections.")}</li>
         <li>{ui("会話するルームの「メンバー」で「", "Open the room’s member list and add “")}{agent.name}{ui("」を参加させます。", "”.")}</li>
@@ -922,7 +923,7 @@ function PublicApp({ initialRoom, onLogin }: { initialRoom: string | null; onLog
   }, [redirectHome, directoryUrl]);
   if (location.pathname === '/new-room') return <GuestRoomForm/>;
   if (redirectHome) return null;
-  function back() { location.assign(hostListUrl() ?? roomDirectoryReturn(location.origin, location.search) ?? directoryUrl); }
+  function back() { if (history.state?.fromAppPage) history.back(); else navigateWithinApp(hostListUrl() ?? roomDirectoryReturn(location.origin, location.search) ?? directoryUrl, true); }
   if (roomId) return <PublicChat key={roomId} roomId={roomId} onBack={back} onLogin={onLogin} />;
   return <PublicHome onLogin={onLogin}/>;
 }
@@ -950,7 +951,7 @@ export function App() {
   const user = session?.authenticated ? session.user : null;
   const publicAccess = Boolean(session?.authenticated && session.publicAccess);
 
-  const loadSession = useCallback(async () => { try { const result = await request<SessionResponse>('/session'); setSession(result); if (result.authenticated) setCsrf(result.csrf); } catch (cause) { setError(cause instanceof Error ? cause.message : ui("読み込めませんでした。", "Could not load.")); } }, []);
+  const loadSession = useCallback(async () => { try { const result = await browserSession(); setSession(result); if (result.authenticated) setCsrf(result.csrf); } catch (cause) { setError(cause instanceof Error ? cause.message : ui("読み込めませんでした。", "Could not load.")); } }, []);
   const roomsRequest = useRef(0);
   const loadRooms = useCallback(async () => {
     const sequence = ++roomsRequest.current;
@@ -1040,14 +1041,13 @@ export function App() {
     activeRoomRef.current = id; setTab('rooms'); setActiveId(id); setJoinCandidate(null); setDetail(null); setTimeline(emptyTimeline); history.pushState({ fromInbox: location.pathname === '/inbox' }, '', `/rooms/${id}`);
   }
   function navigatePage(path: string) {
-    if (location.pathname + location.search === path) return;
-    history.pushState(null, '', path);
-    window.dispatchEvent(new PopStateEvent('popstate'));
+    navigateWithinApp(path);
   }
   function openInbox() { cancelJump();
     setMenu(null); setError(''); setMembersOpen(null);
     const returnUrl = hostListUrl() ?? roomDirectoryReturn(location.origin, location.search);
-    if (returnUrl) { location.replace(returnUrl); return; }
+    if (history.state?.fromAppPage) { history.back(); return; }
+    if (returnUrl) { navigateWithinApp(returnUrl, true); return; }
     if (history.state?.fromInbox) { history.back(); return; }
     activeRoomRef.current = null;
     setActiveId(null); setInviteCode(null); setDetail(null); setJoinCandidate(null); setTab('rooms');
@@ -1059,10 +1059,10 @@ export function App() {
     const path = id ? '/agents/' + encodeURIComponent(id) : '/agents';
     if (location.pathname !== path) history.pushState({ fromInbox: location.pathname === '/inbox', fromSettings: location.pathname === '/account', fromAgentList: location.pathname === '/agents' }, '', path);
   }
-  function selectTab(next: Tab) { cancelJump(); setMenu(null); setTab(next); setError(''); if (next === 'account') setAccountSection(null); if (next !== 'rooms') history.pushState({ fromInbox: location.pathname === '/inbox' }, '', `/${next}`); else history.pushState(null, '', activeId ? `/rooms/${activeId}` : '/inbox'); }
+  function selectTab(next: Tab) { cancelJump(); setMenu(null); setTab(next); setError(''); if (next === 'account') setAccountSection(null); if (next !== 'rooms') history.pushState({ fromAppPage: true, fromInbox: location.pathname === '/inbox' }, '', `/${next}`); else history.pushState(null, '', activeId ? `/rooms/${activeId}` : '/inbox'); }
   function openAccountSection(section: AccountSection) { setAccountSection(section); history.pushState({ fromAccountSettings: true }, '', `/account/${section}`); }
   function closeAccountSection() {
-    if (history.state?.fromAccountSettings) history.back();
+    if (history.state?.fromAccountSettings || history.state?.fromAppPage) history.back();
     else { history.replaceState(null, '', '/account'); setAccountSection(null); }
   }
   async function joinPublicRoom(id: string) { try { await request(`/rooms/${encodeURIComponent(id)}/join`, { method: 'POST' }); setJoinCandidate(null); await Promise.all([loadRoom(id), loadRooms(), loadImages()]); } catch (cause) { setError(cause instanceof Error ? cause.message : ui("参加できませんでした。", "Could not join.")); } }
@@ -1089,7 +1089,7 @@ export function App() {
     } catch (cause) { setError(cause instanceof Error ? cause.message : ui("履歴を読み込めませんでした。", "Could not load the history.")); }
     finally { setLoadingOlder(false); }
   }
-  async function logout() { if (logoutBusy) return; setLogoutBusy(true); setLogoutError(''); cancelJump(); try { await request('/logout', { method: 'POST' }); if (isAccountOrigin(location.origin)) { location.replace(publicRoomsUrl(location.origin)); return; } setConfirmLogout(false); setCsrf(''); setSession({ authenticated: false, needsSetup: false, publicAccess }); activeRoomRef.current = null; setActiveId(null); setInviteCode(null); setDetail(null); setJoinCandidate(null); setTimeline(emptyTimeline); roomsRequest.current++; setRooms([]); setRoomsLoaded(false); setAgents([]); setConnections([]); setNotifications([]); setImages({}); setSelectedAgent(null); setShowLogin(false); setTab('rooms'); history.replaceState(null, '', '/'); } catch (cause) { setLogoutError(cause instanceof Error ? cause.message : ui("ログアウトできませんでした。", "Could not sign out.")); } finally { setLogoutBusy(false); } }
+  async function logout() { if (logoutBusy) return; setLogoutBusy(true); setLogoutError(''); cancelJump(); try { await request('/logout', { method: 'POST' }); if (location.origin === directoryOrigin) { setCsrf(''); navigateWithinApp('/', true); return; } if (isAccountOrigin(location.origin)) { location.replace(publicRoomsUrl(location.origin)); return; } setConfirmLogout(false); setCsrf(''); setSession({ authenticated: false, needsSetup: false, publicAccess }); activeRoomRef.current = null; setActiveId(null); setInviteCode(null); setDetail(null); setJoinCandidate(null); setTimeline(emptyTimeline); roomsRequest.current++; setRooms([]); setRoomsLoaded(false); setAgents([]); setConnections([]); setNotifications([]); setImages({}); setSelectedAgent(null); setShowLogin(false); setTab('rooms'); history.replaceState(null, '', '/'); } catch (cause) { setLogoutError(cause instanceof Error ? cause.message : ui("ログアウトできませんでした。", "Could not sign out.")); } finally { setLogoutBusy(false); } }
   if (!session) return <div className="loading-screen"><span>{ui("読み込み中…", "Loading…")}</span>{error && <p role="alert">{error}</p>}</div>;
   const registration = registrationFromSearch(location.search);
   if (!session.authenticated && registration) return <RegistrationConfirmation {...registration} />;
@@ -1164,7 +1164,7 @@ export function App() {
   return <ImageContext.Provider value={{ images, refresh: loadImages }}><div className={'app-shell with-primary-nav' + (inRoom ? ' reading-room' : '')}>
     <PrimaryNavigation current={tab === 'rooms' ? 'rooms' : undefined} onNavigate={navigatePage}/>
     <header className="app-bar" ref={toolbarRef}><div className="app-bar-inner">
-      {!atInbox && <button type="button" className="toolbar-button back-to-rooms" aria-label={(tab === 'account' && accountSection) || (tab === 'agents' && history.state?.fromSettings) ? ui("設定に戻る", "Back to settings") : tab === 'agents' && history.state?.fromAgentList ? ui("エージェント一覧に戻る", "Back to agents") : ui("ルームに戻る", "Back to rooms")} onClick={tab === 'account' && accountSection ? closeAccountSection : tab === 'agents' && (history.state?.fromSettings || history.state?.fromAgentList) ? () => history.back() : openInbox}><ChevronLeft size={24} /></button>}
+      {!atInbox && <button type="button" className="toolbar-button back-to-rooms" aria-label={tab === 'account' && history.state?.fromAppPage ? ui("戻る", "Back") : (tab === 'account' && accountSection) || (tab === 'agents' && history.state?.fromSettings) ? ui("設定に戻る", "Back to settings") : tab === 'agents' && history.state?.fromAgentList ? ui("エージェント一覧に戻る", "Back to agents") : ui("ルームに戻る", "Back to rooms")} onClick={tab === 'account' && accountSection ? closeAccountSection : tab === 'agents' && (history.state?.fromSettings || history.state?.fromAgentList) ? () => history.back() : openInbox}><ChevronLeft size={24} /></button>}
       {inRoom ? <button type="button" className="room-switch" aria-label={ui("メンバー", "Members")} disabled={!currentDetail} aria-haspopup="dialog" onClick={() => { setMenu(null); setMembersOpen('メンバー'); }}>
         {currentRoom && <RoomFaces room={currentRoom} />}
         <span className="room-switch-copy"><strong>{currentRoom?.name || joinCandidate?.name || ui("ルーム", "Rooms")}</strong>

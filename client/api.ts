@@ -1,3 +1,4 @@
+import { directoryOrigin, directoryAppOrigin, directorySessionPath } from '../shared/directory';
 import { locale, ui } from './language';
 import type { Attachment, Reaction, StickerId } from '../shared/chat';
 export type User = { bio_public?: boolean; bio?: string | null; display_name?: string | null; id: string; account_name: string; email: string };
@@ -51,4 +52,24 @@ export function dateLabel(value: number): string {
   const now = new Date();
   if (date.toDateString() === now.toDateString()) return time(value);
   return new Intl.DateTimeFormat(locale, { month: 'numeric', day: 'numeric' }).format(date);
+}
+
+let pendingSession: Promise<SessionResponse> | undefined;
+export function browserSession(): Promise<SessionResponse> {
+  if (location.origin !== directoryOrigin) return request('/session');
+  pendingSession ??= syncDirectorySession().finally(() => { pendingSession = undefined; });
+  return pendingSession;
+}
+
+async function syncDirectorySession(): Promise<SessionResponse> {
+  const response = await fetch(directoryAppOrigin + directorySessionPath, {
+    method: 'POST', credentials: 'include', redirect: 'error', cache: 'no-store',
+  });
+  if (!response.ok) throw new Error(ui('ログイン状態を確認できませんでした。','Could not check sign-in status.'));
+  const {ticket} = await response.json() as {ticket: string};
+  const accepted = await fetch('/api/workspace/session', {
+    method: 'POST', body: new URLSearchParams({ ticket }), redirect: 'error',
+  });
+  if (!accepted.ok) throw new Error(ui('ログイン状態を確認できませんでした。','Could not check sign-in status.'));
+  return request('/session');
 }

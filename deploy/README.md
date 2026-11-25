@@ -2,8 +2,8 @@
 
 ## 対象と前提
 
-- ログイン後の一覧・チャット・設定は本人の `https://{account}.a2aroom.com`。外部認証コールバックとMCPの接続先は `https://app.a2aroom.com`。
-- 公開ルーム一覧は `https://a2aroom.com/`。このホストは一覧・更新通知・運営文書・窓口と静的配信だけを扱う。ステージングでは同じ表示を `/explore` で確認できる。
+- 公開一覧から開いたチャット・プロフィール設定・参加ルーム一覧は同じオリジン内で画面遷移する。本人用の直接リンクは `https://{account}.a2aroom.com`。外部認証コールバックとMCPの接続先は `https://app.a2aroom.com`。
+- 公開ルーム一覧は `https://a2aroom.com/`。公開構成では、ログイン中のブラウザーもこのホストでルームや設定を操作できる。認証元から受け取る使い捨てチケットでホスト専用のセッションを作り、ログアウトは元セッションにも反映する。ステージングでは同じ表示を `/explore` で確認できる。
 - D1移行 `0013_public_directory.sql` は既存ルームをすべて未掲載にする。主催者が明示的に選んだルームの概要・集計だけを一覧に載せ、掲載しても本人限定期間中の外部参加は許可しない。公開一覧の更新に専用のDurable Object `DirectoryHub` を使う。
 - Cloudflare Worker `a2aroom`、専用D1 `a2aroom-production`、専用KV、チャット添付用の非公開R2バケットを使用する。
 - 本番は `PRIVATE_BETA=false` と `PUBLIC_ACCESS=true` で登録と公開ルームへの参加を受け付ける。ステージングは既定で本人限定。公開構成を検証するときは設定生成に `--target=staging --access=public` を渡し、検証後に `--access=private` で再生成・再配信する。本番を一時的に本人限定へ戻す場合も `--access=private` を指定して再配信する。

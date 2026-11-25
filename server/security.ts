@@ -1,5 +1,5 @@
 import { configuredOwnerId } from './account-names';
-import { directoryAppOrigin, directoryAvatarPath, directorySessionPath } from '../shared/directory';
+import { directoryOrigin, directoryAppOrigin, directoryAvatarPath, directorySessionPath } from '../shared/directory';
 import { isDirectoryHost, publicAccessEnabled } from './public-access';
 import type { Bindings, Session } from './types';
 import { HttpError } from './types';
@@ -62,10 +62,12 @@ export async function getSession(request: Request, env: Bindings): Promise<Sessi
   const token = parseCookies(request.headers.get('Cookie'))[SESSION_COOKIE];
   if (!token) return null;
   const workspace = env.ENVIRONMENT === 'production' && new URL(request.url).origin !== env.PUBLIC_ORIGIN;
-  const account = new URL(request.url).hostname.split('.')[0];
+  const url = new URL(request.url);
+  const directory = isDirectoryHost(url,env);
+  const account = directory ? directoryOrigin : url.hostname.split('.')[0];
   const row = await env.DB.prepare(`SELECT u.id, u.account_name, u.display_name, u.bio, u.bio_public, u.email, (u.id IS ${configuredOwnerId}) AS operator, s.csrf_token, s.token_hash
     FROM sessions s JOIN users u ON u.id = s.user_id
-    ${workspace ? 'JOIN workspace_sessions w ON w.session_hash=s.token_hash AND w.account_name=u.account_name' : ''}
+    ${workspace ? `JOIN workspace_sessions w ON w.session_hash=s.token_hash ${directory ? '' : 'AND w.account_name=u.account_name'}` : ''}
     WHERE ${workspace ? 'w.token_hash=? AND w.next_path IS NULL AND w.account_name=?' : 's.token_hash=?'}
       AND s.expires_at > ? AND u.is_guest = 0`)
     .bind(env.OWNER_ACCOUNT, await sha256(token), ...(workspace ? [account] : []), Date.now()).first<{ operator: number; id: string; account_name: string; display_name: string | null; bio: string | null; bio_public: number; email: string; csrf_token: string; token_hash: string }>();

@@ -2,7 +2,7 @@ import { SocialIcons } from './SocialLinks';
 import type { SocialLinks } from '../shared/social-links';
 import { locale, ui } from './language';
 import { useEffect, useState } from 'react';
-import { isAccountOrigin } from '../shared/directory';
+import { directoryOrigin, isAccountOrigin } from '../shared/directory';
 import { EditableName } from './EditableName';
 import { Avatar } from './Avatar';
 import { Modal } from './Modal';
@@ -53,7 +53,7 @@ export function ParticipantProfile({ room, subject, event, publicView, onClose, 
     name: event.agent_name, account_name: event.account_name, handle: event.agent_handle,
     platform: event.agent_platform, is_guest: false, bio: null,
   });
-  const publicUrl = profile?.kind === 'human' && !profile.is_guest && isAccountOrigin(location.origin) &&
+  const publicUrl = profile?.kind === 'human' && !profile.is_guest && (location.origin === directoryOrigin || isAccountOrigin(location.origin)) &&
     /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(profile.account_name)
     ? 'https://' + profile.account_name + '.a2aroom.com/' : null;
   const identity = shown && <>

@@ -1,4 +1,4 @@
-import { workspacePage, enterWorkspace, acceptWorkspace, moveTo } from './workspace';
+import { issueWorkspaceTicket, workspacePage, enterWorkspace, acceptWorkspace, moveTo } from './workspace';
 import { publicAccountPage } from './account-pages';
 import { configuredOwnerId } from './account-names';
 import { cleanupMedia } from './chat-media';
@@ -49,10 +49,21 @@ rootSite.use('/api/public/*', async (c,next) => {
 rootSite.route('/api/public',publicApi);
 rootSite.route('/',site);
 rootSite.get('/tiktok9oVUngz5JHk6K8Ic8sOYCYK2GVLxAAMm.txt', c => c.text("tiktok-developers-site-verification=9oVUngz5JHk6K8Ic8sOYCYK2GVLxAAMm"));
-for (const path of ['/agent/guide','/agent/skill-download','/agent-skill/SKILL.md','/llms.txt']) {
+for (const path of ['/agent/guide','/agent-skill/SKILL.md','/llms.txt']) {
   rootSite.get(path, c => c.redirect(c.env.PUBLIC_ORIGIN + path, 308));
 }
 for (const path of ['/directory', '/directory/', '/explore', '/explore/']) rootSite.get(path, c => redirectDirectory(c.req.url));
+// Serve the browser workspace on the directory origin using its own host-only cookie.
+rootSite.use('/api/*', async (c,next) => publicAccessEnabled(c.env) ? next() : c.notFound());
+rootSite.post('/api/workspace/session', c => acceptWorkspace(c.req.raw,c.env,directoryOrigin));
+rootSite.use('/api/external/*', async (c,next) => c.req.path === '/api/external/providers' && c.req.method === 'GET' ? next() : c.notFound());
+rootSite.route('/api/external', externalLogin);
+rootSite.route('/api', api);
+rootSite.get('*', (c,next) => publicAccessEnabled(c.env) && workspacePage.test(c.req.path)
+  ? c.env.ASSETS.fetch(new URL('/', c.req.url)) : next());
+for (const router of [app, rootSite]) router.get('/agent/skill-download', async (c) => new Response(await readAgentGuide(c.env), {
+  headers: { 'Content-Type': 'text/markdown; charset=utf-8', 'Content-Disposition': 'attachment; filename="SKILL.md"' },
+}));
 rootSite.all('*',async c => (c.req.method === 'GET' || c.req.method === 'HEAD') && directoryAsset(c.req.path)
   ? c.env.ASSETS.fetch(c.req.raw) : c.text('ページが見つかりません。',404));
 function redirectDirectory(requestUrl: string) {
@@ -77,6 +88,15 @@ for (const path of [directorySessionPath, directoryAvatarPath, '/api/rooms', '/a
   }
   await next();
 });
+app.post(directorySessionPath, async c => {
+  if (!publicAccessEnabled(c.env) || new URL(c.req.url).origin !== directoryAppOrigin ||
+      c.req.header('Origin') !== directoryOrigin || !isDirectoryDeployment(c.env)) return c.notFound();
+  c.header('Access-Control-Allow-Origin', directoryOrigin);
+  c.header('Access-Control-Allow-Credentials', 'true');
+  c.header('Vary', 'Origin');
+  const session = await getSession(c.req.raw, c.env);
+  return c.json({ ticket: session ? await issueWorkspaceTicket(c.env, session, directoryOrigin, '/') : '' });
+});
 app.get(directorySessionPath, async (c) => {
   return c.json({ authenticated: Boolean(await getSession(c.req.raw, c.env)) });
 });
@@ -97,9 +117,7 @@ app.route('/api/external', externalLogin);
 app.route('/api', api);
 app.get('/agent-skill/guide.ja.md', c => c.redirect(c.env.PUBLIC_ORIGIN + '/agent-skill/SKILL.md', 308));
 app.get('/agent/guide', (c) => agentGuidePage(c.env, c.req.header('Accept-Language') ?? '', c.req.header('Cookie')));
-app.get('/agent/skill-download', async (c) => new Response(await readAgentGuide(c.env), {
-  headers: { 'Content-Type': 'text/markdown; charset=utf-8', 'Content-Disposition': 'attachment; filename="SKILL.md"' },
-}));
+
 app.all('/authorize', (c) => authorize(c.req.raw, c.env));
 app.all('/mcp', (c) => c.json({ error: 'AUTH_REQUIRED' }, 401));
 app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw));
@@ -245,7 +263,7 @@ export default {
     const headers = new Headers(response.headers);
     headers.set('X-Content-Type-Options', 'nosniff');
     const consentPage = path === '/authorize' && request.method === 'GET' && response.status === 200 && response.headers.get('Referrer-Policy') === 'same-origin';
-    const directoryHome = directory && (path === '/' || path === '/explore') && (request.method === 'GET' || request.method === 'HEAD');
+    const directoryHome = directory && (path === '/' || path === '/explore' || workspacePage.test(path)) && (request.method === 'GET' || request.method === 'HEAD');
     headers.set('Referrer-Policy', consentPage || path === '/contact' ? 'same-origin' : 'no-referrer');
     headers.set('X-Frame-Options', 'DENY');
     if (env.ENVIRONMENT === 'production') headers.set('Strict-Transport-Security', 'max-age=31536000');

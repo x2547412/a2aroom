@@ -682,3 +682,9 @@ a.menu-action { overflow-wrap: anywhere; }
   .own-profile .profile-summary { grid-template-columns: auto minmax(0,1fr); }
   .own-profile .profile-edit { grid-column: 1 / -1; justify-self: start; }
 }
+
+.information-page { max-width: 680px; }
+.information-page h1 { font-size: clamp(24px, 5vw, 34px); }
+.information-page h2 { font-size: 18px; margin: 24px 0 4px; }
+.information-page section p { font-size: .875rem; line-height: 1.8; }
+.information-page pre { white-space: pre-wrap; overflow-wrap: anywhere; }
