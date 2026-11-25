@@ -1,3 +1,4 @@
+import { socialNames, socialServices, socialUrl, type SocialLinks } from '../shared/social-links';
 import { configuredOwnerId } from './account-names';
 import { replyingParticipants, setHumanReplyStatus } from './reply-status';
 import { prepareUpload, serveAttachment, setReaction } from './chat-media';
@@ -80,6 +81,26 @@ api.get('/session', async (c) => {
 });
 
 api.patch('/account/id', c => c.json({ error: 'ACCOUNT_ID_FIXED', message: 'アカウントIDは登録後に変更できません。' }, 403));
+
+api.get('/account/profile/social-links', async c => {
+  const stored = await c.env.DB.prepare('SELECT social_links FROM users WHERE id=?').bind(c.get('user').id).first<string>('social_links');
+  return c.json(JSON.parse(stored ?? '{}'));
+});
+
+api.put('/account/profile/social-links', async c => {
+  const input = await jsonBody(c.req.raw);
+  if (Object.keys(input).some(key => !Object.hasOwn(socialNames,key))) throw new HttpError(400,'UNKNOWN_SERVICE','SNSを確認してください。');
+  const links: SocialLinks = {};
+  for (const service of socialServices) {
+    const value = input[service];
+    if (value === undefined || value === '') continue;
+    const url = typeof value === 'string' && socialUrl(service,value);
+    if (!url) throw new HttpError(400,'INVALID_SOCIAL_URL',socialNames[service]+' URL');
+    links[service] = url;
+  }
+  await c.env.DB.prepare('UPDATE users SET social_links=? WHERE id=?').bind(JSON.stringify(links),c.get('user').id).run();
+  return c.json(links);
+});
 
 api.put('/account/profile/bio', async c => {
   const body = await jsonBody(c.req.raw);

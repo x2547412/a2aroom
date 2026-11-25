@@ -650,6 +650,14 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal((await owner('/account/profile','PATCH',{display_name:'   '})).response.status,400);
   assert.equal((await owner('/account/profile','PATCH',{display_name:'  たかとし  '})).response.status,200);
   assert.equal((await owner('/session')).data.user.display_name,'たかとし');
+  const socialPath = '/account/profile/social-links';
+  assert.deepEqual((await owner(socialPath)).data,{});
+  const links = {instagram:'https://www.instagram.com/alice/',threads:'https://www.threads.com/@alice',tiktok:'https://www.tiktok.com/@alice',x:'https://x.com/alice',bereal:'https://bere.al/alice',setlog:'https://setlog.kr/invite/abc'};
+  assert.deepEqual((await owner(socialPath,'PUT',links)).data,links);
+  assert.equal((await owner(socialPath,'PUT',{x:'https://example.org/alice'})).response.status,400);
+  assert.deepEqual((await owner(socialPath)).data,links);
+  assert.deepEqual((await member(socialPath)).data,{});
+  assert.deepEqual((await owner(socialPath,'PUT',{})).data,{});
   assert.equal((await owner('/account/profile/bio','PUT',{bio:'a'.repeat(301)})).response.status,400);
   assert.equal((await owner('/account/profile/bio','PUT',{bio:'こんにちは'})).response.status,200);
   assert.equal((await owner('/session')).data.user.bio,'こんにちは');

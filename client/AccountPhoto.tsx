@@ -1,3 +1,4 @@
+import { SocialLinkSettings } from './SocialLinks';
 import { ui } from './language';
 import { isAccountOrigin } from '../shared/directory';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -161,6 +162,7 @@ export function AccountPhoto({ user, onProfileSaved }: { user: User; onProfileSa
       <span role="status">{bioStatus}</span>
       {(bio !== (user.bio ?? '') || bioPublic !== Boolean(user.bio_public)) && <button className="outline-button compact" disabled={bioBusy || [...bio.trim()].length > 300}>{ui("保存", "Save")}</button>}
     </form>
+    <SocialLinkSettings />
     {imageSource(images, 'user', user.id) && <button className="text-button" disabled={removing} onClick={() => void remove()}>{ui("画像を削除", "Remove photo")}</button>}
     {error && <p className="form-error" role="alert">{error}</p>}
   </>;

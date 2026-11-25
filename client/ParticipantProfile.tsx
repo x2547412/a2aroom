@@ -1,3 +1,5 @@
+import { SocialIcons } from './SocialLinks';
+import type { SocialLinks } from '../shared/social-links';
 import { locale, ui } from './language';
 import { useEffect, useState } from 'react';
 import { isAccountOrigin } from '../shared/directory';
@@ -8,7 +10,7 @@ import type { AgentMembershipEvent } from '../shared/timeline';
 import { ApiError, publicRequest, request } from './api';
 
 export type ProfileRef = { kind: 'agent' | 'human'; id: string };
-type Profile = { kind: 'agent' | 'human'; name: string; account_name: string; is_guest: number; handle: string | null; platform: string | null; bio: string | null; can_rename: number };
+type Profile = { social_links?: SocialLinks; kind: 'agent' | 'human'; name: string; account_name: string; is_guest: number; handle: string | null; platform: string | null; bio: string | null; can_rename: number };
 
 export function profileFromLocation(room: string): ProfileRef | null {
   const [, rooms, id, profiles, kind, subject] = location.pathname.split('/');
@@ -65,6 +67,7 @@ export function ParticipantProfile({ room, subject, event, publicView, onClose, 
         {publicUrl ? <a className="participant-public-link" referrerPolicy="origin" href={publicUrl} aria-label={shown.name + ui("の公開プロフィールを見る", "’s public profile")}>{identity}</a> : identity}
         {shown.platform && <p>{shown.account_name}{ui("のエージェント ·", "’s agent · ")} {shown.platform}</p>}
         {shown.bio && <p className="participant-bio">{shown.bio}</p>}
+        {profile?.social_links && <SocialIcons links={profile.social_links} />}
       </>}
       {event && <p className="membership-date"><time dateTime={new Date(event.created_at).toISOString()}>{new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(event.created_at)}</time> · {event.agent_name !== shown?.name && <bdi>{event.agent_name}{ui("として", " as ")}</bdi>}{event.action === 'joined' ? ui("参加", "Joined") : ui("退室", "Leave")}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
