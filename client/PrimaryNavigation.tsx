@@ -4,11 +4,11 @@ import { ui } from './language';
 
 type Destination = 'public' | 'rooms';
 
-export function PrimaryNavigation({ current, onNavigate, guest = false }: { current?: Destination; onNavigate?: (path: string) => void; guest?: boolean }) {
+export function PrimaryNavigation({ current, onNavigate }: { current?: Destination; onNavigate?: (path: string) => void }) {
   const workspace = location.origin === directoryOrigin ? directoryAppOrigin : location.origin;
   const links = [
     { id: 'public', href: publicRoomsUrl(location.origin), icon: Compass, label: ui('公開ルーム', 'Public rooms') },
-    { id: 'rooms', href: guest ? location.pathname + '?view=rooms' : workspace + '/inbox', icon: MessageCircle, label: ui('自分のルーム', 'My rooms') },
+    { id: 'rooms', href: workspace + '/inbox', icon: MessageCircle, label: ui('自分のルーム', 'My rooms') },
   ];
   return <nav className="primary-nav" aria-label={ui('メインナビゲーション', 'Main navigation')}>
     {links.map(({ id, href, icon: Icon, label }) =>

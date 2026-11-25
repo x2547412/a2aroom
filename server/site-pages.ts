@@ -103,7 +103,7 @@ function page(title: string, content: ReturnType<typeof html>, selectField = fal
         <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
         <meta name="color-scheme" content="light dark" />
         <title>${title}</title>
-        <link rel="icon" href="/icons/favicon-32.png?v=3" />
+        <link rel="icon" href="/icons/favicon-32.png?v=4" />
         <link rel="stylesheet" href="/site-pages.css" />
         <script src="/theme.js"></script>
         ${selectField && html`<link rel="stylesheet" href="/room-select.css" /><script type="module" src="/assets/form-select.js"></script>`}

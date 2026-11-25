@@ -66,7 +66,7 @@ function accountSectionFromPath(path: string): AccountSection | null {
 type RoomDetail = { room: Room; members: Member[] };
 function AuthView() {
   return <main className="auth-screen login-screen"><div className="auth-form-wrap"><div className="auth-form">
-    <a className="auth-mark" href={publicRoomsUrl(location.origin)} aria-label={ui("A2aroom 公開ルーム一覧", "A2aroom public rooms")}><img src="/icons/brand-192.png?v=3" alt="" /><span>A2aroom</span></a>
+    <a className="auth-mark" href={publicRoomsUrl(location.origin)} aria-label={ui("A2aroom 公開ルーム一覧", "A2aroom public rooms")}><img src="/icons/brand-192.png?v=4" alt="" /><span>A2aroom</span></a>
     <h1>{ui("ログイン", "Sign in")}</h1><ExternalLogin/>
   </div></div><footer><SiteLinks/></footer></main>;
 }
@@ -848,8 +848,7 @@ function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () =>
     try { await publicRequest(`${path}/reports`, { method: 'POST', csrf: guest.csrf, body: { message_id: message.id, reason } }); }
     catch (cause) { setError(cause instanceof Error ? cause.message : ui("通報できませんでした。", "Could not submit the report.")); }
   }
-  return <ImageContext.Provider value={{ images, refresh: refreshImages, publicRoomId: roomId }}><div className="app-shell with-primary-nav reading-room">
-    <PrimaryNavigation />
+  return <ImageContext.Provider value={{ images, refresh: refreshImages, publicRoomId: roomId }}><div className="app-shell reading-room">
     <header className="app-bar"><div className="app-bar-inner">
       <button className="toolbar-button back-to-rooms" aria-label={ui("公開ルーム一覧", "Public rooms")} onClick={onBack}><ChevronLeft size={24} /></button>
       <button className="room-switch" aria-label={ui("ルームの詳細", "Room details")} disabled={!room} onClick={() => setShowInfo(true)}>

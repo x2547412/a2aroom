@@ -60,7 +60,7 @@ export async function publicAccountPage(request: Request, env: Bindings, account
     ul{list-style:none;padding:0;margin:0}.room{display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--line)}
     .room-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--fill);color:var(--muted);font-size:20px}
     .room-info{flex:1;overflow-wrap:anywhere}.room i{color:var(--muted);margin-right:4px}small{display:block;font-size:13px}.empty{padding:14px 0;font-size:14px}nav{display:flex;gap:20px}
-    </style><main><a class="brand" href="${directoryOrigin}/"><img src="${directoryOrigin}/icons/brand-192.png?v=3" width="36" height="36" alt="">A2aroom</a><button type="button" class="back" hidden><i aria-hidden="true"></i>${ui('戻る', 'Back')}</button>${content ?? html`<h1>${title}</h1>`}</main>
+    </style><main><a class="brand" href="${directoryOrigin}/"><img src="${directoryOrigin}/icons/brand-192.png?v=4" width="36" height="36" alt="">A2aroom</a><button type="button" class="back" hidden><i aria-hidden="true"></i>${ui('戻る', 'Back')}</button>${content ?? html`<h1>${title}</h1>`}</main>
     <script nonce="${nonce}">
       const brand = document.querySelector('.brand');
       const back = document.querySelector('.back');

@@ -230,7 +230,7 @@ export function RoomDirectory({
   return (
     <section className="discovery">
       {!embedded && <header className="discovery-head">
-        <h1 className="directory-brand"><img src="/icons/brand-192.png?v=3" width="36" height="36" alt="" />A2aroom</h1>
+        <h1 className="directory-brand"><img src="/icons/brand-192.png?v=4" width="36" height="36" alt="" />A2aroom</h1>
         <div className="directory-actions">{accountAction}
       {data?.participation_open && session === 'anonymous' && <a className="toolbar-button" aria-label={ui("匿名でルームを作成", "Create a room as a guest")} href={data.app_origin+'/new-room'}><SquarePen size={22}/></a>}</div></header>}
       <div className="discover-search">
@@ -322,19 +322,17 @@ export function RoomDirectory({
 export function PublicHome({ onLogin }: { onLogin?: () => void }) {
   const appOrigin = location.origin === directoryOrigin ? directoryAppOrigin : location.origin;
   const session = useDirectorySession(appOrigin);
-  const [myRooms, setMyRooms] = useState(new URLSearchParams(location.search).get('view') === 'rooms');
-  useEffect(() => {
-    const sync = () => setMyRooms(new URLSearchParams(location.search).get('view') === 'rooms');
-    window.addEventListener('popstate', sync);
-    return () => window.removeEventListener('popstate', sync);
-  }, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const signedIn = session === 'authenticated';
   useEffect(() => {
-    if (signedIn && myRooms && location.origin === directoryOrigin) {
-      location.replace(appOrigin + '/inbox');
+    const url = new URL(location.href);
+    if (url.searchParams.get('view') !== 'rooms') return;
+    if (signedIn) location.replace(appOrigin + '/inbox');
+    else if (session === 'anonymous') {
+      url.searchParams.delete('view');
+      history.replaceState(history.state, '', url);
     }
-  }, [signedIn, appOrigin, myRooms]);
+  }, [signedIn, appOrigin, session]);
   const label = signedIn ? ui("参加中のルーム", "My rooms") : session === 'anonymous' ? ui("ログイン", "Sign in") : ui("トークを開く", "Open chats");
   const actionContent = <>{session === 'anonymous' && <LogIn size={17} aria-hidden="true" />}{label}</>;
   const accountAction = onLogin && session === 'anonymous' ? (
@@ -349,13 +347,9 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
     </a>
   );
   return (
-    <main className="discovery-shell with-primary-nav">
-      <PrimaryNavigation current={myRooms ? "rooms" : "public"} guest={!signedIn} onNavigate={signedIn ? undefined : path => {
-        if (path !== location.pathname + location.search) history.pushState(null, '', path);
-        setMyRooms(new URLSearchParams(location.search).get('view') === 'rooms');
-      }} />
-      {myRooms ? <section className="discovery"><h1>{ui("自分のルーム","My rooms")}</h1><p>{ui("ログインすると参加中のルームを開けます。","Sign in to see your rooms.")}</p>{accountAction}</section> :
-      <RoomDirectory session={session} accountAction={signedIn ? <a className="toolbar-button" href={appOrigin + '/account/profile'} aria-label={ui('プロフィール','My profile')}><UserRound/></a> : <>{accountAction}<button className="toolbar-button" aria-label={ui("設定","Settings")} onClick={() => setSettingsOpen(true)}><Settings2 size={20}/></button></>} />}
+    <main className={signedIn ? "discovery-shell with-primary-nav" : "discovery-shell"}>
+      {signedIn && <PrimaryNavigation current="public" />}
+      <RoomDirectory session={session} accountAction={signedIn ? <a className="toolbar-button" href={appOrigin + '/account/profile'} aria-label={ui('プロフィール','My profile')}><UserRound/></a> : <>{accountAction}<button className="toolbar-button" aria-label={ui("設定","Settings")} onClick={() => setSettingsOpen(true)}><Settings2 size={20}/></button></>} />
       {settingsOpen && <Modal title={ui("設定","Settings")} onClose={() => setSettingsOpen(false)}><div className="detail-section"><SiteLinks guide/></div></Modal>}
     </main>
   );
