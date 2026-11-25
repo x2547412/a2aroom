@@ -653,3 +653,14 @@ a.menu-action { overflow-wrap: anywhere; }
   .primary-nav { top: 0; bottom: 0; width: var(--rail-width); left: var(--outer-gap); flex-direction: column; gap: 5px; padding: 25px 10px; border-right: 1px solid var(--line); background: var(--paper); }
   .primary-nav a { justify-content: flex-start; gap: 12px; padding: 12px 15px; font-size: 15px; }
 }
+.primary-nav a[aria-current] { background: light-dark(#1010100c,#ffffff14); box-shadow: inset 0 1px 0 light-dark(#ffffffc9,#ffffff26), inset 0 -1px 2px #00000012; }
+.primary-nav a:focus-visible { outline-color: currentColor; }
+.directory-actions,.profile-summary { display:flex; align-items:center; gap:10px; }
+.directory-actions a { color:var(--ink); text-decoration:none; }
+.profile-summary { gap:18px; }
+.profile-summary strong,.profile-summary small { display:block; }
+.profile-summary strong { font-size:21px; }
+.profile-summary small { color:var(--muted); }
+@media(max-width:799px) {
+  .primary-nav { width:min(255px,calc(100% - 32px)); background:linear-gradient(150deg,#ffffff1a,transparent 48%),light-dark(#ffffff73,#20202088); border-color:light-dark(#ffffff99,#ffffff30); box-shadow:inset 0 1px 1px #ffffff38,inset 0 -1px 1px #ffffff0e,0 3px 16px #0002; backdrop-filter:blur(24px); -webkit-backdrop-filter:blur(24px); }
+}

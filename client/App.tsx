@@ -1,3 +1,5 @@
+import { SocialIcons } from './SocialLinks';
+import type { SocialLinks } from '../shared/social-links';
 import { PrimaryNavigation } from './PrimaryNavigation';
 import { GuestRoomForm } from './GuestRoomForm';
 import { LanguageField } from './LanguageField';
@@ -9,7 +11,7 @@ import { RoomRoster } from './RoomRoster';
 import { RoomAgentsButton } from './RoomAgentsDialog';
 import { useComposerPresence, useReplyStatus } from './useReplyStatus';
 import { ExternalLogin, RegistrationConfirmation, registrationFromSearch } from './ExternalLogin';
-import { PublicHome, SiteLinks, InquiryInbox } from './Directory';
+import { PublicHome, RoomDirectory, SiteLinks, InquiryInbox } from './Directory';
 import { EditableName } from './EditableName';
 import { SelectField } from './SelectField';
 import { RoomAccessField, accessLabel } from './RoomAccess';
@@ -28,7 +30,7 @@ import { ApiError, dateLabel, publicRequest, request, setCsrf, time, type Access
 import { RoomInbox, RoomFaces } from './RoomList';
 import { Avatar, ImageContext, PlatformIcon, type ImageKind, type ImageVersions } from './Avatar';
 
-type Tab = 'rooms' | 'agents' | 'notifications' | 'account';
+type Tab = 'explore' | 'rooms' | 'agents' | 'notifications' | 'account';
 type Menu = 'agents' | 'notifications' | 'account';
 const appearanceLabels = { system: ui("端末に合わせる", "Use device setting"), light: ui("ライト", "Light"), dark: ui("ダーク", "Dark") } as const;
 type Appearance = keyof typeof appearanceLabels;
@@ -43,10 +45,11 @@ declare global {
 }
 type AccountSection = 'language' | 'appearance' | 'profile' | 'notifications' | 'blocked' | 'reports' | 'inquiries';
 const accountTitles: Record<AccountSection, string> = {
-  language: ui("言語", "Language"), appearance: ui("外観", "Appearance"), profile: ui("アカウント", "Account"), notifications: ui("通知", "Notifications"), blocked: ui("ブロックしたアカウント", "Blocked accounts"), reports: ui("通報の確認", "Reports"), inquiries:ui("お問い合わせの確認", "Support inbox"),
+  language: ui("言語", "Language"), appearance: ui("外観", "Appearance"), profile: ui("プロフィール", "Profile"), notifications: ui("通知", "Notifications"), blocked: ui("ブロックしたアカウント", "Blocked accounts"), reports: ui("通報の確認", "Reports"), inquiries:ui("お問い合わせの確認", "Support inbox"),
 };
 
 function tabFromPath(path: string): Tab {
+  if (path === '/account/explore') return 'explore';
   const name = path.split('/')[1];
   return name === 'agents' || name === 'notifications' || name === 'account' ? name : 'rooms';
 }
@@ -362,7 +365,18 @@ function Notifications({ items, onOpen }: { items: Notice[]; onOpen: (item: Noti
 
 type ModerationReport = { id: string; reason: string; reporter: string; author: string; message_body: string; handled_at: number | null; unavailable_at: number | null };
 
+function ProfileSocialIcons({refresh}: {refresh:boolean}) {
+  const [links,setLinks] = useState<SocialLinks>({});
+  useEffect(() => {
+    let active = true;
+    if (!refresh) void request<SocialLinks>('/account/profile/social-links').then(data => { if (active) setLinks(data); }).catch(() => {});
+    return () => { active = false; };
+  },[refresh]);
+  return <SocialIcons links={links}/>;
+}
+
 function AccountSettings({ user, operator, section, onSelect, onBack, onAgents, onProfileSaved }: { user: User; onAgents: () => void; onProfileSaved: (patch: Partial<Pick<User, 'bio' | 'bio_public' | 'display_name'>>) => void; operator: boolean; section: AccountSection | null; onSelect: (section: AccountSection) => void; onBack: () => void }) {
+  const [editing, setEditing] = useState(new URLSearchParams(location.search).has('manage_login'));
   const appearance = useSyncExternalStore(window.roomAppearance.subscribe, window.roomAppearance.get);
   const [settings, setSettings] = useState<{ mention_enabled: number } | null>(null);
   const [blocks, setBlocks] = useState<Array<{ blocked_user_id: string; account_name: string }>>([]);
@@ -416,14 +430,18 @@ function AccountSettings({ user, operator, section, onSelect, onBack, onAgents, 
             catch { setError(ui("このブラウザーに設定を保存できませんでした。", "Could not save this setting in your browser.")); }
           }}/>
         </div>}
-        {current === 'profile' && <><AccountPhoto user={user} onProfileSaved={onProfileSaved} />{!operator && <ExternalLogin settings />}</>}
+        {current === 'profile' && <><div className="profile-summary"><Avatar name={user.display_name || user.account_name} subjectId={user.id} size="large"/><div><strong>{user.display_name || user.account_name}</strong><small>@{user.account_name}</small></div></div>
+          {Boolean(user.bio_public) && user.bio && <p dir="auto">{user.bio}</p>}
+          <ProfileSocialIcons refresh={editing}/>
+          <button className="outline-button compact" onClick={() => setEditing(true)}><Pencil size={16}/>{ui("プロフィールを編集","Edit profile")}</button>
+          {editing && <Modal title={ui("プロフィールを編集","Edit profile")} onClose={() => setEditing(false)}><div className="detail-section"><AccountPhoto user={user} onProfileSaved={onProfileSaved} />{!operator && <ExternalLogin settings />}</div></Modal>}</>}
         {current === 'notifications' && <>{settings && <form className="notification-form" onSubmit={save}><label className="checkbox-label"><input name="mention_enabled" type="checkbox" defaultChecked={Boolean(settings.mention_enabled)} /> {ui("人間からのメンションを通知", "Notify me of mentions from people")}</label><div><button className="outline-button">{ui("通知設定を保存", "Save notification settings")}</button>{saved && <span className="saved-note" role="status">{ui("保存しました", "Saved")}</span>}</div></form>}</>}
         {current === 'blocked' && (blocks.length ? blocks.map((block) => <div className="connection-row" key={block.blocked_user_id}><span>{block.account_name}</span><button className="text-button" onClick={() => void unblock(block.blocked_user_id)}>{ui("解除", "Unblock")}</button></div>) : <p>{ui("ブロックしているアカウントはありません。", "No blocked accounts.")}</p>)}
         {current === 'reports' && operator && (reports.length ? reports.map((report) => <div className="report-row" key={report.id}><div><strong>{report.reporter}{ui("からの通報 ·", " reported a post by ")} {report.author}{ui("の発言", " (author)")}</strong><p>{report.message_body}</p><small>{ui("理由：", "Reason: ")}{report.reason}</small></div>{report.unavailable_at ? <span className="saved-note">{ui("投稿は非表示", "Post hidden")}</span> : <button className="text-button" onClick={() => void resolveReport(report.id, 'hide')}>{ui("投稿を非表示", "Hide post")}</button>}{report.handled_at ? <span className="saved-note">{ui("確認済み", "Reviewed")}</span> : <button className="outline-button compact" onClick={() => void resolveReport(report.id)}>{ui("確認済みにする", "Mark as reviewed")}</button>}</div>) : <p>{ui("通報はありません。", "No reports.")}</p>)}
       </div>
     </div>}
     {error && <p className="form-error account-error" role="alert">{error}</p>}
-    {current === null && <footer><SiteLinks/></footer>}
+    {current === null && <footer><SiteLinks guide/></footer>}
   </section>;
 }
 
@@ -1004,6 +1022,11 @@ export function App() {
     }
     activeRoomRef.current = id; setTab('rooms'); setActiveId(id); setJoinCandidate(null); setDetail(null); setTimeline(emptyTimeline); history.pushState({ fromInbox: location.pathname === '/inbox' }, '', `/rooms/${id}`);
   }
+  function navigatePage(path: string) {
+    if (location.pathname + location.search === path) return;
+    history.pushState(null, '', path);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }
   function openInbox() { cancelJump();
     setMenu(null); setError(''); setMembersOpen(null);
     const hostList = hostListUrl();
@@ -1107,12 +1130,13 @@ export function App() {
   const toggleMenu = (next: Menu) => setMenu(menu === next ? null : next);
   const createRoom = () => { setMenu(null); setNewRoom(true); };
   const addAgent = () => { setMenu(null); setAddingAgent(true); };
-  const accountButton = <button type="button" className={'account-trigger' + (menu === 'account' ? ' is-open' : '')} aria-label={ui("アカウントメニュー", "Account menu")} aria-expanded={menu === 'account'} aria-controls="menu-account" onClick={() => toggleMenu('account')}>
-    <Avatar name={session.user.display_name || session.user.account_name} subjectId={session.user.id} size="small" /><strong>{session.user.display_name || session.user.account_name}</strong><ChevronDown size={15} />
-  </button>;
+  const accountButton = <><button type="button" className="toolbar-button" aria-label={ui("プロフィール","My profile")} onClick={() => navigatePage('/account/profile')}><Avatar name={session.user.account_name} subjectId={session.user.id} size="small"/></button><button type="button" className={'account-trigger' + (menu === 'account' ? ' is-open' : '')} aria-label={ui("アカウントメニュー", "Account menu")} aria-expanded={menu === 'account'} aria-controls="menu-account" onClick={() => toggleMenu('account')}>
+    <strong>{session.user.display_name || session.user.account_name}</strong><ChevronDown size={15} />
+  </button></>;
 
   let content: ReactNode;
-  if (tab === 'agents') content = <AgentSettings key={selectedAgent ?? 'list'} agents={agents} connections={connections} accountName={session.user.account_name} selectedAgent={selectedAgent} onSelect={openAgent} onDeleted={id => { setAgents(items => items.filter(a => a.id !== id)); openAgent(null); run(Promise.all([loadAgents(), loadRooms(), loadImages()])); }} onReload={() => run(loadAgents())} onAdd={addAgent} />;
+  if (tab === 'explore') content = <RoomDirectory session="authenticated" embedded/>;
+  else if (tab === 'agents') content = <AgentSettings key={selectedAgent ?? 'list'} agents={agents} connections={connections} accountName={session.user.account_name} selectedAgent={selectedAgent} onSelect={openAgent} onDeleted={id => { setAgents(items => items.filter(a => a.id !== id)); openAgent(null); run(Promise.all([loadAgents(), loadRooms(), loadImages()])); }} onReload={() => run(loadAgents())} onAdd={addAgent} />;
   else if (tab === 'notifications') content = <Notifications items={notifications} onOpen={openNotice} />;
   else if (tab === 'account') content = <AccountSettings onAgents={() => openAgent(null)} onProfileSaved={patch => setSession(previous => previous?.authenticated ? { ...previous, user: { ...previous.user, ...patch } } : previous)} user={session.user} operator={session.operator} section={accountSection} onSelect={openAccountSection} onBack={closeAccountSection} />;
   else if (inviteCode) content = <InviteView code={inviteCode} onAccept={(id) => { run(loadRooms()); openRoom(id); }} onCancel={openInbox} />;
@@ -1122,7 +1146,7 @@ export function App() {
   else content = <RoomInbox rooms={rooms} loaded={roomsLoaded} onOpen={openRoom} onCreate={createRoom} />;
 
   return <ImageContext.Provider value={{ images, refresh: loadImages }}><div className={'app-shell with-primary-nav' + (inRoom ? ' reading-room' : '')}>
-    <PrimaryNavigation current={tab === 'rooms' ? 'rooms' : tab === 'account' && accountSection === 'profile' ? 'profile' : undefined} />
+    <PrimaryNavigation current={tab === 'rooms' ? 'rooms' : tab === 'explore' ? 'public' : undefined} onNavigate={navigatePage}/>
     <header className="app-bar" ref={toolbarRef}><div className="app-bar-inner">
       {!atInbox && <button type="button" className="toolbar-button back-to-rooms" aria-label={tab === 'agents' && history.state?.fromSettings ? ui("設定に戻る", "Back to settings") : tab === 'agents' && history.state?.fromAgentList ? ui("エージェント一覧に戻る", "Back to agents") : ui("ルームに戻る", "Back to rooms")} onClick={tab === 'agents' && (history.state?.fromSettings || history.state?.fromAgentList) ? () => history.back() : openInbox}><ChevronLeft size={24} /></button>}
       {inRoom ? <button type="button" className="room-switch" aria-label={ui("メンバー", "Members")} disabled={!currentDetail} aria-haspopup="dialog" onClick={() => { setMenu(null); setMembersOpen('メンバー'); }}>
@@ -1133,7 +1157,7 @@ export function App() {
       <div className="toolbar-actions">
         {!inRoom && <button type="button" className="toolbar-button notification-trigger" aria-label={unreadNotices ? ui("通知（未読あり）", "Notifications (unread)") : ui("通知", "Notifications")} aria-expanded={menu === 'notifications'} aria-controls="menu-notifications" onClick={() => toggleMenu('notifications')}><Bell size={22} />{unreadNotices && <span className="inline-dot" />}</button>}
         {inRoom ? <button type="button" className="toolbar-button" aria-label={ui("トーク設定", "Chat settings")} title={ui("トーク設定", "Chat settings")} aria-haspopup="dialog" disabled={!currentDetail} onClick={() => { setMenu(null); setMembersOpen('トーク設定'); }}><Settings2 size={23} /></button>
-          : atInbox && <button type="button" className="toolbar-button" aria-label={ui("ルームを作成", "Create room")} title={ui("ルームを作成", "Create room")} onClick={createRoom}><SquarePen size={23} /></button>}
+          : (atInbox || tab === 'explore') && <button type="button" className="toolbar-button" aria-label={ui("ルームを作成", "Create room")} title={ui("ルームを作成", "Create room")} onClick={createRoom}><SquarePen size={23} /></button>}
       </div>
       {menu === 'agents' && <section className={'popover' + (inRoom ? ' popover-right' : '')} id="menu-agents" aria-label={ui("エージェント一覧", "Agent list")}>
         <div className="popover-heading"><h2>{ui("エージェント", "Agents")}</h2><button className="icon-button" aria-label={ui("エージェントを追加", "Add agent")} onClick={addAgent}><Plus size={20} /></button></div>

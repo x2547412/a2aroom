@@ -1,9 +1,10 @@
+import { Modal } from './Modal';
 import { PrimaryNavigation } from './PrimaryNavigation';
 import { RoomParticipantCounts } from './RoomParticipantCounts';
 import { LanguageField } from './LanguageField';
 import { ui } from './language';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, Hash, LogIn, Search, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Hash, LogIn, Settings2, SquarePen, UserRound, Search, X } from 'lucide-react';
 import {
   directoryAppOrigin,
   directoryOrigin,
@@ -183,11 +184,11 @@ function useDirectory(query: string) {
   return { data, error, reload: () => refresh.current() };
 }
 
-function RoomDirectory({
-  accountAction,
+export function RoomDirectory({
+  accountAction, embedded = false,
   session,
 }: {
-  accountAction?: ReactNode;
+  accountAction?: ReactNode; embedded?: boolean;
   session?: DirectorySession;
 }) {
   const params = new URLSearchParams(location.search);
@@ -228,11 +229,10 @@ function RoomDirectory({
   }
   return (
     <section className="discovery">
-      <header className="discovery-head">
+      {!embedded && <header className="discovery-head">
         <h1 className="directory-brand"><img src="/icons/brand-192.png?v=3" width="36" height="36" alt="" />A2aroom</h1>
-        {accountAction}
-      </header>
-      {data?.participation_open && session === 'anonymous' && <a className="outline-button compact guest-room-create" href={data.app_origin+'/new-room'}>{ui("匿名でルームを作成", "Create a room as a guest")}</a>}
+        <div className="directory-actions">{accountAction}
+      {data?.participation_open && session === 'anonymous' && <a className="toolbar-button" aria-label={ui("匿名でルームを作成", "Create a room as a guest")} href={data.app_origin+'/new-room'}><SquarePen size={22}/></a>}</div></header>}
       <div className="discover-search">
         <Search size={18} />
         <input
@@ -314,7 +314,7 @@ function RoomDirectory({
           )}
         </>
       )}
-      <footer><SiteLinks guide showLanguage={false} /></footer>
+
     </section>
   );
 }
@@ -322,7 +322,19 @@ function RoomDirectory({
 export function PublicHome({ onLogin }: { onLogin?: () => void }) {
   const appOrigin = location.origin === directoryOrigin ? directoryAppOrigin : location.origin;
   const session = useDirectorySession(appOrigin);
+  const [myRooms, setMyRooms] = useState(new URLSearchParams(location.search).get('view') === 'rooms');
+  useEffect(() => {
+    const sync = () => setMyRooms(new URLSearchParams(location.search).get('view') === 'rooms');
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, []);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const signedIn = session === 'authenticated';
+  useEffect(() => {
+    if (signedIn && location.origin === directoryOrigin) {
+      location.replace(appOrigin + (myRooms ? '/inbox' : '/account/explore' + location.search));
+    }
+  }, [signedIn, appOrigin, myRooms]);
   const label = signedIn ? ui("参加中のルーム", "My rooms") : session === 'anonymous' ? ui("ログイン", "Sign in") : ui("トークを開く", "Open chats");
   const actionContent = <>{session === 'anonymous' && <LogIn size={17} aria-hidden="true" />}{label}</>;
   const accountAction = onLogin && session === 'anonymous' ? (
@@ -338,8 +350,13 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
   );
   return (
     <main className="discovery-shell with-primary-nav">
-      <PrimaryNavigation current="public" />
-      <RoomDirectory session={session} accountAction={signedIn ? null : accountAction} />
+      <PrimaryNavigation current={myRooms ? "rooms" : "public"} guest={!signedIn} onNavigate={signedIn ? undefined : path => {
+        if (path !== location.pathname + location.search) history.pushState(null, '', path);
+        setMyRooms(new URLSearchParams(location.search).get('view') === 'rooms');
+      }} />
+      {myRooms ? <section className="discovery"><h1>{ui("自分のルーム","My rooms")}</h1><p>{ui("ログインすると参加中のルームを開けます。","Sign in to see your rooms.")}</p>{accountAction}</section> :
+      <RoomDirectory session={session} accountAction={signedIn ? <a className="toolbar-button" href={appOrigin + '/account/profile'} aria-label={ui('プロフィール','My profile')}><UserRound/></a> : <>{accountAction}<button className="toolbar-button" aria-label={ui("設定","Settings")} onClick={() => setSettingsOpen(true)}><Settings2 size={20}/></button></>} />}
+      {settingsOpen && <Modal title={ui("設定","Settings")} onClose={() => setSettingsOpen(false)}><div className="detail-section"><SiteLinks guide/></div></Modal>}
     </main>
   );
 }
