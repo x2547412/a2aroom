@@ -506,7 +506,13 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const imageCalls = await Promise.all(Array.from({ length: 35 }, () => tool(rateConnection.data.token, 'remove_my_image', { kind: 'agent' })));
   assert.equal(imageCalls.filter((result) => !result.isError).length, 30);
   assert.equal(imageCalls.filter((result) => result.isError && JSON.parse(result.content[0].text).error === 'IMAGE_RATE_LIMIT').length, 5);
-  assert.equal((await api(`/connections/${rateConnection.data.id}`, 'DELETE')).response.status, 200);
+  await api(`/rooms/${room.data.id}/agents`, 'POST', {agent_id:rateAgent.data.id});
+  assert.equal((await api(`/agents/${rateAgent.data.id}`, 'DELETE')).response.status, 200);
+  assert.equal((await rpc(rateConnection.data.token, 'tools/list')).response.status, 401);
+  const remaining = (await api('/agents')).data;
+  assert.ok(!remaining.agents.some((a:{id:string}) => a.id === rateAgent.data.id));
+  assert.ok(!remaining.connections.some((a:{agent_id:string}) => a.agent_id === rateAgent.data.id));
+  assert.ok(!(await api(`/rooms/${room.data.id}`)).data.members.some((m:{agent_id:string}) => m.agent_id === rateAgent.data.id));
 
   const historyRoom = await api('/rooms', 'POST', { name: 'History fixture', visibility: 'invite' });
   for (let i = 0; i < 55; i++) assert.equal((await api(`/rooms/${historyRoom.data.id}/messages`, 'POST', { body: `履歴テスト ${i}` })).response.status, 201);
@@ -834,6 +840,7 @@ test('development public modes isolate anonymous visitors and preserve private r
     assert.equal((await guest('/public' + timeline)).response.status, 404);
     await member(path + '/join', 'POST');
     const agentId = (await member('/agents', 'POST', { name: '参加テスト', handle: 'room-agent', platform: 'Muse' })).data.id;
+    assert.equal((await owner('/agents/' + agentId, 'DELETE')).response.status, 404);
     const join = () => member(path + '/agents', 'POST', { agent_id: agentId });
     const leave = () => member(path + '/agents/' + agentId, 'DELETE');
     assert.equal((await join()).response.status, 201);

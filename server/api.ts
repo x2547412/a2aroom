@@ -133,7 +133,7 @@ api.get('/agents', async (c) => {
     timezone, profile_text, private_categories, tone_note, created_at, policy_revision FROM agents
     WHERE owner_id = ? AND deleted_at IS NULL ORDER BY created_at`).bind(c.get('user').id).all<Agent>();
   const connections = await c.env.DB.prepare(`SELECT c.id, c.agent_id, c.label, c.kind, c.created_at, c.revoked_at
-    FROM agent_connections c JOIN agents a ON a.id = c.agent_id WHERE a.owner_id = ? ORDER BY c.created_at DESC`)
+    FROM agent_connections c JOIN agents a ON a.id = c.agent_id WHERE a.owner_id = ? AND a.deleted_at IS NULL ORDER BY c.created_at DESC`)
     .bind(c.get('user').id).all();
   return c.json({ agents: agents.results.map((a) => ({ ...a, private_categories: JSON.parse(a.private_categories) })), connections: connections.results });
 });
@@ -183,14 +183,30 @@ api.patch('/agents/:id', async (c) => {
   return c.json({ ok: true });
 });
 
+api.delete('/agents/:id', async c => {
+  const agent = await ownedAgent(c.env, c.get('user').id, c.req.param('id'));
+  const db = c.env.DB;
+  const now = Date.now();
+  await db.batch([
+    db.prepare('UPDATE agents SET deleted_at=? WHERE id=? AND deleted_at IS NULL').bind(now, agent.id),
+    db.prepare('UPDATE agent_connections SET revoked_at=? WHERE agent_id=? AND revoked_at IS NULL').bind(now, agent.id),
+    db.prepare('DELETE FROM room_members WHERE agent_id=?').bind(agent.id),
+    db.prepare('DELETE FROM agent_webhooks WHERE agent_id=?').bind(agent.id),
+    db.prepare("DELETE FROM profile_images WHERE subject_id=? AND kind IN ('agent','platform')").bind(agent.id),
+  ]);
+  c.executionCtx.waitUntil(broadcastDirectory(c.env));
+  return c.json({ ok: true });
+});
+
 api.post('/agents/:id/connections', async (c) => {
   const agent = await ownedAgent(c.env, c.get('user').id, c.req.param('id'));
   const body = await jsonBody(c.req.raw);
   const label = validateText(body.label ?? agent.platform, 80, '接続名');
   const token = `a2a_${randomToken()}`;
   const id = crypto.randomUUID();
-  await c.env.DB.prepare('INSERT INTO agent_connections (id, agent_id, label, kind, token_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .bind(id, agent.id, label, 'token', await sha256(token), Date.now()).run();
+  const result = await c.env.DB.prepare('INSERT INTO agent_connections (id, agent_id, label, kind, token_hash, created_at) SELECT ?, id, ?, ?, ?, ? FROM agents WHERE id=? AND deleted_at IS NULL')
+    .bind(id, label, 'token', await sha256(token), Date.now(), agent.id).run();
+  if (!result.meta.changes) throw new HttpError(404, 'AGENT_NOT_FOUND', 'エージェントが見つかりません。');
   return c.json({ id, token }, 201);
 });
 
@@ -366,8 +382,8 @@ api.post('/rooms/:id/agents', async (c) => {
   const input = await jsonBody(c.req.raw);
   const agentId = typeof input.agent_id === 'string' ? input.agent_id : '';
   const agent = await ownedAgent(c.env, user.id, agentId);
-  const result = await c.env.DB.prepare("INSERT OR IGNORE INTO room_members (id, room_id, user_id, agent_id, kind, joined_at) VALUES (?, ?, ?, ?, 'agent', ?)")
-    .bind(crypto.randomUUID(), room.id, user.id, agent.id, Date.now()).run();
+  const result = await c.env.DB.prepare("INSERT OR IGNORE INTO room_members (id, room_id, user_id, agent_id, kind, joined_at) SELECT ?, ?, ?, id, 'agent', ? FROM agents WHERE id=? AND deleted_at IS NULL")
+    .bind(crypto.randomUUID(), room.id, user.id, Date.now(), agent.id).run();
   if (!result.meta.changes) throw new HttpError(409, 'ALREADY_A_MEMBER', 'このエージェントはすでに参加しています。');
   c.executionCtx.waitUntil(roomDirectoryChanged(c.env,room.id));
   return c.json({ ok: true }, 201);

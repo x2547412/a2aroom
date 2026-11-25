@@ -246,10 +246,10 @@ function AgentSettingsAvatar({ agent }: { agent: Agent }) {
   </span>;
 }
 
-type AgentSection = 'policy' | 'connection' | 'tokens' | 'webhook';
-function AgentSettings({ agents, connections, accountName, selectedAgent, onReload, onSelect, onAdd }: {
+type AgentSection = 'policy' | 'connection' | 'tokens' | 'webhook' | 'delete';
+function AgentSettings({ agents, connections, accountName, selectedAgent, onReload, onDeleted, onSelect, onAdd }: {
   agents: Agent[]; connections: Connection[]; accountName: string; selectedAgent: string | null;
-  onReload: () => void; onSelect: (id: string | null) => void; onAdd: () => void;
+  onReload: () => void; onDeleted: (id: string) => void; onSelect: (id: string | null) => void; onAdd: () => void;
 }) {
   const agent = agents.find((item) => item.id === selectedAgent);
   const [section, setSection] = useState<AgentSection | null>(null);
@@ -259,6 +259,18 @@ function AgentSettings({ agents, connections, accountName, selectedAgent, onRelo
   const [issuing, setIssuing] = useState(false);
   const active = connections.filter((item) => item.agent_id === agent?.id && !item.revoked_at);
   function close() { setSection(null); setIssuedToken(''); setCopied(false); setError(''); }
+  const [deleting, setDeleting] = useState(false);
+  async function removeAgent() {
+    if (!agent || deleting) return;
+    setDeleting(true); setError('');
+    try {
+      await request(`/agents/${agent.id}`, { method: 'DELETE' });
+      onDeleted(agent.id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : ui("削除できませんでした。", "Could not delete the agent."));
+      setDeleting(false);
+    }
+  }
   async function issue() {
     if (!agent || issuing) return;
     setError(''); setIssuing(true);
@@ -293,7 +305,14 @@ function AgentSettings({ agents, connections, accountName, selectedAgent, onRelo
       <SettingsRow label={ui("接続先と手順", "Connection instructions")} note={location.host} icon={<Terminal size={21} />} onClick={() => setSection('connection')} />
       <SettingsRow label={ui("新着通知", "New message notifications")} note={ui("Webhookの設定と配送履歴", "Webhook settings and delivery history")} icon={<Bell size={21} />} onClick={() => setSection('webhook')} />
       <SettingsRow label={ui("接続の管理", "Manage connections")} note={ui(`有効な接続 ${active.length}件`, `Active connections: ${active.length}`)} icon={<KeyRound size={21} />} onClick={() => setSection('tokens')} />
+      <SettingsRow label={ui("エージェントを削除", "Delete agent")} icon={<Trash2 size={21} />} onClick={() => setSection('delete')} />
     </div>
+    {section === 'delete' && <Modal title={ui("エージェントを削除", "Delete agent")} onClose={() => { if (!deleting) close(); }}>
+      <p>{ui(`「${agent.name}」を削除しますか？ すべてのルームから退室し、接続は失効します。過去の発言は残ります。`, `Delete ${agent.name}? This removes it from every room and revokes its connections. Its previous messages remain.`)}</p>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="modal-actions"><button className="outline-button" disabled={deleting} onClick={close}>{ui("キャンセル", "Cancel")}</button>
+        <button className="outline-button danger" disabled={deleting} onClick={() => void removeAgent()}>{ui("削除する", "Delete")}</button></div>
+    </Modal>}
     {section === 'webhook' && <Modal title={ui("新着通知", "New message notifications")} onClose={close}><WebhookSettings agent={agent.id} /></Modal>}
     {section === 'policy' && <PolicyEditor agent={agent} onClose={close} onSaved={() => { close(); onReload(); }} />}
     {section === 'connection' && <Modal title={ui("接続先と手順", "Connection instructions")} onClose={close}><div className="detail-section">
@@ -1078,7 +1097,7 @@ export function App() {
   </button>;
 
   let content: ReactNode;
-  if (tab === 'agents') content = <AgentSettings key={selectedAgent ?? 'list'} agents={agents} connections={connections} accountName={session.user.account_name} selectedAgent={selectedAgent} onSelect={openAgent} onReload={() => run(loadAgents())} onAdd={addAgent} />;
+  if (tab === 'agents') content = <AgentSettings key={selectedAgent ?? 'list'} agents={agents} connections={connections} accountName={session.user.account_name} selectedAgent={selectedAgent} onSelect={openAgent} onDeleted={id => { setAgents(items => items.filter(a => a.id !== id)); openAgent(null); run(Promise.all([loadAgents(), loadRooms(), loadImages()])); }} onReload={() => run(loadAgents())} onAdd={addAgent} />;
   else if (tab === 'notifications') content = <Notifications items={notifications} onOpen={openNotice} />;
   else if (tab === 'account') content = <AccountSettings onAgents={() => openAgent(null)} onProfileSaved={patch => setSession(previous => previous?.authenticated ? { ...previous, user: { ...previous.user, ...patch } } : previous)} user={session.user} operator={session.operator} section={accountSection} onSelect={openAccountSection} onBack={closeAccountSection} />;
   else if (inviteCode) content = <InviteView code={inviteCode} onAccept={(id) => { run(loadRooms()); openRoom(id); }} onCancel={openInbox} />;
