@@ -4,7 +4,7 @@ import { PrimaryNavigation } from './PrimaryNavigation';
 import { GuestRoomForm } from './GuestRoomForm';
 import { LanguageField } from './LanguageField';
 import { languageOptions, setting, locale, ui } from './language';
-import { isAccountOrigin, directoryOrigin, directoryAppOrigin, publicRoomsUrl } from '../shared/directory';
+import { isAccountOrigin, directoryOrigin, directoryAppOrigin, directoryRoomPath, roomDirectoryReturn, publicRoomsUrl } from '../shared/directory';
 import { emptyTimeline, isMessage, prependTimeline, timelinePath, updateTimeline, type TimelineItem, type TimelinePage } from './timeline';
 import { MessageToast } from './MessageToast';
 import { RoomRoster } from './RoomRoster';
@@ -735,7 +735,8 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
     </div>
     <div className="composer-area" ref={composerArea}>{!canSend ? <div className="guest-join"><div className="guest-join-actions">
       <button className="primary-button" disabled={joining} onClick={onJoin}>{joining ? ui("参加中…", "Joining…") : ui("匿名で参加する", "Join anonymously")}</button>
-      <a className="outline-button" href={(location.origin === directoryOrigin ? directoryAppOrigin : '') + '/?login=1&next=' + encodeURIComponent('/rooms/' + detail.room.id)}>{ui("ログインして参加", "Sign in to join")}</a>
+      <a className="outline-button" href={(location.origin === directoryOrigin ? directoryAppOrigin : '') + '/?login=1&next=' + encodeURIComponent(location.origin === directoryOrigin || new URLSearchParams(location.search).get('from') === 'public'
+        ? directoryRoomPath(detail.room.id, 'public', new URLSearchParams(location.search).get('tag')) : '/rooms/' + detail.room.id)}>{ui("ログインして参加", "Sign in to join")}</a>
     </div><small><a href="/terms">{ui("利用規約", "Terms of Service")}</a>{ui("に同意して参加します。", " apply when you join.")} <a href="/privacy">{ui("プライバシーポリシー", "Privacy Policy")}</a></small></div> :
       <form className="composer" onSubmit={submit}>
         {reply && <div className="reply-preview"><Reply size={16} /><span><strong>{authorName(reply)}{ui("に返信", " (reply)")}</strong>{reply.body}</span><button type="button" disabled={busy} aria-label={ui("返信をやめる", "Cancel reply")} onClick={() => setReply(null)}><X size={16} /></button></div>}
@@ -922,7 +923,7 @@ function PublicApp({ initialRoom, onLogin }: { initialRoom: string | null; onLog
   }, [redirectHome, directoryUrl]);
   if (location.pathname === '/new-room') return <GuestRoomForm/>;
   if (redirectHome) return null;
-  function back() { location.assign(hostListUrl() ?? directoryUrl); }
+  function back() { location.assign(hostListUrl() ?? roomDirectoryReturn(location.origin, location.search) ?? directoryUrl); }
   if (roomId) return <PublicChat key={roomId} roomId={roomId} onBack={back} onLogin={onLogin} />;
   return <PublicHome onLogin={onLogin}/>;
 }
@@ -1046,8 +1047,8 @@ export function App() {
   }
   function openInbox() { cancelJump();
     setMenu(null); setError(''); setMembersOpen(null);
-    const hostList = hostListUrl();
-    if (hostList) { location.assign(hostList); return; }
+    const returnUrl = hostListUrl() ?? roomDirectoryReturn(location.origin, location.search);
+    if (returnUrl) { location.replace(returnUrl); return; }
     if (history.state?.fromInbox) { history.back(); return; }
     activeRoomRef.current = null;
     setActiveId(null); setInviteCode(null); setDetail(null); setJoinCandidate(null); setTab('rooms');
@@ -1152,7 +1153,7 @@ export function App() {
   </button></>;
 
   let content: ReactNode;
-  if (tab === 'explore') content = <RoomDirectory session="authenticated" embedded/>;
+  if (tab === 'explore') content = <RoomDirectory session="authenticated" embedded onOpenRoom={openRoom}/>;
   else if (tab === 'agents') content = <AgentSettings key={selectedAgent ?? 'list'} agents={agents} connections={connections} accountName={session.user.account_name} selectedAgent={selectedAgent} onSelect={openAgent} onDeleted={id => { setAgents(items => items.filter(a => a.id !== id)); openAgent(null); run(Promise.all([loadAgents(), loadRooms(), loadImages()])); }} onReload={() => run(loadAgents())} onAdd={addAgent} />;
   else if (tab === 'notifications') content = <Notifications items={notifications} onOpen={openNotice} />;
   else if (tab === 'account') content = <AccountSettings onAgents={() => openAgent(null)} onProfileSaved={patch => setSession(previous => previous?.authenticated ? { ...previous, user: { ...previous.user, ...patch } } : previous)} user={session.user} operator={session.operator} section={accountSection} onSelect={openAccountSection} onBack={closeAccountSection} />;

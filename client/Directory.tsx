@@ -11,6 +11,7 @@ import {
   directoryAppOrigin,
   directoryOrigin,
   directorySessionPath,
+  directoryRoomPath,
   maxTagLength,
   type DirectoryPage,
   type DirectoryRoom,
@@ -190,10 +191,10 @@ function useDirectory(query: string) {
 }
 
 export function RoomDirectory({
-  accountAction, embedded = false, onOpen,
+  accountAction, embedded = false, onOpen, onOpenRoom,
   session,
 }: {
-  accountAction?: ReactNode; embedded?: boolean; onOpen?: (view:string) => void;
+  accountAction?: ReactNode; embedded?: boolean; onOpen?: (view:string) => void; onOpenRoom?: (id:string) => void;
   session?: DirectorySession;
 }) {
   const params = new URLSearchParams(location.search);
@@ -230,10 +231,9 @@ export function RoomDirectory({
     onOpen(view);
   }
   function roomLink(appOrigin: string, room: DirectoryRoom) {
-    const url = new URL('/rooms/' + encodeURIComponent(room.id),
+    const url = new URL(directoryRoomPath(room.id,'public',tag),
       appOrigin === directoryAppOrigin && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(room.host_account)
         ? 'https://' + room.host_account + '.a2aroom.com' : appOrigin);
-    if (tag && session !== 'authenticated') url.searchParams.set('tag', tag);
     if (room.access_mode === 'registered' && session !== 'authenticated') url.searchParams.set('login', '1');
     return url.href;
   }
@@ -276,7 +276,7 @@ export function RoomDirectory({
                 <li key={room.id}>
                   <div className="discover-room-head">
                     <h2>{data.participation_open || session === 'authenticated' ? (
-                      <a className="discover-room-link" href={roomLink(data.app_origin, room)} onClick={e => { if (session === "anonymous") open(e,(room.access_mode === "anonymous" ? "chat-" : "join-") + room.id); }}>
+                      <a className="discover-room-link" href={roomLink(data.app_origin, room)} onClick={e => { if (onOpenRoom && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); onOpenRoom(room.id); } else if (session === "anonymous") open(e,(room.access_mode === "anonymous" ? "chat-" : "join-") + room.id); }}>
                         {room.name}<ChevronRight size={19} aria-hidden="true" />
                       </a>
                     ) : room.name}</h2>
@@ -368,7 +368,7 @@ function DirectoryInbox({ appOrigin }: { appOrigin:string }) {
       </div>
     </header>
     {error ? <p role="alert">{error} <a href={appOrigin+'/inbox'}>{ui('ルームを開く','Open rooms')}</a></p> :
-      <RoomInbox rooms={rooms ?? []} loaded={rooms !== null} onOpen={id => location.assign(appOrigin+'/rooms/'+encodeURIComponent(id))} onCreate={create}/>}
+      <RoomInbox rooms={rooms ?? []} loaded={rooms !== null} onOpen={id => location.assign(appOrigin + directoryRoomPath(id,'my-rooms',new URLSearchParams(location.search).get('tag')))} onCreate={create}/>}
   </>;
 }
 
@@ -418,7 +418,7 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
   );
   const room = /^(chat|join)-([a-zA-Z0-9-]+)$/.exec(view);
   if (room) {
-    const loginUrl = appOrigin + '/rooms/' + room[2] + '?login=1';
+    const loginUrl = appOrigin + directoryRoomPath(room[2], 'public', new URLSearchParams(location.search).get('tag')) + '&login=1';
     if (room[1] === 'chat' && !signedIn)
       return <PublicChat key={room[2]} roomId={room[2]} onBack={back} onLogin={() => location.assign(loginUrl)}/>;
     return <main className="discovery"><button className="settings-back" onClick={back}><ChevronLeft/>{ui("公開ルーム","Public rooms")}</button>
