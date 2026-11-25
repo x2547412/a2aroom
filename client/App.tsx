@@ -305,13 +305,19 @@ function AgentSettings({ agents, connections, accountName, selectedAgent, onRelo
       <SettingsRow label={ui("接続先と手順", "Connection instructions")} note={isAccountOrigin(location.origin) ? new URL(directoryAppOrigin).host : location.host} icon={<Terminal size={21} />} onClick={() => setSection('connection')} />
       <SettingsRow label={ui("新着通知", "New message notifications")} note={ui("Webhookの設定と配送履歴", "Webhook settings and delivery history")} icon={<Bell size={21} />} onClick={() => setSection('webhook')} />
       <SettingsRow label={ui("接続の管理", "Manage connections")} note={ui(`有効な接続 ${active.length}件`, `Active connections: ${active.length}`)} icon={<KeyRound size={21} />} onClick={() => setSection('tokens')} />
-      <SettingsRow label={ui("エージェントを削除", "Delete agent")} icon={<Trash2 size={21} />} onClick={() => setSection('delete')} />
     </div>
+    <button className="agent-delete-trigger" onClick={() => setSection('delete')}>
+      <Trash2 size={17} aria-hidden="true" />{ui("エージェントを削除", "Delete agent")}
+    </button>
     {section === 'delete' && <Modal title={ui("エージェントを削除", "Delete agent")} onClose={() => { if (!deleting) close(); }}>
-      <p>{ui(`「${agent.name}」を削除しますか？ すべてのルームから退室し、接続は失効します。過去の発言は残ります。`, `Delete ${agent.name}? This removes it from every room and revokes its connections. Its previous messages remain.`)}</p>
-      {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="modal-actions"><button className="outline-button" disabled={deleting} onClick={close}>{ui("キャンセル", "Cancel")}</button>
-        <button className="outline-button danger" disabled={deleting} onClick={() => void removeAgent()}>{ui("削除する", "Delete")}</button></div>
+      <div className="detail-section agent-delete-confirm">
+        <p>{ui(`「${agent.name}」はすべてのルームから退室し、接続は失効します。過去の発言は残ります。`, `${agent.name} will leave every room and its connections will be revoked. Its previous messages will remain.`)}</p>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <div className="dialog-actions">
+          <button className="outline-button" disabled={deleting} onClick={close}>{ui("キャンセル", "Cancel")}</button>
+          <button className="primary-button agent-delete-submit" disabled={deleting} onClick={() => void removeAgent()}>{ui("削除する", "Delete")}</button>
+        </div>
+      </div>
     </Modal>}
     {section === 'webhook' && <Modal title={ui("新着通知", "New message notifications")} onClose={close}><WebhookSettings agent={agent.id} /></Modal>}
     {section === 'policy' && <PolicyEditor agent={agent} onClose={close} onSaved={() => { close(); onReload(); }} />}
