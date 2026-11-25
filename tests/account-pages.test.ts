@@ -9,6 +9,7 @@ test('account subdomains expose only the current non-guest ID and its listed pub
   const bundle = await build({entryPoints:['server/index.ts'], write:false, bundle:true, format:'esm', platform:'browser', external:['cloudflare:*','node:*']});
   const worker = new Miniflare(convertV4MiniflareOptions({modules:true, script:bundle.outputFiles[0].text,
     compatibilityDate:'2026-11-19', compatibilityFlags:['nodejs_compat'], d1Databases:['DB'],
+    serviceBindings: { ASSETS: () => new Response('workspace application shell') },
     bindings:{ENVIRONMENT:'production', PRIVATE_BETA:'false', PUBLIC_ACCESS:'true', OWNER_ACCOUNT:'takatoshi',
       PUBLIC_ORIGIN:'https://app.a2aroom.com', DIRECTORY_ORIGIN:'https://a2aroom.com'}}));
   t.after(() => worker.dispose());
@@ -77,6 +78,30 @@ test('account subdomains expose only the current non-guest ID and its listed pub
   assert.equal((await session(base)).user?.account_name,'alice');
   assert.equal((await session('https://bob.a2aroom.com')).authenticated,false);
   assert.equal((await worker.dispatchFetch(base+'/api/rooms/4',{headers:{Cookie:cookie}})).status,403);
+  for (const headers of [{}, {Cookie: cookie}] as Record<string,string>[]) {
+    const legacy = await worker.dispatchFetch(base+'/inbox?tab=public&tag=music', {headers, redirect:'manual'});
+    assert.equal(legacy.headers.get('Location'), 'https://a2aroom.com/?tag=music');
+  }
+  const ownerInbox = await worker.dispatchFetch(base+'/inbox', {headers:{Cookie:cookie}});
+  assert.equal(await ownerInbox.text(), 'workspace application shell');
+  assert.equal(ownerInbox.headers.get('Cache-Control'), 'no-store');
+  const publicInbox = await worker.dispatchFetch(base+'/inbox?page=2');
+  assert.equal(publicInbox.status, 200);
+  assert.match(await publicInbox.text(), /Listed &amp; visible/);
+  const otherInbox = await worker.dispatchFetch('https://bob.a2aroom.com/inbox', {headers:{Cookie:cookie}});
+  const listed = await otherInbox.text();
+  assert.match(listed, /Other host/);
+  assert.doesNotMatch(listed, /Secret|Unlisted|Listed &amp; visible|workspace application shell/);
+  assert.equal((await worker.dispatchFetch('https://nobody.a2aroom.com/inbox')).status, 404);
+  const checkOwner = (origin: string, signedIn = true) => worker.dispatchFetch(canonical+'/api/workspace/owner', {
+    headers: {Origin: origin, Cookie: signedIn ? '__Host-a2aroom_session=test-browser' : ''},
+  });
+  const owner = await checkOwner(base);
+  assert.deepEqual(await owner.json(), {owner:true});
+  assert.equal(owner.headers.get('Access-Control-Allow-Origin'), base);
+  assert.deepEqual(await (await checkOwner('https://bob.a2aroom.com')).json(), {owner:false});
+  assert.deepEqual(await (await checkOwner(base,false)).json(), {owner:false});
+  assert.equal((await checkOwner('https://example.test')).status, 403);
   const logout=await worker.dispatchFetch(base+'/api/logout',{method:'POST',headers:{Cookie:cookie,Origin:base,'X-CSRF-Token':'csrf'}});
   assert.equal(logout.status,200);
   assert.equal((await session(base)).authenticated,false);

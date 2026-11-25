@@ -669,3 +669,16 @@ a.menu-action { overflow-wrap: anywhere; }
 .settings-links { margin-top:24px; }
 .settings-links a { color:var(--ink); text-decoration:none; }
 .directory-inbox > .inbox { height:auto; overflow:visible; padding:8px 0; }
+
+.directory-account-menu { position: relative; }
+.directory-account-menu .popover { z-index: 8; right: 0; left: auto; width: min(208px, 70vw); }
+.account-bar-title { min-width: 0; margin: 0; font-size: 20px; line-height: 1.3; overflow-wrap: anywhere; }
+.own-profile { display: grid; gap: 12px; padding-block: 0; border-top: 0; }
+.own-profile .profile-summary { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 14px; }
+.profile-summary > div { min-width: 0; overflow-wrap: anywhere; }
+.own-profile .social-links { justify-content: flex-start; margin-left: -8px; }
+.own-profile > p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .own-profile .profile-summary { grid-template-columns: auto minmax(0,1fr); }
+  .own-profile .profile-edit { grid-column: 1 / -1; justify-self: start; }
+}

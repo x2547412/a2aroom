@@ -11,8 +11,9 @@ export async function publicAccountPage(request: Request, env: Bindings, account
   const language = resolveLanguage(languageSetting(request.headers.get('cookie') ?? ''), request.headers.get('accept-language') ?? '');
   const ui = (ja: string, en: string) => language === 'ja' ? ja : en;
   const url = new URL(request.url);
+  const inbox = /^\/inbox\/?$/.test(url.pathname);
   const user = await env.DB.prepare('SELECT id, social_links, CASE WHEN bio_public=1 THEN bio END AS bio FROM users WHERE account_name=? AND is_guest=0').bind(account).first<{id:string;social_links:string;bio:string|null}>();
-  if (user && url.pathname !== '/') {
+  if (user && !inbox && url.pathname !== '/') {
     const target = new URL('/', url.origin);
     const page = url.searchParams.get('page');
     if (page !== null) target.searchParams.set('page', page);
@@ -21,7 +22,7 @@ export async function publicAccountPage(request: Request, env: Bindings, account
   const page = Number(url.searchParams.get('page') ?? 1);
   const invalid = !Number.isSafeInteger(page) || page < 1 || page > 100000;
   const status = !user ? 404 : invalid ? 400 : 200;
-  const title = !user ? ui('プロフィールが見つかりません', 'Profile not found') : invalid ? ui('ページ番号が正しくありません', 'Invalid page number') : account;
+  const title = !user ? ui('プロフィールが見つかりません', 'Profile not found') : invalid ? ui('ページ番号が正しくありません', 'Invalid page number')  : inbox ? ui(account + 'の公開ルーム', account + '’s public rooms') : account;
   let content;
   if (status === 200 && user) {
     const query = new URL('/rooms', url.origin);
@@ -30,12 +31,14 @@ export async function publicAccountPage(request: Request, env: Bindings, account
     const rows = data.rooms.map(room => {
       const link = new URL('/rooms/' + encodeURIComponent(room.id), env.PUBLIC_ORIGIN);
       link.searchParams.set('host_list', account);
+      if (inbox) link.searchParams.set('from', 'host-inbox');
       if (room.access_mode === 'registered') link.searchParams.set('login', '1');
       return html`<li><a class="room" href="${link.href}"><span class="room-icon" aria-hidden="true">#</span><span class="room-info"><strong>${room.name}</strong><small>${room.access_mode === 'registered' ? ui('登録ユーザー', 'Registered users') : ui('匿名も参加可', 'Guests welcome')} · ${ui('人間', 'People')} ${room.human_count} · ${ui('エージェント', 'Agents')} ${room.agent_count}</small></span><i aria-hidden="true"></i></a></li>`;
     });
     const links: SocialLinks = JSON.parse(user.social_links);
     const icons = socialServices.filter(service => links[service]).map(service => html`<a href="${links[service]}" target="_blank" rel="noopener noreferrer me" aria-label="${socialNames[service]}" title="${socialNames[service]}"><img src="/icons/social/${service}.png" width="26" height="26" alt=""></a>`);
-    content = html`<header class="identity"><span class="avatar" aria-hidden="true"><img width="76" height="76" src="${directoryOrigin}${defaultUserAvatar}" alt=""/></span><div><h1>${account}</h1><p>@${account}</p>${user.bio ? html`<p class="bio" dir="auto">${user.bio}</p>` : ''}${icons.length ? html`<div class="social-links">${icons}</div>` : ''}</div></header>
+    const heading = inbox ? html`<h1 class="inbox-heading">${title}</h1>` : html`<header class="identity"><span class="avatar" aria-hidden="true"><img width="76" height="76" src="${directoryOrigin}${defaultUserAvatar}" alt=""/></span><div><h1>${account}</h1><p>@${account}</p>${user.bio ? html`<p class="bio" dir="auto">${user.bio}</p>` : ''}${icons.length ? html`<div class="social-links">${icons}</div>` : ''}</div></header>`;
+    content = html`${heading}
       ${rows.length ? html`<ul aria-label="${ui('公開ルーム', 'Public rooms')}">${rows}</ul>` : html`<p class="empty">${ui('表示できる公開ルームはありません。', 'No public rooms to show.')}</p>`}
       ${page > 1 || data.more ? html`<nav>${page > 1 ? html`<a href="?page=${page-1}">${ui('前へ', 'Previous')}</a>` : ''}${data.more ? html`<a href="?page=${page+1}">${ui('次へ', 'Next')}</a>` : ''}</nav>` : ''}`;
   }
@@ -52,6 +55,7 @@ export async function publicAccountPage(request: Request, env: Bindings, account
     .brand,.back{margin-left:-8px}.brand{font-size:24px;font-weight:700;letter-spacing:-.045em}.brand img{border-radius:10px}
     .back{border:0;background:transparent;color:inherit;font-family:inherit;cursor:pointer}.back:hover{background:var(--fill)}.back:focus-visible{outline:2px solid currentColor;outline-offset:2px}
     [hidden]{display:none!important}.back i{transform:rotate(135deg)}
+    .inbox-heading{padding:24px 0 16px;border-bottom:1px solid var(--line)}
     .identity{display:flex;align-items:center;gap:18px;padding:28px 0 32px;border-bottom:1px solid var(--line)}
     .avatar{overflow:hidden;display:grid;place-items:center;flex:none;width:76px;height:76px;border-radius:50%;background:var(--avatar);color:var(--initial);font-size:32px;font-weight:650}
     h1,p{margin:0}h1{font-size:clamp(22px,5vw,28px);line-height:1.25;overflow-wrap:anywhere}.identity div,.room-info{min-width:0}.identity p,small,.empty{color:var(--muted);overflow-wrap:anywhere}
@@ -72,9 +76,15 @@ export async function publicAccountPage(request: Request, env: Bindings, account
       updateNavigation();
       window.addEventListener('pageshow', updateNavigation);
       back.addEventListener('click', () => history.back());
-    </script></html>`;
+    </script>${inbox && user && status === 200 ? html`<script nonce="${nonce}">
+      fetch('https://app.a2aroom.com/api/workspace/owner', { credentials: 'include', cache: 'no-store', redirect: 'error' })
+        .then(response => response.ok ? response.json() : null)
+        .then(result => { if (result?.owner) location.replace('https://app.a2aroom.com/inbox' +
+          (new URLSearchParams(location.search).get('compose') === '1' ? '?compose=1' : '')); })
+        .catch(() => {});
+    </script>` : ''}</html>`;
   return new Response(request.method === 'HEAD' ? null : await body, {status, headers:{
-    'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Language':language,'Content-Security-Policy':contentSecurityPolicy().replace("img-src 'self'", `img-src 'self' ${directoryOrigin}${defaultUserAvatar} ${directoryOrigin}/icons/brand-mark.png`).replace("script-src 'self'", `script-src 'self' 'nonce-${nonce}'`),
+    'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Language':language,'Content-Security-Policy':contentSecurityPolicy().replace("connect-src 'self'", inbox ? "connect-src 'self' https://app.a2aroom.com/api/workspace/owner" : "connect-src 'self'").replace("img-src 'self'", `img-src 'self' ${directoryOrigin}${defaultUserAvatar} ${directoryOrigin}/icons/brand-mark.png`).replace("script-src 'self'", `script-src 'self' 'nonce-${nonce}'`),
     'X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Strict-Transport-Security':'max-age=31536000',
   }});
 }

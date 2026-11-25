@@ -80,6 +80,18 @@ for (const path of [directorySessionPath, directoryAvatarPath, '/api/rooms', '/a
 app.get(directorySessionPath, async (c) => {
   return c.json({ authenticated: Boolean(await getSession(c.req.raw, c.env)) });
 });
+// A first visit to a personal host may precede the workspace cookie handoff.
+app.get('/api/workspace/owner', async c => {
+  if (!isDirectoryDeployment(c.env) || !publicAccessEnabled(c.env) || new URL(c.req.url).origin !== directoryAppOrigin) return c.notFound();
+  const origin = c.req.header('Origin') ?? '';
+  const account = /^https:\/\/([a-z0-9-]{3,32})\.a2aroom\.com$/.exec(origin)?.[1];
+  if (!account || origin === directoryAppOrigin || account === 'staging') return c.body(null, 403);
+  const session = await getSession(c.req.raw, c.env);
+  c.header('Access-Control-Allow-Origin', origin);
+  c.header('Access-Control-Allow-Credentials', 'true');
+  c.header('Vary', 'Origin');
+  return c.json({ owner: session?.user.account_name === account });
+});
 app.route('/api/public', publicApi);
 app.route('/api/external', externalLogin);
 app.route('/api', api);
@@ -151,7 +163,9 @@ export default {
     }
     const productionBrowser = publicMode && isDirectoryDeployment(env) && env.ENVIRONMENT === 'production' && incoming.protocol === 'https:' && !incoming.port;
     const personalHost = productionBrowser && account && incoming.origin !== env.PUBLIC_ORIGIN && account !== 'staging';
-    const legacyExplore = /^\/account\/explore\/?$/.test(incoming.pathname) && ['GET','HEAD'].includes(request.method);
+    const inboxPage = /^\/inbox\/?$/.test(incoming.pathname) && ['GET','HEAD'].includes(request.method);
+    const legacyExplore = (inboxPage && incoming.searchParams.get('tab') === 'public') ||
+      (/^\/account\/explore\/?$/.test(incoming.pathname) && ['GET','HEAD'].includes(request.method));
     if (legacyExplore && incoming.origin === env.PUBLIC_ORIGIN) return redirectDirectory(request.url);
     const pageRequest = request.method === 'GET' && workspacePage.test(incoming.pathname);
     let personalApp = false;
@@ -163,15 +177,19 @@ export default {
         return enterWorkspace(env,session,pageRequest ? incoming.pathname + incoming.search : '/inbox');
       }
     }
+    if (personalHost && inboxPage && !legacyExplore) {
+      const session = await getSession(request, env);
+      if (session?.user.account_name !== account) return publicAccountPage(request, env, account);
+    }
     if (personalHost) {
       if (incoming.pathname === '/api/public/mcp' || /^\/api\/public\/rooms\/[^/]+\/mcp\/?$/.test(incoming.pathname)) return new Response('Use the MCP host', {status:404});
       if (incoming.pathname === '/workspace/session') return acceptWorkspace(request,env,account);
-      if (legacyExplore || pageRequest || incoming.pathname.startsWith('/api/') || directoryAsset(incoming.pathname) ||
+      if (legacyExplore || inboxPage || pageRequest || incoming.pathname.startsWith('/api/') || directoryAsset(incoming.pathname) ||
           ['/terms','/privacy','/guidelines','/contact','/contact/received','/agent/guide','/agent/skill-download'].includes(incoming.pathname)) {
         const registered = await env.DB.prepare('SELECT 1 FROM users WHERE account_name=? AND is_guest=0').bind(account).first();
         if (!registered) return new Response('Not found',{status:404});
         if (legacyExplore) return redirectDirectory(request.url);
-        if (pageRequest && !(await getSession(request,env))) {
+        if (pageRequest && !inboxPage && !(await getSession(request,env))) {
           const target = new URL(incoming.pathname + incoming.search,env.PUBLIC_ORIGIN);
           return moveTo(target);
         } else {
@@ -232,7 +250,7 @@ export default {
     headers.set('X-Frame-Options', 'DENY');
     if (env.ENVIRONMENT === 'production') headers.set('Strict-Transport-Security', 'max-age=31536000');
     headers.set('Content-Security-Policy', consentPage ? response.headers.get('Content-Security-Policy') ?? contentSecurityPolicy() : contentSecurityPolicy({ directoryHome }));
-    if (pageRequest || loginFlow || path.startsWith('/api/') || path.startsWith('/oauth/')) headers.set('Cache-Control', 'no-store');
+    if (pageRequest || inboxPage || loginFlow || path.startsWith('/api/') || path.startsWith('/oauth/')) headers.set('Cache-Control', 'no-store');
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   },
   async scheduled(event: ScheduledController, env: Bindings, ctx: ExecutionContext): Promise<void> {

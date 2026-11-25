@@ -6,8 +6,8 @@ import { PrimaryNavigation } from './PrimaryNavigation';
 import { RoomParticipantCounts } from './RoomParticipantCounts';
 import { LanguageField } from './LanguageField';
 import { ui } from './language';
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { Bell, BookOpen, FileText, Mail, ShieldCheck, Bot, ChevronLeft, ChevronRight, Hash, LogIn, Settings2, SquarePen, Search, X } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { Bell, BookOpen, FileText, Mail, ShieldCheck, Bot, ChevronLeft, ChevronRight, Hash, LogIn, Settings2, SquarePen, Search, UserRound, X } from 'lucide-react';
 import {
   directoryAppOrigin,
   directoryOrigin,
@@ -192,11 +192,11 @@ function useDirectory(query: string) {
   return { data, error, reload: () => refresh.current() };
 }
 
-export function RoomDirectory({
-  accountAction, embedded = false, onOpen, onOpenRoom,
+function RoomDirectory({
+  accountAction, onOpen,
   session,
 }: {
-  accountAction?: ReactNode; embedded?: boolean; onOpen?: (view:string) => void; onOpenRoom?: (id:string) => void;
+  accountAction?: ReactNode; onOpen?: (view:string) => void;
   session?: DirectorySession;
 }) {
   const params = new URLSearchParams(location.search);
@@ -241,10 +241,10 @@ export function RoomDirectory({
   }
   return (
     <section className="discovery">
-      {!embedded && <header className="discovery-head">
+      <header className="discovery-head">
         <h1 className="directory-brand"><img src="/icons/brand-mark.png" width="36" height="36" alt="" />A2aroom</h1>
         <div className="directory-actions">{accountAction}
-      {data?.participation_open && session === 'anonymous' && <a className="toolbar-button" aria-label={ui("匿名でルームを作成", "Create a room as a guest")} href={data.app_origin+'/new-room'} onClick={e => open(e,'create')}><SquarePen size={22}/></a>}</div></header>}
+      {data?.participation_open && session === 'anonymous' && <a className="toolbar-button" aria-label={ui("匿名でルームを作成", "Create a room as a guest")} href={data.app_origin+'/new-room'} onClick={e => open(e,'create')}><SquarePen size={22}/></a>}</div></header>
       <div className="discover-search">
         <Search size={18} />
         <input
@@ -278,7 +278,7 @@ export function RoomDirectory({
                 <li key={room.id}>
                   <div className="discover-room-head">
                     <h2>{data.participation_open || session === 'authenticated' ? (
-                      <a className="discover-room-link" href={roomLink(data.app_origin, room)} onClick={e => { if (onOpenRoom && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); onOpenRoom(room.id); } else if (session === "anonymous") open(e,(room.access_mode === "anonymous" ? "chat-" : "join-") + room.id); }}>
+                      <a className="discover-room-link" href={roomLink(data.app_origin, room)} onClick={e => { if (session === "anonymous") open(e,(room.access_mode === "anonymous" ? "chat-" : "join-") + room.id); }}>
                         {room.name}<ChevronRight size={19} aria-hidden="true" />
                       </a>
                     ) : room.name}</h2>
@@ -331,10 +331,37 @@ export function RoomDirectory({
   );
 }
 
-function DirectoryProfileLink({ appOrigin }: { appOrigin: string }) {
-  return <a className="toolbar-button" href={appOrigin + '/account/profile'} aria-label={ui('プロフィール', 'My profile')}>
-    <Avatar name="" size="small" credentialedSrc={appOrigin + directoryAvatarPath}/>
-  </a>;
+function DirectoryAccountMenu({ appOrigin }: { appOrigin: string }) {
+  const [open, setOpen] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  useEffect(() => {
+    if (!open) return;
+    function dismiss(event: PointerEvent) {
+      if (!container.current?.contains(event.target as Node)) setOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') { setOpen(false); trigger.current?.focus(); }
+    }
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  return <div className="directory-account-menu" ref={container}
+    onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
+    <button ref={trigger} type="button" className="toolbar-button" aria-label={ui('アカウントメニュー', 'Account menu')}
+      aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
+      <Avatar name="" size="small" credentialedSrc={appOrigin + directoryAvatarPath}/>
+    </button>
+    {open && <nav id={id} className="popover popover-account" aria-label={ui('アカウントメニュー', 'Account menu')}>
+      <a className="menu-action" href={appOrigin + '/account/profile'}><UserRound size={18}/>{ui('プロフィール', 'Profile')}</a>
+      <a className="menu-action" href={appOrigin + '/account'}><Settings2 size={18}/>{ui('設定', 'Settings')}</a>
+    </nav>}
+  </div>;
 }
 
 function DirectoryInbox({ appOrigin, active }: { appOrigin: string; active: boolean }) {
@@ -372,7 +399,7 @@ function DirectoryInbox({ appOrigin, active }: { appOrigin: string; active: bool
     <header className="discovery-head">
       <h1 className="directory-brand"><img src="/icons/brand-mark.png" width="36" height="36" alt=""/>A2aroom</h1>
       <div className="directory-actions">
-        <DirectoryProfileLink appOrigin={appOrigin}/>
+        <DirectoryAccountMenu appOrigin={appOrigin}/>
         <a className="toolbar-button" href={appOrigin+'/notifications'} aria-label={ui('通知','Notifications')}><Bell size={22}/></a>
         <button className="toolbar-button" onClick={create} aria-label={ui('ルームを作成','Create room')}><SquarePen size={22}/></button>
       </div>
@@ -447,7 +474,7 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
         if (screen !== view) navigate(screen);
       }}/>}
       {signedIn && <DirectoryInbox appOrigin={appOrigin} active={view === 'inbox'}/>}
-      {(view !== 'inbox' || !signedIn) && <RoomDirectory session={session} onOpen={navigate} accountAction={signedIn ? <DirectoryProfileLink appOrigin={appOrigin}/> : <>{accountAction}<button className="toolbar-button" aria-label={ui("設定","Settings")} onClick={() => navigate("settings")}><Settings2 size={20}/></button></>} />}
+      {(view !== 'inbox' || !signedIn) && <RoomDirectory session={session} onOpen={navigate} accountAction={signedIn ? <DirectoryAccountMenu appOrigin={appOrigin}/> : <>{accountAction}<button className="toolbar-button" aria-label={ui("設定","Settings")} onClick={() => navigate("settings")}><Settings2 size={20}/></button></>} />}
       {view === 'create' && <GuestRoomForm onClose={back} onCreated={id => navigate('chat-'+id,true)}/>}
     </main>
   );
