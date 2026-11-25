@@ -8,6 +8,7 @@ import { RoomAgentsButton } from './RoomAgentsDialog';
 import { useComposerPresence, useReplyStatus } from './useReplyStatus';
 import { ExternalLogin, RegistrationConfirmation, registrationFromSearch } from './ExternalLogin';
 import { PublicHome, SiteLinks, InquiryInbox } from './Directory';
+import { EditableName } from './EditableName';
 import { SelectField } from './SelectField';
 import { RoomAccessField, accessLabel } from './RoomAccess';
 import { RoomTags, useRoomTags } from './RoomTags';
@@ -114,7 +115,7 @@ function GuestAgentLink({roomId}: {roomId:string}) {
   </details>;
 }
 
-type RoomSettingsPatch = Partial<Pick<Room, 'tags' | 'access_mode' | 'visibility' | 'directory_listed'>>;
+type RoomSettingsPatch = Partial<Pick<Room, 'name' | 'tags' | 'access_mode' | 'visibility' | 'directory_listed'>>;
 
 function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChanged, onSettingsSaved, onDeleted }: { title: string; detail: RoomDetail; agents: Agent[]; user: User; privateBeta: boolean; onClose: () => void; onChanged: () => Promise<void>; onSettingsSaved: (patch: RoomSettingsPatch) => void; onDeleted: () => void }) {
   const [error, setError] = useState(''); const [invite, setInvite] = useState(''); const [copied, setCopied] = useState(false);
@@ -146,6 +147,11 @@ function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChan
     </RoomRoster>
     {!privateBeta && detail.room.access_mode === 'anonymous' && <GuestAgentLink roomId={detail.room.id} />}
     {detail.room.host_user_id === user.id && <div className="member-section">
+      <p className="section-caption">{ui("ルーム名", "Room name")}</p>
+      <EditableName as="strong" name={detail.room.name} label={ui("ルーム名", "Room name")} editLabel={ui("ルーム名を変更", "Edit room name")} maxLength={80} onSave={async name => {
+        const result = await request<{ name: string }>(`/rooms/${detail.room.id}/name`, { method: 'PATCH', body: { name } });
+        onSettingsSaved({ name: result.name });
+      }}/>
       <RoomAccessField mode={detail.room.access_mode} listed={Boolean(detail.room.directory_listed)} privateBeta={privateBeta} onConfirm={saveAccess}/>
       <RoomTags field={tags}/>
     </div>}
@@ -859,6 +865,8 @@ export function App() {
     if (sequence === noticeRequest.current) setNotifications(result.notifications);
   }, []);
   function applyRoomSettings(id: string, patch: RoomSettingsPatch) {
+    ++roomsRequest.current;
+    setRooms(previous => previous.map(room => room.id === id ? { ...room, ...patch } : room));
     if (activeRoomRef.current !== id) return;
     appliedRoomRequest.current = ++roomRequest.current;
     setDetail(previous => previous?.room.id === id ? { ...previous, room: { ...previous.room, ...patch } } : previous);

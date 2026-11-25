@@ -588,6 +588,14 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal((await member(`/rooms/${invite.data.id}/join`, 'POST')).response.status, 403);
   assert.equal((await member(`/rooms/${registered.data.id}/join`, 'POST')).response.status, 200);
   assert.equal((await member(`/rooms/${registered.data.id}`)).response.status, 200);
+  const renamePath = `/rooms/${registered.data.id}/name`;
+  assert.equal((await member(renamePath, 'PATCH', { name: 'Unauthorized' })).response.status, 403);
+  for (const name of ['   ', 'x'.repeat(81)]) {
+    assert.equal((await owner(renamePath, 'PATCH', { name })).response.status, 400);
+  }
+  assert.equal((await owner(renamePath, 'PATCH', { name: '  New name  ' })).data.name, 'New name');
+  assert.equal((await member(`/rooms/${registered.data.id}`)).data.room.name, 'New name');
+  assert.equal((await browse('?mode=registered')).rooms[0].name, 'New name');
   const memberInbox = (await member('/rooms')).data.rooms;
   assert.deepEqual(memberInbox.map((room: { id: string }) => room.id), [registered.data.id]);
   assert.deepEqual(memberInbox[0].portraits.map((person: { name: string }) => person.name), ['takatoshi', 'satou']);

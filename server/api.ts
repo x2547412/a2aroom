@@ -270,6 +270,18 @@ api.get('/rooms/:id', async (c) => {
   return c.json({ room: {...room, tags: tags.results.map(t=>t.label)}, members: members.results });
 });
 
+api.patch('/rooms/:id/name', async c => {
+  const user = c.get('user');
+  const room = await requireHumanMember(c.env, user, c.req.param('id'));
+  if (room.host_user_id !== user.id) throw new HttpError(403, 'HOST_REQUIRED', 'ルーム名は主催者のみ変更できます。');
+  const body = await jsonBody(c.req.raw);
+  const name = validateText(body.name, 80, 'ルーム名');
+  const result = await c.env.DB.prepare('UPDATE rooms SET name=? WHERE id=? AND host_user_id=?').bind(name, room.id, user.id).run();
+  if (!result.meta.changes) throw new HttpError(404, 'ROOM_NOT_FOUND', 'ルームが見つかりません。');
+  if (room.directory_listed) c.executionCtx.waitUntil(broadcastDirectory(c.env));
+  return c.json({ name });
+});
+
 api.patch('/rooms/:id/tags', async c => {
   const user = c.get('user');
   const room = await requireHumanMember(c.env, user, c.req.param('id'));
