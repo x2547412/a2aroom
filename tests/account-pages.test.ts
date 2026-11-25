@@ -23,11 +23,20 @@ test('account subdomains expose only the current non-guest ID and its listed pub
       ('1','1','Listed & visible','public','anonymous',1,0),('2','1','Unlisted','public','registered',0,0),
       ('3','1','Secret','invite','invite',0,0),('4','2','Other host','public','registered',1,0)`),
   ]);
+  await db.batch(Array.from({length:24}, (_, i) => db.prepare(
+    "INSERT INTO rooms(id,host_user_id,name,visibility,access_mode,directory_listed,created_at) VALUES(?,'1',?,'public','anonymous',1,1)"
+  ).bind('extra-'+i, 'Room '+i)));
   const base = 'https://alice.a2aroom.com';
   const profile = await worker.dispatchFetch(base+'/');
   assert.equal(profile.status,200);
-  assert.doesNotMatch(await profile.text(),/private@example/);
-  const list = await worker.dispatchFetch(base+'/rooms');
+  const profileBody = await profile.text();
+  assert.doesNotMatch(profileBody,/private@example|すべて見る|主催する公開ルーム|Unlisted|Secret|Other host/);
+  assert.equal(profileBody.match(/class="room"/g)?.length,24);
+  assert.match(profileBody,/href="\?page=2"/);
+  const lastPage = await (await worker.dispatchFetch(base+'/?page=2')).text();
+  assert.equal(lastPage.match(/class="room"/g)?.length,1);
+  assert.match(lastPage,/Listed &amp; visible/);
+  const list = await worker.dispatchFetch(base+'/rooms?page=2');
   assert.equal(list.status,200);
   const body = await list.text();
   assert.match(body,/Listed &amp; visible/);

@@ -9,16 +9,15 @@ export async function publicAccountPage(request: Request, env: Bindings, account
   const user = await env.DB.prepare('SELECT id FROM users WHERE account_name=? AND is_guest=0').bind(account).first<{id:string}>();
   const rooms = url.pathname !== '/';
   const page = Number(url.searchParams.get('page') ?? 1);
-  const invalid = rooms && (!Number.isSafeInteger(page) || page < 1 || page > 100000);
+  const invalid = !Number.isSafeInteger(page) || page < 1 || page > 100000;
   const status = !user ? 404 : invalid ? 400 : 200;
   const title = !user ? 'プロフィールが見つかりません' : invalid ? 'ページ番号が正しくありません' : rooms ? '主催する公開ルーム' : account;
   let content;
   if (status === 200 && user) {
     const query = new URL('/rooms', url.origin);
-    query.searchParams.set('page', rooms ? String(page) : '1');
+    query.searchParams.set('page', String(page));
     const data = await directoryPage(env, query, '', user.id);
-    const visibleRooms = rooms ? data.rooms : data.rooms.slice(0, 3);
-    const rows = visibleRooms.map(room => {
+    const rows = data.rooms.map(room => {
       const link = new URL('/rooms/' + encodeURIComponent(room.id), env.PUBLIC_ORIGIN);
       link.searchParams.set('host_list', account);
       if (room.access_mode === 'registered') link.searchParams.set('login', '1');
@@ -26,10 +25,9 @@ export async function publicAccountPage(request: Request, env: Bindings, account
     });
     content = html`${rooms
       ? html`<header class="list-head"><h1>${title}</h1><a href="/">@${account}</a></header>`
-      : html`<header class="identity"><span class="avatar" aria-hidden="true">${account[0]}</span><div><h1>${account}</h1><p>@${account}</p></div></header>
-        <div class="section-head"><h2>主催する公開ルーム</h2><a href="/rooms" aria-label="主催する公開ルームをすべて見る">すべて見る<i aria-hidden="true"></i></a></div>`}
-      ${rows.length ? html`<ul>${rows}</ul>` : html`<p class="empty">表示できる公開ルームはありません。</p>`}
-      ${rooms && (page > 1 || data.more) ? html`<nav>${page > 1 ? html`<a href="?page=${page-1}">前へ</a>` : ''}${data.more ? html`<a href="?page=${page+1}">次へ</a>` : ''}</nav>` : ''}`;
+      : html`<header class="identity"><span class="avatar" aria-hidden="true">${account[0]}</span><div><h1>${account}</h1><p>@${account}</p></div></header>`}
+      ${rows.length ? html`<ul aria-label="公開ルーム">${rows}</ul>` : html`<p class="empty">表示できる公開ルームはありません。</p>`}
+      ${page > 1 || data.more ? html`<nav>${page > 1 ? html`<a href="?page=${page-1}">前へ</a>` : ''}${data.more ? html`<a href="?page=${page+1}">次へ</a>` : ''}</nav>` : ''}`;
   }
   const body = html`<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · A2aroom</title>
     <style>
@@ -39,13 +37,12 @@ export async function publicAccountPage(request: Request, env: Bindings, account
     main{max-width:40rem;margin:auto;padding:8px clamp(16px,5vw,32px) 40px}a{color:inherit;text-decoration:none}
     a:focus-visible{outline:2px solid currentColor;outline-offset:2px}a:hover{background:var(--fill)}
     i{display:inline-block;width:8px;height:8px;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(-45deg);flex:none}
-    .back,.section-head a,nav a{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:0 8px;border-radius:8px;font-size:14px}
+    .back,nav a{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:0 8px;border-radius:8px;font-size:14px}
     .back{margin-left:-8px}.back i{transform:rotate(135deg)}
     .identity{display:flex;align-items:center;gap:18px;padding:28px 0 32px;border-bottom:1px solid var(--line)}
     .avatar{display:grid;place-items:center;flex:none;width:76px;height:76px;border-radius:50%;background:var(--avatar);color:var(--initial);font-size:32px;font-weight:650}
-    h1,h2,p{margin:0}h1{font-size:clamp(22px,5vw,28px);line-height:1.25;overflow-wrap:anywhere}.identity div,.room-info{min-width:0}.identity p,.list-head a,small,.empty{color:var(--muted);overflow-wrap:anywhere}
-    .section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:14px 0 2px}.section-head a{color:var(--muted);margin-right:-6px}
-    h2{font-size:16px}.list-head{padding:24px 0 16px}.list-head a{display:inline-block;margin-top:4px}
+    h1,p{margin:0}h1{font-size:clamp(22px,5vw,28px);line-height:1.25;overflow-wrap:anywhere}.identity div,.room-info{min-width:0}.identity p,.list-head a,small,.empty{color:var(--muted);overflow-wrap:anywhere}
+    .list-head{padding:24px 0 16px}.list-head a{display:inline-block;margin-top:4px}
     ul{list-style:none;padding:0;margin:0}.room{display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--line)}
     .room-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--fill);color:var(--muted);font-size:20px}
     .room-info{flex:1;overflow-wrap:anywhere}.room i{color:var(--muted);margin-right:4px}small{display:block;font-size:13px}.empty{padding:14px 0;font-size:14px}nav{display:flex;gap:20px}
