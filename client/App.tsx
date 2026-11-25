@@ -1,3 +1,4 @@
+import { LogoutDialog } from './LogoutDialog';
 import { navigateWithinApp } from './navigation';
 import { SocialIcons } from './SocialLinks';
 import type { SocialLinks } from '../shared/social-links';
@@ -937,8 +938,7 @@ export function App() {
   const [showLogin, setShowLogin] = useState(location.pathname === '/inbox' || location.pathname === '/account/profile' || new URLSearchParams(location.search).get('login') === '1' || Boolean(new URLSearchParams(location.search).get('next')) || /^\/invite\/[^/]+/.test(location.pathname));
   const [joinCandidate, setJoinCandidate] = useState<PublicRoomSummary | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null); const [selectedAgent, setSelectedAgent] = useState<string | null>(() => agentIdFromPath(location.pathname)); const [addingAgent, setAddingAgent] = useState(false);
-  const [confirmLogout, setConfirmLogout] = useState(false), [logoutBusy, setLogoutBusy] = useState(false);
-  const [logoutError, setLogoutError] = useState('');
+  const [confirmLogout, setConfirmLogout] = useState(false);
   const toolbarRef = useRef<HTMLElement>(null);
   const [activeId, setActiveId] = useState<string | null>(() => location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null);
   const [inviteCode, setInviteCode] = useState<string | null>(() => location.pathname.match(/^\/invite\/([^/]+)/)?.[1] ?? null);
@@ -1089,7 +1089,21 @@ export function App() {
     } catch (cause) { setError(cause instanceof Error ? cause.message : ui("履歴を読み込めませんでした。", "Could not load the history.")); }
     finally { setLoadingOlder(false); }
   }
-  async function logout() { if (logoutBusy) return; setLogoutBusy(true); setLogoutError(''); cancelJump(); try { await request('/logout', { method: 'POST' }); if (location.origin === directoryOrigin) { setCsrf(''); navigateWithinApp('/', true); return; } if (isAccountOrigin(location.origin)) { location.replace(publicRoomsUrl(location.origin)); return; } setConfirmLogout(false); setCsrf(''); setSession({ authenticated: false, needsSetup: false, publicAccess }); activeRoomRef.current = null; setActiveId(null); setInviteCode(null); setDetail(null); setJoinCandidate(null); setTimeline(emptyTimeline); roomsRequest.current++; setRooms([]); setRoomsLoaded(false); setAgents([]); setConnections([]); setNotifications([]); setImages({}); setSelectedAgent(null); setShowLogin(false); setTab('rooms'); history.replaceState(null, '', '/'); } catch (cause) { setLogoutError(cause instanceof Error ? cause.message : ui("ログアウトできませんでした。", "Could not sign out.")); } finally { setLogoutBusy(false); } }
+  async function logout() {
+    cancelJump();
+    await request('/logout', { method: 'POST' });
+    setCsrf('');
+    if (location.origin === directoryOrigin) { navigateWithinApp('/', true); return; }
+    if (isAccountOrigin(location.origin)) { location.replace(publicRoomsUrl(location.origin)); return; }
+    setConfirmLogout(false);
+    setSession({ authenticated: false, needsSetup: false, publicAccess });
+    activeRoomRef.current = null;
+    setActiveId(null); setInviteCode(null); setDetail(null); setJoinCandidate(null); setTimeline(emptyTimeline);
+    roomsRequest.current++;
+    setRooms([]); setRoomsLoaded(false); setAgents([]); setConnections([]); setNotifications([]); setImages({});
+    setSelectedAgent(null); setShowLogin(false); setTab('rooms');
+    history.replaceState(null, '', '/');
+  }
   if (!session) return <div className="loading-screen"><span>{ui("読み込み中…", "Loading…")}</span>{error && <p role="alert">{error}</p>}</div>;
   const registration = registrationFromSearch(location.search);
   if (!session.authenticated && registration) return <RegistrationConfirmation {...registration} />;
@@ -1188,7 +1202,7 @@ export function App() {
           <div className="popover-account-head"><Avatar name={session.user.display_name || session.user.account_name} subjectId={session.user.id} /><strong>{session.user.display_name || session.user.account_name}</strong></div>
           <button className="menu-action" aria-controls="menu-agents" onClick={() => setMenu('agents')}><ContactRound size={18} />{ui("エージェント", "Agents")}</button>
           <button className="menu-action" onClick={() => selectTab('account')}><Settings2 size={18} />{ui("設定", "Settings")}</button>
-          <button className="menu-action" onClick={() => { setMenu(null); setLogoutError(''); setConfirmLogout(true); }}><LogOut size={18} />{ui("ログアウト", "Sign out")}</button>
+          <button className="menu-action" onClick={() => { setMenu(null); setConfirmLogout(true); }}><LogOut size={18} />{ui("ログアウト", "Sign out")}</button>
       </section>}
     </div></header>
     <main className="main-panel">{error && <div className="global-error" role="alert"><span>{error}</span><button aria-label={ui("閉じる", "Close")} onClick={() => setError('')}><X size={16} /></button></div>}{content}</main>
@@ -1196,12 +1210,7 @@ export function App() {
       run(currentDetail?.room.id === m.room_id ? loadRoom(m.room_id) : loadRooms());
       refreshNotices();
     }} onOpen={m => void openMessage(m.room_id, m.id, m.seq)} />
-    {confirmLogout && <Modal title={ui("ログアウトしますか？", "Sign out?")} onClose={() => { if (!logoutBusy) setConfirmLogout(false); }}>
-      <div className="detail-section">{logoutError && <p className="form-error" role="alert">{logoutError}</p>}<div className="dialog-actions">
-        <button className="outline-button" disabled={logoutBusy} onClick={() => setConfirmLogout(false)}>{ui("キャンセル", "Cancel")}</button>
-        <button className="primary-button" disabled={logoutBusy} onClick={() => void logout()}>{logoutBusy ? ui("ログアウト中…", "Signing out…") : ui("ログアウト", "Sign out")}</button>
-      </div></div>
-    </Modal>}
+    {confirmLogout && <LogoutDialog onClose={() => setConfirmLogout(false)} onConfirm={logout}/>}
     {addingAgent && <AgentForm onClose={() => setAddingAgent(false)} onCreate={(id) => { setAddingAgent(false); run(loadAgents()); openAgent(id); }} />}
     {newRoom && <NewRoom privateBeta={session.privateBeta} onClose={() => setNewRoom(false)} onCreate={(id) => { setNewRoom(false); run(loadRooms()); openRoom(id); }} />}
     {membersOpen && currentDetail && <RoomMembers title={membersOpen === 'トーク設定' ? ui('トーク設定', 'Chat settings') : ui('メンバー', 'Members')} detail={currentDetail} onSettingsSaved={patch => applyRoomSettings(currentDetail.room.id, patch)} agents={agents} user={session.user} privateBeta={session.privateBeta} onClose={() => setMembersOpen(null)} onChanged={() => loadRoom(currentDetail.room.id)} onDeleted={() => { setMembersOpen(null); openInbox(); }} />}

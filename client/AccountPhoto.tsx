@@ -128,6 +128,7 @@ export function AccountPhoto({ user, onProfileSaved }: { user: User; onProfileSa
   const [bio,setBio] = useState(user.bio ?? '');
   const [bioPublic,setBioPublic] = useState(Boolean(user.bio_public));
   const [bioBusy,setBioBusy] = useState(false), [bioStatus,setBioStatus] = useState('');
+  const bioDirty = bio !== (user.bio ?? '') || bioPublic !== Boolean(user.bio_public);
   const [removing, setRemoving] = useState(false);
   const path = '/images/user/' + encodeURIComponent(user.id);
   async function remove() {
@@ -156,11 +157,14 @@ export function AccountPhoto({ user, onProfileSaved }: { user: User; onProfileSa
       } catch (cause) { setBioStatus(cause instanceof Error ? cause.message : ui("保存できませんでした。", "Could not save changes.")); }
       finally { setBioBusy(false); }
     }}>
-      <label>{ui("自己紹介", "Bio")}<textarea value={bio} rows={3} disabled={bioBusy} onChange={e => {setBio(e.target.value); setBioStatus('');}} />
-      <small>{ui("300文字まで。参加しているルームのプロフィールに表示されます。", "Up to 300 characters. Visible in your room profiles.")}</small></label>
+      <div className="bio-heading">
+        <label htmlFor="profile-bio">{ui("自己紹介", "Bio")}</label>
+        <button type="submit" className="primary-button compact" disabled={!bioDirty || bioBusy || [...bio.trim()].length > 300}>{bioBusy ? ui("保存中…", "Saving…") : ui("保存", "Save")}</button>
+      </div>
+      <textarea id="profile-bio" aria-describedby="profile-bio-hint" value={bio} rows={3} disabled={bioBusy} onChange={e => {setBio(e.target.value); setBioStatus('');}} />
+      <small id="profile-bio-hint">{ui("300文字まで。参加しているルームのプロフィールに表示されます。", "Up to 300 characters. Visible in your room profiles.")}</small>
       <label className="checkbox-label"><input type="checkbox" checked={bioPublic} disabled={bioBusy} onChange={e => { setBioPublic(e.target.checked); setBioStatus(''); }} />{ui("公開プロフィールにも表示", "Also show on my public profile")}</label>
       <span role="status">{bioStatus}</span>
-      {(bio !== (user.bio ?? '') || bioPublic !== Boolean(user.bio_public)) && <button className="outline-button compact" disabled={bioBusy || [...bio.trim()].length > 300}>{ui("保存", "Save")}</button>}
     </form>
     <SocialLinkSettings />
     {imageSource(images, 'user', user.id) && <button className="text-button" disabled={removing} onClick={() => void remove()}>{ui("画像を削除", "Remove photo")}</button>}

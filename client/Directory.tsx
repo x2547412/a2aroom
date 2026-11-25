@@ -1,3 +1,4 @@
+import { LogoutDialog } from './LogoutDialog';
 import { followAppLink, navigateWithinApp } from './navigation';
 import { AccountSettings, PublicChat } from './App';
 import { Avatar } from './Avatar';
@@ -8,7 +9,7 @@ import { RoomParticipantCounts } from './RoomParticipantCounts';
 import { LanguageField } from './LanguageField';
 import { ui } from './language';
 import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { Bell, BookOpen, FileText, Mail, ShieldCheck, Bot, ChevronLeft, ChevronRight, Hash, LogIn, Settings2, SquarePen, Search, UserRound, X } from 'lucide-react';
+import { Bell, BookOpen, FileText, Mail, ShieldCheck, Bot, ChevronLeft, ChevronRight, Hash, LogIn, LogOut, Settings2, SquarePen, Search, UserRound, X } from 'lucide-react';
 import {
   directoryAppOrigin,
   directoryOrigin,
@@ -19,7 +20,7 @@ import {
   type DirectoryPage,
   type DirectoryRoom,
 } from '../shared/directory';
-import { dateLabel, request, type InboxRoom } from './api';
+import { browserSession, dateLabel, request, setCsrf, type InboxRoom } from './api';
 
 export function SiteLinks({ guide = false, showLanguage = true, rows = false }: { guide?: boolean; showLanguage?: boolean; rows?: boolean } = {}) {
   const links = [
@@ -41,18 +42,18 @@ type DirectorySession = 'checking' | 'authenticated' | 'anonymous' | 'unavailabl
 
 function useDirectorySession(appOrigin: string) {
   const [session, setSession] = useState<DirectorySession>('checking');
+  const pending = useRef<AbortController | undefined>(undefined);
   useEffect(() => {
-    let pending: AbortController | undefined;
     async function refresh() {
       if (document.hidden) {
-        pending?.abort();
-        pending = undefined;
+        pending.current?.abort();
+        pending.current = undefined;
         setSession('checking');
         return;
       }
-      if (pending) return;
+      if (pending.current) return;
       const controller = new AbortController();
-      pending = controller;
+      pending.current = controller;
       setSession('checking');
       try {
         const response = await fetch(appOrigin + directorySessionPath, {
@@ -65,7 +66,7 @@ function useDirectorySession(appOrigin: string) {
       } catch {
         if (!controller.signal.aborted) setSession('unavailable');
       } finally {
-        if (pending === controller) pending = undefined;
+        if (pending.current === controller) pending.current = undefined;
       }
     }
     void refresh();
@@ -74,14 +75,20 @@ function useDirectorySession(appOrigin: string) {
     window.addEventListener('pageshow', refresh);
     window.addEventListener('online', refresh);
     return () => {
-      pending?.abort();
+      pending.current?.abort();
+      pending.current = undefined;
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('focus', refresh);
       window.removeEventListener('pageshow', refresh);
       window.removeEventListener('online', refresh);
     };
   }, [appOrigin]);
-  return session;
+  function signedOut() {
+    pending.current?.abort();
+    pending.current = undefined;
+    setSession('anonymous');
+  }
+  return {session, signedOut};
 }
 
 function useDirectory(query: string) {
@@ -332,7 +339,7 @@ function RoomDirectory({
   );
 }
 
-function DirectoryAccountMenu({ appOrigin }: { appOrigin: string }) {
+function DirectoryAccountMenu({ appOrigin, onLogout }: { appOrigin: string; onLogout: () => void }) {
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -361,11 +368,12 @@ function DirectoryAccountMenu({ appOrigin }: { appOrigin: string }) {
     {open && <nav id={id} className="popover popover-account" aria-label={ui('アカウントメニュー', 'Account menu')}>
       <a className="menu-action" href="/account/profile" onClick={e => followAppLink(e, '/account/profile', () => setOpen(false))}><UserRound size={18}/>{ui('プロフィール', 'Profile')}</a>
       <a className="menu-action" href="/account" onClick={e => followAppLink(e, '/account', () => setOpen(false))}><Settings2 size={18}/>{ui('設定', 'Settings')}</a>
+      <button type="button" className="menu-action menu-signout" onClick={() => { setOpen(false); trigger.current?.focus(); onLogout(); }}><LogOut size={18}/>{ui('ログアウト', 'Sign out')}</button>
     </nav>}
   </div>;
 }
 
-function DirectoryInbox({ appOrigin, active }: { appOrigin: string; active: boolean }) {
+function DirectoryInbox({ appOrigin, active, onLogout }: { appOrigin: string; active: boolean; onLogout: () => void }) {
   const [rooms,setRooms] = useState<InboxRoom[] | null>(null);
   const [error,setError] = useState('');
   useEffect(() => {
@@ -400,7 +408,7 @@ function DirectoryInbox({ appOrigin, active }: { appOrigin: string; active: bool
     <header className="discovery-head">
       <h1 className="directory-brand"><img src="/icons/brand-mark.png" width="36" height="36" alt=""/>A2aroom</h1>
       <div className="directory-actions">
-        <DirectoryAccountMenu appOrigin={appOrigin}/>
+        <DirectoryAccountMenu appOrigin={appOrigin} onLogout={onLogout}/>
         <a className="toolbar-button" href="/notifications" onClick={e => followAppLink(e, '/notifications')} aria-label={ui('通知','Notifications')}><Bell size={22}/></a>
         <button className="toolbar-button" onClick={create} aria-label={ui('ルームを作成','Create room')}><SquarePen size={22}/></button>
       </div>
@@ -412,7 +420,8 @@ function DirectoryInbox({ appOrigin, active }: { appOrigin: string; active: bool
 
 export function PublicHome({ onLogin }: { onLogin?: () => void }) {
   const appOrigin = location.origin === directoryOrigin ? directoryAppOrigin : location.origin;
-  const session = useDirectorySession(appOrigin);
+  const {session, signedOut} = useDirectorySession(appOrigin);
+  const [confirmLogout, setConfirmLogout] = useState(false);
   const readView = () => new URLSearchParams(location.search).get('screen') || '';
   const [view,setView] = useState(readView);
   useEffect(() => {
@@ -426,6 +435,17 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
     else url.searchParams.delete('screen');
     history[replace ? 'replaceState' : 'pushState']({directoryScreen:true},'',url);
     setView(screen);
+  }
+  async function logout() {
+    const current = await browserSession();
+    if (current.authenticated) {
+      setCsrf(current.csrf);
+      await request('/logout', {method:'POST'});
+    }
+    setCsrf('');
+    signedOut();
+    setConfirmLogout(false);
+    navigate('', true);
   }
   function back() {
     if (history.state?.directoryScreen) history.back();
@@ -474,8 +494,9 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
         const screen = new URL(path,location.href).searchParams.get('screen') || '';
         if (screen !== view) navigate(screen);
       }}/>}
-      {signedIn && <DirectoryInbox appOrigin={appOrigin} active={view === 'inbox'}/>}
-      {(view !== 'inbox' || !signedIn) && <RoomDirectory session={session} onOpen={navigate} accountAction={signedIn ? <DirectoryAccountMenu appOrigin={appOrigin}/> : <>{accountAction}<button className="toolbar-button" aria-label={ui("設定","Settings")} onClick={() => navigate("settings")}><Settings2 size={20}/></button></>} />}
+      {signedIn && <DirectoryInbox appOrigin={appOrigin} active={view === 'inbox'} onLogout={() => setConfirmLogout(true)}/>}
+      {(view !== 'inbox' || !signedIn) && <RoomDirectory session={session} onOpen={navigate} accountAction={signedIn ? <DirectoryAccountMenu appOrigin={appOrigin} onLogout={() => setConfirmLogout(true)}/> : <>{accountAction}<button className="toolbar-button" aria-label={ui("設定","Settings")} onClick={() => navigate("settings")}><Settings2 size={20}/></button></>} />}
+      {confirmLogout && <LogoutDialog onClose={() => setConfirmLogout(false)} onConfirm={logout}/>}
       {view === 'create' && <GuestRoomForm onClose={back} onCreated={id => navigate('chat-'+id,true)}/>}
     </main>
   );

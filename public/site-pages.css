@@ -1,3 +1,5 @@
+@import url('/brand-buttons.css');
+
 :root {
   color-scheme: light dark;
   --paper: light-dark(#fff, #121316);
@@ -116,8 +118,9 @@ button {
 }
 button {
   justify-self: start;
-  background: light-dark(#a5dcfa, #74c2ee);
-  color: #10354c;
+  background: var(--button-brand);
+  box-shadow: var(--button-sheen);
+  color: var(--button-ink);
   padding-inline: 22px;
   cursor: pointer;
 }

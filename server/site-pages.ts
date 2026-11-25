@@ -140,6 +140,7 @@ export function directoryAsset(path: string) {
     path === '/explore' ||
     path === '/theme.js' ||
     path === '/site-pages.css' ||
+    path === '/brand-buttons.css' ||
     path === '/room-select.css' ||
     path === '/site.webmanifest' ||
     path.startsWith('/assets/') ||
