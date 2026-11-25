@@ -367,6 +367,7 @@ function DirectoryAccountMenu({ appOrigin, onLogout }: { appOrigin: string; onLo
     </button>
     {open && <nav id={id} className="popover popover-account" aria-label={ui('アカウントメニュー', 'Account menu')}>
       <a className="menu-action" href="/account/profile" onClick={e => followAppLink(e, '/account/profile', () => setOpen(false))}><UserRound size={18}/>{ui('プロフィール', 'Profile')}</a>
+      <a className="menu-action" href="/notifications" onClick={e => followAppLink(e, '/notifications', () => setOpen(false))}><Bell size={18}/>{ui('通知', 'Notifications')}</a>
       <a className="menu-action" href="/account" onClick={e => followAppLink(e, '/account', () => setOpen(false))}><Settings2 size={18}/>{ui('設定', 'Settings')}</a>
       <button type="button" className="menu-action menu-signout" onClick={() => { setOpen(false); trigger.current?.focus(); onLogout(); }}><LogOut size={18}/>{ui('ログアウト', 'Sign out')}</button>
     </nav>}
@@ -409,7 +410,6 @@ function DirectoryInbox({ appOrigin, active, onLogout }: { appOrigin: string; ac
       <h1 className="directory-brand"><img src="/icons/brand-mark.png" width="36" height="36" alt=""/>A2aroom</h1>
       <div className="directory-actions">
         <DirectoryAccountMenu appOrigin={appOrigin} onLogout={onLogout}/>
-        <a className="toolbar-button" href="/notifications" onClick={e => followAppLink(e, '/notifications')} aria-label={ui('通知','Notifications')}><Bell size={22}/></a>
         <button className="toolbar-button" onClick={create} aria-label={ui('ルームを作成','Create room')}><SquarePen size={22}/></button>
       </div>
     </header>
@@ -483,7 +483,7 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
       <h1>{ui("登録ユーザーのルーム","Registered room")}</h1><a className="outline-button" href={loginUrl} onClick={e => { if (signedIn) followAppLink(e,directoryRoomPath(room[2],'public')); }}>{signedIn ? ui("ルームを開く","Open room") : ui("ログインして参加","Sign in to join")}</a></main>;
   }
   if (view === 'settings' || view === 'language' || view === 'appearance' || view === 'about') return <div className="app-shell">
-    <header className="app-bar"><div className="app-bar-inner"><button type="button" className="toolbar-button back-to-rooms"
+    <header className="app-bar settings-bar"><div className="app-bar-inner"><button type="button" className="toolbar-button back-to-rooms"
       aria-label={ui('公開ルームに戻る','Back to public rooms')} onClick={() => view === 'settings' || history.state?.directoryScreen ? back() : navigate('settings',true)}><ChevronLeft size={24}/></button></div></header>
     <main className="main-panel"><AccountSettings section={view === 'settings' ? null : view}
       onSelect={screen => navigate(screen)} onBack={() => history.state?.directoryScreen ? back() : navigate('settings',true)}/></main>

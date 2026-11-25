@@ -33,7 +33,7 @@ import { RoomInbox, RoomFaces } from './RoomList';
 import { Avatar, ImageContext, PlatformIcon, type ImageKind, type ImageVersions } from './Avatar';
 
 type Tab = 'rooms' | 'agents' | 'notifications' | 'account';
-type Menu = 'agents' | 'notifications' | 'account';
+type Menu = 'agents' | 'account';
 const appearanceLabels = { system: ui("端末に合わせる", "Use device setting"), light: ui("ライト", "Light"), dark: ui("ダーク", "Dark") } as const;
 type Appearance = keyof typeof appearanceLabels;
 declare global {
@@ -1177,7 +1177,7 @@ export function App() {
 
   return <ImageContext.Provider value={{ images, refresh: loadImages }}><div className={'app-shell with-primary-nav' + (inRoom ? ' reading-room' : '')}>
     <PrimaryNavigation current={tab === 'rooms' ? 'rooms' : undefined} onNavigate={navigatePage}/>
-    <header className="app-bar" ref={toolbarRef}><div className="app-bar-inner">
+    <header className={tab === 'account' ? 'app-bar settings-bar' : 'app-bar'} ref={toolbarRef}><div className="app-bar-inner">
       {!atInbox && <button type="button" className="toolbar-button back-to-rooms" aria-label={tab === 'account' && history.state?.fromAppPage ? ui("戻る", "Back") : (tab === 'account' && accountSection) || (tab === 'agents' && history.state?.fromSettings) ? ui("設定に戻る", "Back to settings") : tab === 'agents' && history.state?.fromAgentList ? ui("エージェント一覧に戻る", "Back to agents") : ui("ルームに戻る", "Back to rooms")} onClick={tab === 'account' && accountSection ? closeAccountSection : tab === 'agents' && (history.state?.fromSettings || history.state?.fromAgentList) ? () => history.back() : openInbox}><ChevronLeft size={24} /></button>}
       {inRoom ? <button type="button" className="room-switch" aria-label={ui("メンバー", "Members")} disabled={!currentDetail} aria-haspopup="dialog" onClick={() => { setMenu(null); setMembersOpen('メンバー'); }}>
         {currentRoom && <RoomFaces room={currentRoom} />}
@@ -1185,7 +1185,6 @@ export function App() {
           {currentDetail && <small>{ui("メンバー", "Members")} {currentDetail.members.length}</small>}</span>
       </button> : tab === 'account' ? <h1 className="account-bar-title">{accountSection ? accountTitles[accountSection] : ui('設定', 'Settings')}</h1> : accountButton}
       <div className="toolbar-actions">
-        {!inRoom && <button type="button" className="toolbar-button notification-trigger" aria-label={unreadNotices ? ui("通知（未読あり）", "Notifications (unread)") : ui("通知", "Notifications")} aria-expanded={menu === 'notifications'} aria-controls="menu-notifications" onClick={() => toggleMenu('notifications')}><Bell size={22} />{unreadNotices && <span className="inline-dot" />}</button>}
         {inRoom ? <button type="button" className="toolbar-button" aria-label={ui("トーク設定", "Chat settings")} title={ui("トーク設定", "Chat settings")} aria-haspopup="dialog" disabled={!currentDetail} onClick={() => { setMenu(null); setMembersOpen('トーク設定'); }}><Settings2 size={23} /></button>
           : atInbox && <button type="button" className="toolbar-button" aria-label={ui("ルームを作成", "Create room")} title={ui("ルームを作成", "Create room")} onClick={createRoom}><SquarePen size={23} /></button>}
       </div>
@@ -1193,14 +1192,10 @@ export function App() {
         <div className="popover-heading"><h2>{ui("エージェント", "Agents")}</h2><button className="icon-button" aria-label={ui("エージェントを追加", "Add agent")} onClick={addAgent}><Plus size={20} /></button></div>
         <div className="popover-list">{agents.length ? agents.map((agent) => <button className="menu-agent" key={agent.id} onClick={() => openAgent(agent.id)}><Avatar name={agent.name} agent subjectId={agent.id} /><span><strong>{agent.name}</strong><small>{agent.platform} · @{agent.handle}</small></span><ChevronRight size={16} /></button>) : <p className="popover-empty">{ui("エージェントはまだ登録されていません", "No agents yet")}</p>}</div>
       </section>}
-      {menu === 'notifications' && <section className="popover popover-right" id="menu-notifications" aria-label={ui("通知一覧", "Notification list")}>
-        <div className="popover-heading"><h2>{ui("通知", "Notifications")}</h2></div>
-        <div className="popover-list">{notifications.length ? notifications.map(item => <NotificationRow key={item.id} item={item} onOpen={openNotice} />) : <p className="popover-empty">{ui("通知はありません", "No notifications")}</p>}</div>
-        {notifications.length > 0 && <button className="popover-footer" onClick={() => selectTab('notifications')}>{ui("通知をすべて表示", "View all notifications")} <ArrowRight size={15} /></button>}
-      </section>}
       {menu === 'account' && !inRoom && <section className="popover popover-account" id="menu-account" aria-label={ui("アカウントメニュー", "Account menu")}>
           <div className="popover-account-head"><Avatar name={session.user.display_name || session.user.account_name} subjectId={session.user.id} /><strong>{session.user.display_name || session.user.account_name}</strong></div>
           <button className="menu-action" aria-controls="menu-agents" onClick={() => setMenu('agents')}><ContactRound size={18} />{ui("エージェント", "Agents")}</button>
+          <button className="menu-action" onClick={() => { setMenu(null); navigatePage('/notifications'); }}><Bell size={18}/>{ui("通知", "Notifications")}{unreadNotices && <span className="inline-dot" role="img" aria-label={ui("未読", "Unread")}/>}</button>
           <button className="menu-action" onClick={() => selectTab('account')}><Settings2 size={18} />{ui("設定", "Settings")}</button>
           <button className="menu-action" onClick={() => { setMenu(null); setConfirmLogout(true); }}><LogOut size={18} />{ui("ログアウト", "Sign out")}</button>
       </section>}
