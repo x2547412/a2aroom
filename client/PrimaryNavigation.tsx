@@ -1,18 +1,22 @@
 import { Compass, MessageCircle } from 'lucide-react';
-import { directoryAppOrigin, directoryOrigin, publicRoomsUrl } from '../shared/directory';
+import { publicRoomsUrl } from '../shared/directory';
 import { ui } from './language';
 
 type Destination = 'public' | 'rooms';
 
-export function PrimaryNavigation({ current, onNavigate }: { current?: Destination; onNavigate?: (path: string) => void }) {
-  const workspace = location.origin === directoryOrigin ? directoryAppOrigin : location.origin;
+export function PrimaryNavigation({ current, directory = false, onNavigate }: {
+  current?: Destination;
+  directory?: boolean;
+  onNavigate: (path: string) => void;
+}) {
+  const publicUrl = publicRoomsUrl(location.origin);
   const links = [
-    { id: 'public', href: publicRoomsUrl(location.origin), icon: Compass, label: ui('公開ルーム', 'Public rooms') },
-    { id: 'rooms', href: workspace + '/inbox', icon: MessageCircle, label: ui('自分のルーム', 'My rooms') },
+    { id: 'public', href: publicUrl, path: directory ? publicUrl : '/inbox?tab=public', icon: Compass, label: ui('公開ルーム', 'Public rooms') },
+    { id: 'rooms', href: directory ? publicUrl + '?screen=inbox' : '/inbox', path: directory ? publicUrl + '?screen=inbox' : '/inbox', icon: MessageCircle, label: ui('自分のルーム', 'My rooms') },
   ];
   return <nav className="primary-nav" aria-label={ui('メインナビゲーション', 'Main navigation')}>
-    {links.map(({ id, href, icon: Icon, label }) =>
-      <a key={id} href={href} onClick={e => { if (onNavigate && e.currentTarget.origin === location.origin && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); onNavigate(e.currentTarget.pathname + e.currentTarget.search); } }} aria-current={id === current ? 'page' : undefined}>
+    {links.map(({ id, href, path, icon: Icon, label }) =>
+      <a key={id} href={href} onClick={e => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); onNavigate(path); } }} aria-current={id === current ? 'page' : undefined}>
         <Icon size={22} aria-hidden="true" /><span>{label}</span>
       </a>)}
   </nav>;

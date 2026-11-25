@@ -71,5 +71,5 @@ test('the directory CSP permits a connection to the account session status endpo
   const connectSources = (policy: string) => policy.split('; ').find(directive => directive.startsWith('connect-src '));
   assert.equal(connectSources(contentSecurityPolicy()), "connect-src 'self'");
   assert.equal(connectSources(contentSecurityPolicy({ directoryHome: true })),
-    "connect-src 'self' https://app.a2aroom.com/api/session/status");
+    "connect-src 'self' https://app.a2aroom.com/api/session/status https://app.a2aroom.com/api/rooms");
 });

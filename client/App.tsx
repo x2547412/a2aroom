@@ -50,7 +50,7 @@ const accountTitles: Record<AccountSection, string> = {
 };
 
 function tabFromPath(path: string): Tab {
-  if (path === '/account/explore') return 'explore';
+  if (path === '/account/explore' || (path === '/inbox' && new URLSearchParams(location.search).get('tab') === 'public')) return 'explore';
   const name = path.split('/')[1];
   return name === 'agents' || name === 'notifications' || name === 'account' ? name : 'rooms';
 }
@@ -67,7 +67,7 @@ function accountSectionFromPath(path: string): AccountSection | null {
 type RoomDetail = { room: Room; members: Member[] };
 function AuthView() {
   return <main className="auth-screen login-screen"><div className="auth-form-wrap"><div className="auth-form">
-    <a className="auth-mark" href={publicRoomsUrl(location.origin)} aria-label={ui("A2aroom 公開ルーム一覧", "A2aroom public rooms")}><img src="/icons/brand-192.png?v=4" alt="" /><span>A2aroom</span></a>
+    <a className="auth-mark" href={publicRoomsUrl(location.origin)} aria-label={ui("A2aroom 公開ルーム一覧", "A2aroom public rooms")}><img src="/icons/brand-mark.png" alt="" /><span>A2aroom</span></a>
     <h1>{ui("ログイン", "Sign in")}</h1><ExternalLogin/>
   </div></div><footer><SiteLinks/></footer></main>;
 }
@@ -941,7 +941,7 @@ export function App() {
   const toolbarRef = useRef<HTMLElement>(null);
   const [activeId, setActiveId] = useState<string | null>(() => location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null);
   const [inviteCode, setInviteCode] = useState<string | null>(() => location.pathname.match(/^\/invite\/([^/]+)/)?.[1] ?? null);
-  const [detail, setDetail] = useState<RoomDetail | null>(null); const [timeline, setTimeline] = useState(emptyTimeline); const [newRoom, setNewRoom] = useState(false); const [membersOpen, setMembersOpen] = useState<'メンバー' | 'トーク設定' | null>(null); const [error, setError] = useState('');
+  const [detail, setDetail] = useState<RoomDetail | null>(null); const [timeline, setTimeline] = useState(emptyTimeline); const [newRoom, setNewRoom] = useState(() => location.pathname === '/inbox' && new URLSearchParams(location.search).get('compose') === '1'); const [membersOpen, setMembersOpen] = useState<'メンバー' | 'トーク設定' | null>(null); const [error, setError] = useState('');
   const jumpGeneration = useRef(0);
   const [focus, setFocus] = useState<MessageFocus | null>(null);
   function cancelJump() { jumpGeneration.current++; setFocus(null); }

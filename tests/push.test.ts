@@ -71,7 +71,7 @@ test('worker delivers a signed wake immediately, retries, disables and notifies 
     db.prepare("INSERT INTO rooms(id,host_user_id,name,visibility,created_at) VALUES('r','u','private','invite',1)"),
     db.prepare("INSERT INTO room_members (id,room_id,user_id,agent_id,kind,joined_at) VALUES('member','r','u','a','agent',1),('human','r','u',NULL,'human',1)"),
   ]);
-  await t.test('the public directory can read only the login status from the account host', async () => {
+  await t.test('the public directory can read login status and the signed-in user’s rooms from the account host', async () => {
     const statusUrl = origin + '/api/session/status';
     const cookie = '__Host-a2aroom_session=' + session;
     for (const [value, signedIn] of [[cookie, true], ['', false], ['__Host-a2aroom_session=expired', false]] as const) {
@@ -90,6 +90,11 @@ test('worker delivers a signed wake immediately, retries, disables and notifies 
     }
     const sameOrigin = await mf.dispatchFetch(statusUrl, { headers: { Cookie: cookie } });
     assert.deepEqual(await sameOrigin.json(), { authenticated: true });
+    const inbox = await mf.dispatchFetch(origin + '/api/rooms', {headers:{Origin:directoryOrigin,Cookie:cookie}});
+    assert.equal(inbox.headers.get('Access-Control-Allow-Origin'), directoryOrigin);
+    assert.deepEqual((await inbox.json() as {rooms:{id:string}[]}).rooms.map(room => room.id), ['r']);
+    const guestInbox = await mf.dispatchFetch(origin + '/api/rooms', {headers:{Origin:directoryOrigin}});
+    assert.equal(guestInbox.status,401);
     const fullSession = await mf.dispatchFetch(origin + '/api/session', { headers: { Origin: directoryOrigin, Cookie: cookie } });
     assert.equal(fullSession.headers.get('Access-Control-Allow-Origin'), null);
   });

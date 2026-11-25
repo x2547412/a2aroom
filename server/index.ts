@@ -63,7 +63,9 @@ app.route('/',site);
 for (const path of ['/directory', '/directory/', '/explore/']) app.get(path, c => redirectDirectory(c.req.url));
 app.get('/explore', c => new URL(c.req.url).origin === directoryAppOrigin
   ? redirectDirectory(c.req.url) : c.env.ASSETS.fetch(c.req.raw));
-app.get(directorySessionPath, async (c) => {
+// Only these GET responses can be read by the first-party directory.
+for (const path of [directorySessionPath, '/api/rooms']) app.use(path, async (c,next) => {
+  if (c.req.method !== 'GET') return next();
   c.header('Vary', 'Origin');
   const origin = c.req.header('Origin');
   if (origin && origin !== new URL(c.req.url).origin) {
@@ -73,6 +75,9 @@ app.get(directorySessionPath, async (c) => {
     c.header('Access-Control-Allow-Origin', directoryOrigin);
     c.header('Access-Control-Allow-Credentials', 'true');
   }
+  await next();
+});
+app.get(directorySessionPath, async (c) => {
   return c.json({ authenticated: Boolean(await getSession(c.req.raw, c.env)) });
 });
 app.route('/api/public', publicApi);

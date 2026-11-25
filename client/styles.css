@@ -666,3 +666,4 @@ a.menu-action { overflow-wrap: anywhere; }
 }
 .settings-links { margin-top:24px; }
 .settings-links a { color:var(--ink); text-decoration:none; }
+.directory-inbox > .inbox { height:auto; overflow:visible; padding:8px 0; }
