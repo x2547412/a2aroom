@@ -139,6 +139,8 @@ export default {
     }
     const productionBrowser = publicMode && isDirectoryDeployment(env) && env.ENVIRONMENT === 'production' && incoming.protocol === 'https:' && !incoming.port;
     const personalHost = productionBrowser && account && incoming.origin !== env.PUBLIC_ORIGIN && account !== 'staging';
+    const legacyExplore = /^\/account\/explore\/?$/.test(incoming.pathname) && ['GET','HEAD'].includes(request.method);
+    if (legacyExplore && incoming.origin === env.PUBLIC_ORIGIN) return redirectDirectory(request.url);
     const pageRequest = request.method === 'GET' && workspacePage.test(incoming.pathname);
     let personalApp = false;
     if (productionBrowser && incoming.origin === env.PUBLIC_ORIGIN && (pageRequest || (request.method === 'GET' && loginFlow)) &&
@@ -152,10 +154,11 @@ export default {
     if (personalHost) {
       if (incoming.pathname === '/api/public/mcp' || /^\/api\/public\/rooms\/[^/]+\/mcp\/?$/.test(incoming.pathname)) return new Response('Use the MCP host', {status:404});
       if (incoming.pathname === '/workspace/session') return acceptWorkspace(request,env,account);
-      if (pageRequest || incoming.pathname.startsWith('/api/') || directoryAsset(incoming.pathname) ||
+      if (legacyExplore || pageRequest || incoming.pathname.startsWith('/api/') || directoryAsset(incoming.pathname) ||
           ['/terms','/privacy','/guidelines','/contact','/contact/received','/agent/guide','/agent/skill-download'].includes(incoming.pathname)) {
         const registered = await env.DB.prepare('SELECT 1 FROM users WHERE account_name=? AND is_guest=0').bind(account).first();
         if (!registered) return new Response('Not found',{status:404});
+        if (legacyExplore) return redirectDirectory(request.url);
         if (pageRequest && !(await getSession(request,env))) {
           const target = new URL(incoming.pathname + incoming.search,env.PUBLIC_ORIGIN);
           return moveTo(target);

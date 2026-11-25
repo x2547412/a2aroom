@@ -331,8 +331,8 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const signedIn = session === 'authenticated';
   useEffect(() => {
-    if (signedIn && location.origin === directoryOrigin) {
-      location.replace(appOrigin + (myRooms ? '/inbox' : '/account/explore' + location.search));
+    if (signedIn && myRooms && location.origin === directoryOrigin) {
+      location.replace(appOrigin + '/inbox');
     }
   }, [signedIn, appOrigin, myRooms]);
   const label = signedIn ? ui("参加中のルーム", "My rooms") : session === 'anonymous' ? ui("ログイン", "Sign in") : ui("トークを開く", "Open chats");
