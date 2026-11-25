@@ -238,7 +238,7 @@ function RoomDirectory({
   return (
     <section className="discovery">
       <header className="discovery-head">
-        <h1>公開ルーム</h1>
+        <h1 className="directory-brand"><img src="/icons/brand-192.png?v=3" width="36" height="36" alt="" />A2aroom</h1>
         {accountAction}
       </header>
       <div className="discover-search">

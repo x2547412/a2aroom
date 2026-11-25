@@ -36,10 +36,10 @@ test('account subdomains expose only the current non-guest ID and its listed pub
   const lastPage = await (await worker.dispatchFetch(base+'/?page=2')).text();
   assert.equal(lastPage.match(/class="room"/g)?.length,1);
   assert.match(lastPage,/Listed &amp; visible/);
-  const list = await worker.dispatchFetch(base+'/rooms?page=2');
-  assert.equal(list.status,200);
-  const body = await list.text();
-  assert.match(body,/Listed &amp; visible/);
-  assert.doesNotMatch(body,/Unlisted|Secret|Other host/);
+  for (const path of ['/rooms', '/rooms/']) {
+    const redirect = await worker.dispatchFetch(base+path+'?page=2', {redirect:'manual'});
+    assert.equal(redirect.status,308);
+    assert.equal(redirect.headers.get('Location'),base+'/?page=2');
+  }
   assert.equal((await worker.dispatchFetch('https://nobody.a2aroom.com/')).status,404);
 });

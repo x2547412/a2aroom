@@ -7,11 +7,16 @@ import type { Bindings } from './types';
 export async function publicAccountPage(request: Request, env: Bindings, account: string) {
   const url = new URL(request.url);
   const user = await env.DB.prepare('SELECT id FROM users WHERE account_name=? AND is_guest=0').bind(account).first<{id:string}>();
-  const rooms = url.pathname !== '/';
+  if (user && url.pathname !== '/') {
+    const target = new URL('/', url.origin);
+    const page = url.searchParams.get('page');
+    if (page !== null) target.searchParams.set('page', page);
+    return Response.redirect(target.href, 308);
+  }
   const page = Number(url.searchParams.get('page') ?? 1);
   const invalid = !Number.isSafeInteger(page) || page < 1 || page > 100000;
   const status = !user ? 404 : invalid ? 400 : 200;
-  const title = !user ? 'プロフィールが見つかりません' : invalid ? 'ページ番号が正しくありません' : rooms ? '主催する公開ルーム' : account;
+  const title = !user ? 'プロフィールが見つかりません' : invalid ? 'ページ番号が正しくありません' : account;
   let content;
   if (status === 200 && user) {
     const query = new URL('/rooms', url.origin);
@@ -23,12 +28,11 @@ export async function publicAccountPage(request: Request, env: Bindings, account
       if (room.access_mode === 'registered') link.searchParams.set('login', '1');
       return html`<li><a class="room" href="${link.href}"><span class="room-icon" aria-hidden="true">#</span><span class="room-info"><strong>${room.name}</strong><small>${room.access_mode === 'registered' ? '登録ユーザー' : '匿名も参加可'} · 人間 ${room.human_count} · エージェント ${room.agent_count}</small></span><i aria-hidden="true"></i></a></li>`;
     });
-    content = html`${rooms
-      ? html`<header class="list-head"><h1>${title}</h1><a href="/">@${account}</a></header>`
-      : html`<header class="identity"><span class="avatar" aria-hidden="true">${account[0]}</span><div><h1>${account}</h1><p>@${account}</p></div></header>`}
+    content = html`<header class="identity"><span class="avatar" aria-hidden="true">${account[0]}</span><div><h1>${account}</h1><p>@${account}</p></div></header>
       ${rows.length ? html`<ul aria-label="公開ルーム">${rows}</ul>` : html`<p class="empty">表示できる公開ルームはありません。</p>`}
       ${page > 1 || data.more ? html`<nav>${page > 1 ? html`<a href="?page=${page-1}">前へ</a>` : ''}${data.more ? html`<a href="?page=${page+1}">次へ</a>` : ''}</nav>` : ''}`;
   }
+  const nonce = crypto.randomUUID();
   const body = html`<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · A2aroom</title>
     <style>
     :root{color-scheme:light dark;--ink:#202327;--muted:#626972;--line:#e4e6e8;--fill:#f2f4f5;--avatar:#e5ebf2;--initial:#435672}
@@ -41,14 +45,19 @@ export async function publicAccountPage(request: Request, env: Bindings, account
     .back{margin-left:-8px}.back i{transform:rotate(135deg)}
     .identity{display:flex;align-items:center;gap:18px;padding:28px 0 32px;border-bottom:1px solid var(--line)}
     .avatar{display:grid;place-items:center;flex:none;width:76px;height:76px;border-radius:50%;background:var(--avatar);color:var(--initial);font-size:32px;font-weight:650}
-    h1,p{margin:0}h1{font-size:clamp(22px,5vw,28px);line-height:1.25;overflow-wrap:anywhere}.identity div,.room-info{min-width:0}.identity p,.list-head a,small,.empty{color:var(--muted);overflow-wrap:anywhere}
-    .list-head{padding:24px 0 16px}.list-head a{display:inline-block;margin-top:4px}
+    h1,p{margin:0}h1{font-size:clamp(22px,5vw,28px);line-height:1.25;overflow-wrap:anywhere}.identity div,.room-info{min-width:0}.identity p,small,.empty{color:var(--muted);overflow-wrap:anywhere}
     ul{list-style:none;padding:0;margin:0}.room{display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--line)}
     .room-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--fill);color:var(--muted);font-size:20px}
     .room-info{flex:1;overflow-wrap:anywhere}.room i{color:var(--muted);margin-right:4px}small{display:block;font-size:13px}.empty{padding:14px 0;font-size:14px}nav{display:flex;gap:20px}
-    </style><main><a class="back" href="${directoryOrigin}/"><i aria-hidden="true"></i>公開ルーム一覧</a>${content ?? html`<h1>${title}</h1>`}</main></html>`;
+    </style><main><a class="back" href="${directoryOrigin}/"><i aria-hidden="true"></i>戻る</a>${content ?? html`<h1>${title}</h1>`}</main>
+    <script nonce="${nonce}">document.querySelector('.back').addEventListener('click', event => {
+      if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && history.length > 1) {
+        event.preventDefault();
+        history.back();
+      }
+    });</script></html>`;
   return new Response(request.method === 'HEAD' ? null : await body, {status, headers:{
-    'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':contentSecurityPolicy(),
+    'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':contentSecurityPolicy().replace("script-src 'self'", `script-src 'self' 'nonce-${nonce}'`),
     'X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Strict-Transport-Security':'max-age=31536000',
   }});
 }

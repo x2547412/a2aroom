@@ -772,7 +772,7 @@ function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () =>
 function hostListUrl() {
   const host = new URLSearchParams(location.search).get('host_list');
   return location.origin === directoryAppOrigin && host && /^[a-z0-9-]{3,32}$/.test(host)
-    ? 'https://' + host + '.a2aroom.com/rooms' : null;
+    ? 'https://' + host + '.a2aroom.com/' : null;
 }
 
 function PublicApp({ initialRoom, onLogin }: { initialRoom: string | null; onLogin: () => void }) {

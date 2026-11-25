@@ -498,7 +498,11 @@ a.menu-action { overflow-wrap: anywhere; }
 .discovery > footer .site-links { padding-bottom:0; }
 .discovery-head,.discover-room-head,.discover-room-foot,.discover-pages { display:flex; align-items:center; justify-content:space-between; gap:10px; }
 .discovery-head { margin:0 0 12px; }
-.discovery-head h1 { margin:0; font-size:clamp(25px,4vw,32px); line-height:1.22; letter-spacing:-.045em; }
+.discovery-head .directory-brand { display:flex; align-items:center; gap:9px; margin:0; font-size:24px; line-height:1.22; letter-spacing:-.045em; }
+.directory-brand img { border-radius:10px; }
+.discovery-head .outline-button { background:transparent; color:var(--ink); box-shadow:inset 0 0 0 1px var(--line); }
+.discovery-head .outline-button:hover { background:var(--fill); }
+.discovery-head .outline-button:focus-visible { outline-color:currentColor; }
 .discovery a.outline-button { text-decoration:none; color:var(--ink); }
 .discover-search { display:flex; align-items:center; gap:8px; width:100%; background:var(--fill); color:var(--secondary); padding:0 12px; border-radius:13px; }
 .discover-search:focus-within { outline:2px solid var(--accent); }
