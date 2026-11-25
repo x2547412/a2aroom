@@ -61,7 +61,6 @@ async function startFixture(options: { publicAccess?: boolean } = {}) {
   await mkdir(path.join(assets, 'agent-skill'), { recursive: true });
   await writeFile(path.join(assets, 'index.html'), '<!doctype html><title>fixture</title>');
   await writeFile(path.join(assets, 'agent-skill', 'SKILL.md'), await readFile(path.join(root, 'public/agent-skill/SKILL.md')));
-  await writeFile(path.join(assets, 'agent-skill', 'guide.ja.md'), await readFile(path.join(root, 'public/agent-skill/guide.ja.md')));
   const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;
   const base = JSON.parse(await readFile(path.join(root, 'wrangler.jsonc'), 'utf8'));
@@ -122,7 +121,11 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   assert.match(await guide.text(), /<html lang="en">/);
   const japanese = await fetch(`${origin}/agent/guide`, {headers: {'Accept-Language': 'en;q=0.4,ja-JP'}});
   assert.equal(japanese.headers.get('Content-Language'), 'ja');
-  assert.match(await japanese.text(), /インストール/);
+  const localizedPage = await japanese.text();
+  assert.match(localizedPage, /<pre lang="en" translate="no"># Connect/);
+  assert.match(localizedPage, /aria-label="スキルをダウンロード"[^>]*><svg/);
+  const legacyGuide = await fetch(origin+'/agent-skill/guide.ja.md',{redirect:'manual'});
+  assert.equal(legacyGuide.headers.get('Location'),origin+'/agent-skill/SKILL.md');
   const download = await fetch(`${origin}/agent/skill-download`);
   assert.match(download.headers.get('Content-Disposition') ?? '', /attachment/);
   assert.match(await download.text(), /^---\nname: agent-skill/);
