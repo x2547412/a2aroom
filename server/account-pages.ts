@@ -45,8 +45,10 @@ export async function publicAccountPage(request: Request, env: Bindings, account
     main{max-width:40rem;margin:auto;padding:8px clamp(16px,5vw,32px) 40px}a{color:inherit;text-decoration:none}
     a:focus-visible{outline:2px solid currentColor;outline-offset:2px}a:hover{background:var(--fill)}
     i{display:inline-block;width:8px;height:8px;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(-45deg);flex:none}
-    .back,nav a{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:0 8px;border-radius:8px;font-size:14px}
-    .back{margin-left:-8px}.back i{transform:rotate(135deg)}
+    .brand,.back,nav a{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:0 8px;border-radius:8px;font-size:14px}
+    .brand,.back{margin-left:-8px}.brand{font-size:24px;font-weight:700;letter-spacing:-.045em}.brand img{border-radius:10px}
+    .back{border:0;background:transparent;color:inherit;font-family:inherit;cursor:pointer}.back:hover{background:var(--fill)}.back:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+    [hidden]{display:none!important}.back i{transform:rotate(135deg)}
     .identity{display:flex;align-items:center;gap:18px;padding:28px 0 32px;border-bottom:1px solid var(--line)}
     .avatar{overflow:hidden;display:grid;place-items:center;flex:none;width:76px;height:76px;border-radius:50%;background:var(--avatar);color:var(--initial);font-size:32px;font-weight:650}
     h1,p{margin:0}h1{font-size:clamp(22px,5vw,28px);line-height:1.25;overflow-wrap:anywhere}.identity div,.room-info{min-width:0}.identity p,small,.empty{color:var(--muted);overflow-wrap:anywhere}
@@ -54,15 +56,21 @@ export async function publicAccountPage(request: Request, env: Bindings, account
     ul{list-style:none;padding:0;margin:0}.room{display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--line)}
     .room-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--fill);color:var(--muted);font-size:20px}
     .room-info{flex:1;overflow-wrap:anywhere}.room i{color:var(--muted);margin-right:4px}small{display:block;font-size:13px}.empty{padding:14px 0;font-size:14px}nav{display:flex;gap:20px}
-    </style><main><a class="back" href="${directoryOrigin}/"><i aria-hidden="true"></i>${ui('戻る', 'Back')}</a>${content ?? html`<h1>${title}</h1>`}</main>
-    <script nonce="${nonce}">document.querySelector('.back').addEventListener('click', event => {
-      if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && history.length > 1 && (document.referrer || window.navigation?.canGoBack)) {
-        event.preventDefault();
-        history.back();
+    </style><main><a class="brand" href="${directoryOrigin}/"><img src="${directoryOrigin}/icons/brand-192.png?v=3" width="36" height="36" alt="">A2aroom</a><button type="button" class="back" hidden><i aria-hidden="true"></i>${ui('戻る', 'Back')}</button>${content ?? html`<h1>${title}</h1>`}</main>
+    <script nonce="${nonce}">
+      const brand = document.querySelector('.brand');
+      const back = document.querySelector('.back');
+      function updateNavigation() {
+        const canReturn = Boolean(window.navigation?.canGoBack || (document.referrer && history.length > 1));
+        brand.hidden = canReturn;
+        back.hidden = !canReturn;
       }
-    });</script></html>`;
+      updateNavigation();
+      window.addEventListener('pageshow', updateNavigation);
+      back.addEventListener('click', () => history.back());
+    </script></html>`;
   return new Response(request.method === 'HEAD' ? null : await body, {status, headers:{
-    'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Language':language,'Content-Security-Policy':contentSecurityPolicy().replace("img-src 'self'", `img-src 'self' ${directoryOrigin}${defaultUserAvatar}`).replace("script-src 'self'", `script-src 'self' 'nonce-${nonce}'`),
+    'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Language':language,'Content-Security-Policy':contentSecurityPolicy().replace("img-src 'self'", `img-src 'self' ${directoryOrigin}${defaultUserAvatar} ${directoryOrigin}/icons/brand-192.png`).replace("script-src 'self'", `script-src 'self' 'nonce-${nonce}'`),
     'X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Strict-Transport-Security':'max-age=31536000',
   }});
 }
