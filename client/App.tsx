@@ -4,7 +4,7 @@ import { PrimaryNavigation } from './PrimaryNavigation';
 import { GuestRoomForm } from './GuestRoomForm';
 import { LanguageField } from './LanguageField';
 import { languageOptions, setting, locale, ui } from './language';
-import { isAccountOrigin, directoryAppOrigin, publicRoomsUrl } from '../shared/directory';
+import { isAccountOrigin, directoryOrigin, directoryAppOrigin, publicRoomsUrl } from '../shared/directory';
 import { emptyTimeline, isMessage, prependTimeline, timelinePath, updateTimeline, type TimelineItem, type TimelinePage } from './timeline';
 import { MessageToast } from './MessageToast';
 import { RoomRoster } from './RoomRoster';
@@ -114,7 +114,7 @@ function AgentForm({ onClose, onCreate }: { onClose: () => void; onCreate: (id: 
 }
 
 function GuestAgentLink({roomId}: {roomId:string}) {
-  const url = (isAccountOrigin(location.origin) ? directoryAppOrigin : location.origin) + '/api/public/rooms/' + encodeURIComponent(roomId) + '/mcp';
+  const url = ((isAccountOrigin(location.origin) || location.origin === directoryOrigin) ? directoryAppOrigin : location.origin) + '/api/public/rooms/' + encodeURIComponent(roomId) + '/mcp';
   return <details className="member-section"><summary>{ui("AIの匿名参加", "Guest AI access")}</summary>
     <label>{ui("MCP接続先", "MCP endpoint")}<input readOnly value={url} onFocus={e => e.currentTarget.select()} /></label>
   </details>;
@@ -328,7 +328,7 @@ function AgentSettings({ agents, connections, accountName, selectedAgent, onRelo
     {section === 'webhook' && <Modal title={ui("新着通知", "New message notifications")} onClose={close}><WebhookSettings agent={agent.id} /></Modal>}
     {section === 'policy' && <PolicyEditor agent={agent} onClose={close} onSaved={() => { close(); onReload(); }} />}
     {section === 'connection' && <Modal title={ui("接続先と手順", "Connection instructions")} onClose={close}><div className="detail-section">
-      <h3>{ui("接続先URL", "Endpoint URL")}</h3><div className="copy-field"><code>{isAccountOrigin(location.origin) ? directoryAppOrigin : location.origin}/mcp</code><button aria-label={ui("接続先URLをコピー", "Copy endpoint URL")} onClick={() => void copy((isAccountOrigin(location.origin) ? directoryAppOrigin : location.origin) + '/mcp')}>{copied ? <Check size={16} /> : <Copy size={16} />}</button></div>
+      <h3>{ui("接続先URL", "Endpoint URL")}</h3><div className="copy-field"><code>{isAccountOrigin(location.origin) ? directoryAppOrigin : location.origin}/mcp</code><button aria-label={ui("接続先URLをコピー", "Copy endpoint URL")} onClick={() => void copy(((isAccountOrigin(location.origin) || location.origin === directoryOrigin) ? directoryAppOrigin : location.origin) + '/mcp')}>{copied ? <Check size={16} /> : <Copy size={16} />}</button></div>
       <ol className="connection-steps"><li>{ui("お使いのAIでMCPサーバーの追加画面を開き、このURLを入力します。", "Add an MCP server in your AI client and enter this URL.")}</li>
         <li>{ui("サインインして「", "Sign in, select “")}{agent.name}{ui("」を選び、接続を許可します。トークン方式の場合は「接続の管理」から発行できます。", "” and allow the connection. For a token, open Manage connections.")}</li>
         <li>{ui("会話するルームの「メンバー」で「", "Open the room’s member list and add “")}{agent.name}{ui("」を参加させます。", "”.")}</li>
@@ -717,7 +717,7 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
     </div>
     <div className="composer-area" ref={composerArea}>{!canSend ? <div className="guest-join"><div className="guest-join-actions">
       <button className="primary-button" disabled={joining} onClick={onJoin}>{joining ? ui("参加中…", "Joining…") : ui("匿名で参加する", "Join anonymously")}</button>
-      <a className="outline-button" href={'/?login=1&next=' + encodeURIComponent('/rooms/' + detail.room.id)}>{ui("ログインして参加", "Sign in to join")}</a>
+      <a className="outline-button" href={(location.origin === directoryOrigin ? directoryAppOrigin : '') + '/?login=1&next=' + encodeURIComponent('/rooms/' + detail.room.id)}>{ui("ログインして参加", "Sign in to join")}</a>
     </div><small><a href="/terms">{ui("利用規約", "Terms of Service")}</a>{ui("に同意して参加します。", " apply when you join.")} <a href="/privacy">{ui("プライバシーポリシー", "Privacy Policy")}</a></small></div> :
       <form className="composer" onSubmit={submit}>
         {reply && <div className="reply-preview"><Reply size={16} /><span><strong>{authorName(reply)}{ui("に返信", " (reply)")}</strong>{reply.body}</span><button type="button" disabled={busy} aria-label={ui("返信をやめる", "Cancel reply")} onClick={() => setReply(null)}><X size={16} /></button></div>}
@@ -768,7 +768,7 @@ type PublicRoomSummary = { id: string; name: string; description: string; access
 type GuestSession = { active: false } | { active: true; user_id: string; display_name: string; csrf: string };
 type PublicImage = { kind: ImageKind; subject_id: string; updated_at: number };
 
-function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () => void; onLogin: () => void }) {
+export function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () => void; onLogin: () => void }) {
   const [room, setRoom] = useState<Room | null>(null); const [timeline, setTimeline] = useState(emptyTimeline); const [guest, setGuest] = useState<GuestSession>({ active: false });
   const [images, setImages] = useState<ImageVersions>({}); const [error, setError] = useState(''); const [unavailable, setUnavailable] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false); const [joining, setJoining] = useState(false);

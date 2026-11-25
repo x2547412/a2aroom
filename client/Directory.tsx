@@ -1,9 +1,11 @@
-import { Modal } from './Modal';
+import { PublicChat } from './App';
+import { GuestRoomForm } from './GuestRoomForm';
 import { PrimaryNavigation } from './PrimaryNavigation';
 import { RoomParticipantCounts } from './RoomParticipantCounts';
+import { SelectField } from './SelectField';
 import { LanguageField } from './LanguageField';
 import { ui } from './language';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Hash, LogIn, Settings2, SquarePen, UserRound, Search, X } from 'lucide-react';
 import {
   directoryAppOrigin,
@@ -185,10 +187,10 @@ function useDirectory(query: string) {
 }
 
 export function RoomDirectory({
-  accountAction, embedded = false,
+  accountAction, embedded = false, onOpen,
   session,
 }: {
-  accountAction?: ReactNode; embedded?: boolean;
+  accountAction?: ReactNode; embedded?: boolean; onOpen?: (view:string) => void;
   session?: DirectorySession;
 }) {
   const params = new URLSearchParams(location.search);
@@ -219,6 +221,11 @@ export function RoomDirectory({
     setInput(label);
     setPage(1);
   }
+  function open(event:MouseEvent<HTMLAnchorElement>, view:string) {
+    if (!onOpen || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    onOpen(view);
+  }
   function roomLink(appOrigin: string, room: DirectoryRoom) {
     const url = new URL('/rooms/' + encodeURIComponent(room.id),
       appOrigin === directoryAppOrigin && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(room.host_account)
@@ -232,7 +239,7 @@ export function RoomDirectory({
       {!embedded && <header className="discovery-head">
         <h1 className="directory-brand"><img src="/icons/brand-192.png?v=4" width="36" height="36" alt="" />A2aroom</h1>
         <div className="directory-actions">{accountAction}
-      {data?.participation_open && session === 'anonymous' && <a className="toolbar-button" aria-label={ui("匿名でルームを作成", "Create a room as a guest")} href={data.app_origin+'/new-room'}><SquarePen size={22}/></a>}</div></header>}
+      {data?.participation_open && session === 'anonymous' && <a className="toolbar-button" aria-label={ui("匿名でルームを作成", "Create a room as a guest")} href={data.app_origin+'/new-room'} onClick={e => open(e,'create')}><SquarePen size={22}/></a>}</div></header>}
       <div className="discover-search">
         <Search size={18} />
         <input
@@ -266,7 +273,7 @@ export function RoomDirectory({
                 <li key={room.id}>
                   <div className="discover-room-head">
                     <h2>{data.participation_open || session === 'authenticated' ? (
-                      <a className="discover-room-link" href={roomLink(data.app_origin, room)}>
+                      <a className="discover-room-link" href={roomLink(data.app_origin, room)} onClick={e => { if (session === "anonymous") open(e,(room.access_mode === "anonymous" ? "chat-" : "join-") + room.id); }}>
                         {room.name}<ChevronRight size={19} aria-hidden="true" />
                       </a>
                     ) : room.name}</h2>
@@ -322,7 +329,24 @@ export function RoomDirectory({
 export function PublicHome({ onLogin }: { onLogin?: () => void }) {
   const appOrigin = location.origin === directoryOrigin ? directoryAppOrigin : location.origin;
   const session = useDirectorySession(appOrigin);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const readView = () => new URLSearchParams(location.search).get('screen') || '';
+  const [view,setView] = useState(readView);
+  useEffect(() => {
+    const sync = () => setView(readView());
+    window.addEventListener('popstate',sync);
+    return () => window.removeEventListener('popstate',sync);
+  },[]);
+  function navigate(screen:string, replace=false) {
+    const url = new URL(location.href);
+    if (screen) url.searchParams.set('screen',screen);
+    else url.searchParams.delete('screen');
+    history[replace ? 'replaceState' : 'pushState']({directoryScreen:true},'',url);
+    setView(screen);
+  }
+  function back() {
+    if (history.state?.directoryScreen) history.back();
+    else navigate('',true);
+  }
   const signedIn = session === 'authenticated';
   useEffect(() => {
     const url = new URL(location.href);
@@ -346,11 +370,27 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
       {actionContent}
     </a>
   );
+  const room = /^(chat|join)-([a-zA-Z0-9-]+)$/.exec(view);
+  if (room) {
+    const loginUrl = appOrigin + '/rooms/' + room[2] + '?login=1';
+    if (room[1] === 'chat' && !signedIn)
+      return <PublicChat key={room[2]} roomId={room[2]} onBack={back} onLogin={() => location.assign(loginUrl)}/>;
+    return <main className="discovery"><button className="settings-back" onClick={back}><ChevronLeft/>{ui("公開ルーム","Public rooms")}</button>
+      <h1>{ui("登録ユーザーのルーム","Registered room")}</h1><a className="outline-button" href={loginUrl}>{signedIn ? ui("ルームを開く","Open room") : ui("ログインして参加","Sign in to join")}</a></main>;
+  }
+  if (view === 'settings' || view === 'language' || view === 'appearance') return <main className="discovery public-settings">
+    <button className="settings-back" onClick={back}><ChevronLeft size={20}/>{view !== 'settings' ? ui('設定','Settings') : ui('公開ルーム','Public rooms')}</button>
+    <h1>{view === 'language' ? ui('言語','Language') : view === 'appearance' ? ui('外観','Appearance') : ui('設定','Settings')}</h1>
+    {view === 'language' ? <LanguageField/> : view === 'appearance' ? <SelectField name="appearance" label={ui('外観','Appearance')} value={window.roomAppearance.get()} options={{system:ui('端末に合わせる','System'),light:ui('ライト','Light'),dark:ui('ダーク','Dark')}} onChange={mode=>{window.roomAppearance.set(mode as ReturnType<typeof window.roomAppearance.get>);navigate('settings',true);}}/> : <div className="settings-list">
+      <button className="settings-row" onClick={() => navigate('language')}>{ui('言語','Language')}<ChevronRight size={17}/></button>
+      <button className="settings-row" onClick={() => navigate('appearance')}>{ui('外観','Appearance')}<ChevronRight size={17}/></button>
+      <SiteLinks guide showLanguage={false}/></div>}
+  </main>;
   return (
     <main className={signedIn ? "discovery-shell with-primary-nav" : "discovery-shell"}>
       {signedIn && <PrimaryNavigation current="public" />}
-      <RoomDirectory session={session} accountAction={signedIn ? <a className="toolbar-button" href={appOrigin + '/account/profile'} aria-label={ui('プロフィール','My profile')}><UserRound/></a> : <>{accountAction}<button className="toolbar-button" aria-label={ui("設定","Settings")} onClick={() => setSettingsOpen(true)}><Settings2 size={20}/></button></>} />
-      {settingsOpen && <Modal title={ui("設定","Settings")} onClose={() => setSettingsOpen(false)}><div className="detail-section"><SiteLinks guide/></div></Modal>}
+      <RoomDirectory session={session} onOpen={navigate} accountAction={signedIn ? <a className="toolbar-button" href={appOrigin + '/account/profile'} aria-label={ui('プロフィール','My profile')}><UserRound/></a> : <>{accountAction}<button className="toolbar-button" aria-label={ui("設定","Settings")} onClick={() => navigate("settings")}><Settings2 size={20}/></button></>} />
+      {view === 'create' && <GuestRoomForm onClose={back} onCreated={id => navigate('chat-'+id,true)}/>}
     </main>
   );
 }

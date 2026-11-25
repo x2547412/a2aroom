@@ -34,12 +34,19 @@ app.onError(handleError);
 function isMediaUpload(path: string, method: string) {
   return method === 'POST' && /^\/api\/(?:public\/)?rooms\/[^/]+\/media-messages$/.test(path);
 }
-app.use('/api/*', (c,next) => bodyLimit({
-  maxSize: isMediaUpload(c.req.path,c.req.method) ? maxUploadBody : 65_536,
-  onError: ctx => ctx.json({ error: 'BODY_TOO_LARGE', message: '送信サイズの上限を超えています。' }, 413),
-})(c,next));
 const rootSite = new Hono<{ Bindings: Bindings }>();
 rootSite.onError(handleError);
+for (const router of [app, rootSite]) {
+  router.use('/api/*', (c,next) => bodyLimit({
+    maxSize: isMediaUpload(c.req.path,c.req.method) ? maxUploadBody : 65_536,
+    onError: ctx => ctx.json({ error: 'BODY_TOO_LARGE', message: '送信サイズの上限を超えています。' }, 413),
+  })(c,next));
+}
+rootSite.use('/api/public/*', async (c,next) => {
+  if (!c.req.path.startsWith('/api/public/rooms') || /\/mcp\/?$/.test(c.req.path)) return c.notFound();
+  await next();
+});
+rootSite.route('/api/public',publicApi);
 rootSite.route('/',site);
 rootSite.get('/tiktok9oVUngz5JHk6K8Ic8sOYCYK2GVLxAAMm.txt', c => c.text("tiktok-developers-site-verification=9oVUngz5JHk6K8Ic8sOYCYK2GVLxAAMm"));
 for (const path of ['/agent/guide','/agent/skill-download','/agent-skill/SKILL.md','/llms.txt']) {

@@ -664,3 +664,9 @@ a.menu-action { overflow-wrap: anywhere; }
 @media(max-width:799px) {
   .primary-nav { width:min(255px,calc(100% - 32px)); background:linear-gradient(150deg,#ffffff1a,transparent 48%),light-dark(#ffffff73,#20202088); border-color:light-dark(#ffffff99,#ffffff30); box-shadow:inset 0 1px 1px #ffffff38,inset 0 -1px 1px #ffffff0e,0 3px 16px #0002; backdrop-filter:blur(24px); -webkit-backdrop-filter:blur(24px); }
 }
+.public-settings { padding-top:24px; gap:14px; }
+.public-settings .settings-back { align-self:flex-start; }
+.public-settings .site-links { display:block; padding:0; }
+.public-settings .settings-row,.public-settings .site-links a { display:flex; justify-content:space-between; align-items:center; min-height:58px; padding:12px 4px; font-size:15px; font-weight:550; color:var(--ink); text-decoration:none; }
+.public-settings .site-links a { border-top:1px solid var(--line); }
+.public-settings .site-links a::after { content:""; width:7px; height:7px; margin-right:6px; border:solid var(--muted); border-width:1.5px 1.5px 0 0; transform:rotate(45deg); }
