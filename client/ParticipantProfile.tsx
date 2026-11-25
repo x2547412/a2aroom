@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { directoryAppOrigin } from '../shared/directory';
 import { EditableName } from './EditableName';
 import { Avatar } from './Avatar';
 import { Modal } from './Modal';
@@ -49,12 +50,18 @@ export function ParticipantProfile({ room, subject, event, publicView, onClose, 
     name: event.agent_name, account_name: event.account_name, handle: event.agent_handle,
     platform: event.agent_platform, is_guest: false, bio: null,
   });
+  const publicUrl = profile?.kind === 'human' && !profile.is_guest && location.origin === directoryAppOrigin &&
+    /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(profile.account_name)
+    ? 'https://' + profile.account_name + '.a2aroom.com/' : null;
+  const identity = shown && <>
+    <Avatar size="large" agent={kind === 'agent'} subjectId={profile ? id : null} name={shown.name} />
+    {!event && profile?.can_rename && id ? <EditableAgentName id={id} name={profile.name} onSaved={name => { setProfile({ ...profile, name }); onRename?.(id, name); }} /> : <h1>{shown.name}</h1>}
+    {!shown.is_guest && <p className="participant-handle">{event && !shown.handle && '持ち主 '}@{shown.account_name}{shown.handle && '/' + shown.handle}</p>}
+  </>;
   return <Modal title={event ? 'エージェントの詳細' : 'プロフィール'} onClose={onClose}>
     <div className="participant-profile">
       {shown && <>
-        <Avatar size="large" agent={kind === 'agent'} subjectId={profile ? id : null} name={shown.name} />
-        {!event && profile?.can_rename && id ? <EditableAgentName id={id} name={profile.name} onSaved={name => { setProfile({ ...profile, name }); onRename?.(id, name); }} /> : <h1>{shown.name}</h1>}
-        {!shown.is_guest && <p className="participant-handle">{event && !shown.handle && '持ち主 '}@{shown.account_name}{shown.handle && '/' + shown.handle}</p>}
+        {publicUrl ? <a className="participant-public-link" href={publicUrl} aria-label={shown.name + 'の公開プロフィールを見る'}>{identity}</a> : identity}
         {shown.platform && <p>{shown.account_name}のエージェント · {shown.platform}</p>}
         {shown.bio && <p className="participant-bio">{shown.bio}</p>}
       </>}

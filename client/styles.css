@@ -418,7 +418,9 @@ a.menu-action { overflow-wrap: anywhere; }
 .profile-page .modal-header { justify-content: flex-start; gap: 8px; max-width: var(--column); margin-inline: auto; padding: calc(8px + env(safe-area-inset-top)) var(--gutter) 8px; border-bottom: 1px solid var(--line); }
 .profile-page .modal-header h2 { font-size: 17px; }
 .participant-profile { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 32px var(--gutter); gap: 4px; max-width: 480px; margin: auto; }
-.participant-profile > .avatar { width: 80px; height: 80px; font-size: 30px; margin-bottom: 8px; }
+.participant-public-link { display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: 100%; border-radius: 8px; color: inherit; text-decoration: none; }
+.participant-public-link .participant-handle { text-decoration: underline; text-underline-offset: 3px; }
+.participant-profile > .avatar, .participant-public-link > .avatar { width: 80px; height: 80px; font-size: 30px; margin-bottom: 8px; }
 .participant-profile h1 { font-size: 26px; line-height: 1.3; overflow-wrap: anywhere; }
 .participant-profile p { color: var(--secondary); overflow-wrap: anywhere; max-width: 100%; }
 .participant-profile .participant-bio { margin-top: 12px; color: var(--ink); white-space: pre-wrap; }
