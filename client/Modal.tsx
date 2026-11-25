@@ -17,6 +17,42 @@ export function Modal({ title, subtitle, children, onClose, initialFocus, page =
       }
     };
   }, [initialFocus]);
+  useEffect(() => {
+    const element = dialog.current;
+    const viewport = window.visualViewport;
+    if (!element || !viewport) return;
+    let frame = 0;
+    function update() {
+      if (!element || !viewport) return;
+      const field = document.activeElement;
+      const editing = (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) &&
+        field.closest('dialog') === element && viewport.scale === 1;
+      element.toggleAttribute('data-editing', editing);
+      if (!editing) return;
+      element.style.setProperty('--visible-top', viewport.offsetTop + 'px');
+      element.style.setProperty('--visible-height', viewport.height + 'px');
+      const rect = field.getBoundingClientRect();
+      if (rect.bottom > viewport.offsetTop + viewport.height || rect.top < viewport.offsetTop) {
+        field.scrollIntoView({ block: 'nearest' });
+      }
+    }
+    function schedule() {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(update);
+    }
+    schedule();
+    viewport.addEventListener('resize', schedule);
+    viewport.addEventListener('scroll', schedule);
+    element.addEventListener('focusin', schedule);
+    element.addEventListener('focusout', schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      viewport.removeEventListener('resize', schedule);
+      viewport.removeEventListener('scroll', schedule);
+      element.removeEventListener('focusin', schedule);
+      element.removeEventListener('focusout', schedule);
+    };
+  }, []);
   return <dialog ref={dialog} className={page ? "modal-backdrop profile-page" : "modal-backdrop"} aria-label={title}
     onCancel={(event) => { event.stopPropagation(); event.preventDefault(); if (!closeDisabled) onClose(); }}
     onClick={(event) => { if (!closeDisabled && event.target === event.currentTarget) onClose(); }}>

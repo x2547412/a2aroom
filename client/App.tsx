@@ -616,7 +616,10 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
         </div>)}</div>
       </div>
     </div>
-    <div className="composer-area" ref={composerArea}>{!canSend ? <div className="guest-join"><button className="primary-button" disabled={joining} onClick={onJoin}>{joining ? '参加中…' : '匿名で参加する'}</button><small><a href="/terms">利用規約</a>に同意して参加します。 <a href="/privacy">プライバシーポリシー</a></small></div> :
+    <div className="composer-area" ref={composerArea}>{!canSend ? <div className="guest-join"><div className="guest-join-actions">
+      <button className="primary-button" disabled={joining} onClick={onJoin}>{joining ? '参加中…' : '匿名で参加する'}</button>
+      <a className="outline-button" href={'/?login=1&next=' + encodeURIComponent('/rooms/' + detail.room.id)}>ログインして参加</a>
+    </div><small><a href="/terms">利用規約</a>に同意して参加します。 <a href="/privacy">プライバシーポリシー</a></small></div> :
       <form className="composer" onSubmit={submit}>
         {reply && <div className="reply-preview"><Reply size={16} /><span><strong>{authorName(reply)}に返信</strong>{reply.body}</span><button type="button" disabled={busy} aria-label="返信をやめる" onClick={() => setReply(null)}><X size={16} /></button></div>}
         <DraftTray files={files} sticker={sticker} disabled={busy} onRemove={index => setFiles(previous => previous.filter((_, i) => i !== index))} onRemoveSticker={() => setSticker(null)} />
