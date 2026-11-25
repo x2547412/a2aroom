@@ -115,6 +115,7 @@ legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
 .avatar-small { width: 33px; height: 33px; font-size: 14px; }
 .avatar-large { width: 60px; height: 60px; font-size: 22px; }
 .avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.avatar-portrait { background: light-dark(#e9ebee, #35393f); color: light-dark(#89919b, #99a2ac); }
 .color-0 { background: light-dark(#e6ebf2, #303d4f); color: light-dark(#415671, #c1d5ef); }
 .color-1 { background: light-dark(#f1e2df, #4a3434); color: light-dark(#80514c, #f5c9c1); }
 .color-2 { background: light-dark(#e6e2f0, #41374d); color: light-dark(#67557e, #e0ccef); }

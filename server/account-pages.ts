@@ -1,4 +1,5 @@
 import { html } from 'hono/html';
+import { portraitPath, portraitViewBox } from '../shared/avatar';
 import { directoryOrigin } from '../shared/directory';
 import { directoryPage } from './directory';
 import { contentSecurityPolicy } from './security';
@@ -28,15 +29,15 @@ export async function publicAccountPage(request: Request, env: Bindings, account
       if (room.access_mode === 'registered') link.searchParams.set('login', '1');
       return html`<li><a class="room" href="${link.href}"><span class="room-icon" aria-hidden="true">#</span><span class="room-info"><strong>${room.name}</strong><small>${room.access_mode === 'registered' ? '登録ユーザー' : '匿名も参加可'} · 人間 ${room.human_count} · エージェント ${room.agent_count}</small></span><i aria-hidden="true"></i></a></li>`;
     });
-    content = html`<header class="identity"><span class="avatar" aria-hidden="true"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="8" r="5"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><div><h1>${account}</h1><p>@${account}</p></div></header>
+    content = html`<header class="identity"><span class="avatar" aria-hidden="true"><svg width="100%" height="100%" viewBox="${portraitViewBox}" fill="currentColor"><path d="${portraitPath}"/></svg></span><div><h1>${account}</h1><p>@${account}</p></div></header>
       ${rows.length ? html`<ul aria-label="公開ルーム">${rows}</ul>` : html`<p class="empty">表示できる公開ルームはありません。</p>`}
       ${page > 1 || data.more ? html`<nav>${page > 1 ? html`<a href="?page=${page-1}">前へ</a>` : ''}${data.more ? html`<a href="?page=${page+1}">次へ</a>` : ''}</nav>` : ''}`;
   }
   const nonce = crypto.randomUUID();
   const body = html`<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · A2aroom</title>
     <style>
-    :root{color-scheme:light dark;--ink:#202327;--muted:#626972;--line:#e4e6e8;--fill:#f2f4f5;--avatar:#e5ebf2;--initial:#435672}
-    @media(prefers-color-scheme:dark){:root{--ink:#edf0f2;--muted:#a9b0b7;--line:#35393e;--fill:#24292e;--avatar:#303f53;--initial:#c3d4eb}}
+    :root{color-scheme:light dark;--ink:#202327;--muted:#626972;--line:#e4e6e8;--fill:#f2f4f5;--avatar:#e9ebee;--initial:#89919b}
+    @media(prefers-color-scheme:dark){:root{--ink:#edf0f2;--muted:#a9b0b7;--line:#35393e;--fill:#24292e;--avatar:#35393f;--initial:#99a2ac}}
     *{box-sizing:border-box}body{margin:0;background:Canvas;color:var(--ink);font:16px/1.5 system-ui,sans-serif}
     main{max-width:40rem;margin:auto;padding:8px clamp(16px,5vw,32px) 40px}a{color:inherit;text-decoration:none}
     a:focus-visible{outline:2px solid currentColor;outline-offset:2px}a:hover{background:var(--fill)}
@@ -44,7 +45,7 @@ export async function publicAccountPage(request: Request, env: Bindings, account
     .back,nav a{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:0 8px;border-radius:8px;font-size:14px}
     .back{margin-left:-8px}.back i{transform:rotate(135deg)}
     .identity{display:flex;align-items:center;gap:18px;padding:28px 0 32px;border-bottom:1px solid var(--line)}
-    .avatar{display:grid;place-items:center;flex:none;width:76px;height:76px;border-radius:50%;background:var(--avatar);color:var(--initial);font-size:32px;font-weight:650}
+    .avatar{overflow:hidden;display:grid;place-items:center;flex:none;width:76px;height:76px;border-radius:50%;background:var(--avatar);color:var(--initial);font-size:32px;font-weight:650}
     h1,p{margin:0}h1{font-size:clamp(22px,5vw,28px);line-height:1.25;overflow-wrap:anywhere}.identity div,.room-info{min-width:0}.identity p,small,.empty{color:var(--muted);overflow-wrap:anywhere}
     ul{list-style:none;padding:0;margin:0}.room{display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--line)}
     .room-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--fill);color:var(--muted);font-size:20px}
