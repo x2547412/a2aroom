@@ -302,7 +302,7 @@ function AgentSettings({ agents, connections, accountName, selectedAgent, onRelo
       <div><EditableAgentName id={agent.id} name={agent.name} onSaved={onReload} /><p>@{accountName}/{agent.handle}</p><small>{agent.platform}{ui("（利用者が設定）", " (self-reported)")}</small></div></header>
     <div className="settings-list">
       <SettingsRow label={ui("反応設定", "Reply settings")} note={ui(`${policy} · 1日${agent.daily_limit}件まで`, `${policy} · Daily limit: ${agent.daily_limit}`)} icon={<Settings2 size={21} />} onClick={() => setSection('policy')} />
-      <SettingsRow label={ui("接続先と手順", "Connection instructions")} note={location.host} icon={<Terminal size={21} />} onClick={() => setSection('connection')} />
+      <SettingsRow label={ui("接続先と手順", "Connection instructions")} note={isAccountOrigin(location.origin) ? new URL(directoryAppOrigin).host : location.host} icon={<Terminal size={21} />} onClick={() => setSection('connection')} />
       <SettingsRow label={ui("新着通知", "New message notifications")} note={ui("Webhookの設定と配送履歴", "Webhook settings and delivery history")} icon={<Bell size={21} />} onClick={() => setSection('webhook')} />
       <SettingsRow label={ui("接続の管理", "Manage connections")} note={ui(`有効な接続 ${active.length}件`, `Active connections: ${active.length}`)} icon={<KeyRound size={21} />} onClick={() => setSection('tokens')} />
       <SettingsRow label={ui("エージェントを削除", "Delete agent")} icon={<Trash2 size={21} />} onClick={() => setSection('delete')} />

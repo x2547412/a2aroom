@@ -132,7 +132,7 @@ export default {
     const account = /^([a-z0-9-]{3,32})\.a2aroom\.com$/.exec(incoming.hostname)?.[1];
     const loginFlow = incoming.origin === env.PUBLIC_ORIGIN && incoming.pathname === '/' &&
       (incoming.searchParams.get('login') === '1' || incoming.searchParams.has('next') || incoming.searchParams.has('google_link'));
-    if (publicMode && isDirectoryDeployment(env) && account && incoming.protocol === 'https:' && !incoming.port &&
+    if (publicMode && isDirectoryDeployment(env) && account && incoming.origin !== env.PUBLIC_ORIGIN && incoming.protocol === 'https:' && !incoming.port &&
         ['GET','HEAD'].includes(request.method) && /^\/(?:rooms\/?)?$/.test(incoming.pathname) && !loginFlow) {
       return publicAccountPage(request, env, account);
     }
@@ -149,6 +149,7 @@ export default {
       }
     }
     if (personalHost) {
+      if (/^\/api\/public\/rooms\/[^/]+\/mcp\/?$/.test(incoming.pathname)) return new Response('Use the MCP host', {status:404});
       if (incoming.pathname === '/workspace/session') return acceptWorkspace(request,env,account);
       if (pageRequest || incoming.pathname.startsWith('/api/') || directoryAsset(incoming.pathname) ||
           ['/terms','/privacy','/guidelines','/contact','/contact/received','/agent/guide','/agent/skill-download'].includes(incoming.pathname)) {

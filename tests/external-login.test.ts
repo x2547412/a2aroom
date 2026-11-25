@@ -8,7 +8,7 @@ import { unstable_splitSqlQuery } from 'wrangler';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 
 test('External providers register, link and authenticate users while reserving the Google operator identity', async t => {
-  const origin = 'https://takatoshi.a2aroom.com';
+  const origin = 'https://app.a2aroom.com';
   const bundle = await build({entryPoints:['server/index.ts'],bundle:true,write:false,platform:'browser',format:'esm',external:['cloudflare:*','node:*']});
   const pair = await generateKeyPair('RS256');
   const key = {...await exportJWK(pair.publicKey),kid:'fixture',alg:'RS256'};

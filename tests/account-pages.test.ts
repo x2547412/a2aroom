@@ -10,7 +10,7 @@ test('account subdomains expose only the current non-guest ID and its listed pub
   const worker = new Miniflare(convertV4MiniflareOptions({modules:true, script:bundle.outputFiles[0].text,
     compatibilityDate:'2026-11-19', compatibilityFlags:['nodejs_compat'], d1Databases:['DB'],
     bindings:{ENVIRONMENT:'production', PRIVATE_BETA:'false', PUBLIC_ACCESS:'true', OWNER_ACCOUNT:'takatoshi',
-      PUBLIC_ORIGIN:'https://takatoshi.a2aroom.com', DIRECTORY_ORIGIN:'https://a2aroom.com'}}));
+      PUBLIC_ORIGIN:'https://app.a2aroom.com', DIRECTORY_ORIGIN:'https://a2aroom.com'}}));
   t.after(() => worker.dispose());
   const db = await worker.getD1Database('DB');
   for (const name of (await readdir('migrations')).sort()) {
@@ -43,7 +43,12 @@ test('account subdomains expose only the current non-guest ID and its listed pub
   }
   assert.equal((await worker.dispatchFetch('https://nobody.a2aroom.com/')).status,404);
 
-  const canonical = 'https://takatoshi.a2aroom.com';
+  const canonical = 'https://app.a2aroom.com';
+  for (const path of ['/mcp', '/.well-known/oauth-authorization-server', '/api/external/google/callback']) {
+    assert.equal((await worker.dispatchFetch('https://takatoshi.a2aroom.com'+path)).status,404);
+  }
+  const metadata = await (await worker.dispatchFetch(canonical+'/.well-known/oauth-authorization-server')).json() as {issuer:string};
+  assert.equal(metadata.issuer,canonical);
   const {createHash} = await import('node:crypto');
   const hash = createHash('sha256').update('test-browser').digest('hex');
   await db.prepare("INSERT INTO sessions VALUES(?,'1','csrf',?,0)").bind(hash,Date.now()+600000).run();

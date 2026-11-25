@@ -17,7 +17,7 @@ const staging = target === 'staging';
 const access = args.access ?? (staging ? 'private' : 'public');
 if (access !== 'public' && access !== 'private') throw new Error('Expected --access=public or --access=private.');
 const publicAccess = access === 'public';
-const hostname = staging ? 'staging.a2aroom.com' : 'takatoshi.a2aroom.com';
+const hostname = staging ? 'staging.a2aroom.com' : 'app.a2aroom.com';
 const counterpartPath = path.join('deploy/generated', staging ? 'wrangler.jsonc' : 'wrangler.staging.jsonc');
 let counterpart;
 try { counterpart = JSON.parse(await readFile(counterpartPath, 'utf8')); }

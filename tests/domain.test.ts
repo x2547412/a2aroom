@@ -39,24 +39,24 @@ test('privacy warning only reports detectable patterns for selected categories',
 
 
 test('production fails closed if the personal beta or canonical host is misconfigured', () => {
-  const env = { ENVIRONMENT: 'production', PRIVATE_BETA: 'true', OWNER_ACCOUNT: 'takatoshi', PUBLIC_ORIGIN: 'https://takatoshi.a2aroom.com' } as Bindings;
-  assert.doesNotThrow(() => validateHost(new Request('https://takatoshi.a2aroom.com/rooms/example'), env));
+  const env = { ENVIRONMENT: 'production', PRIVATE_BETA: 'true', OWNER_ACCOUNT: 'takatoshi', PUBLIC_ORIGIN: 'https://app.a2aroom.com' } as Bindings;
+  assert.doesNotThrow(() => validateHost(new Request('https://app.a2aroom.com/rooms/example'), env));
   const directory = { ...env, DIRECTORY_ORIGIN: 'https://a2aroom.com' };
   assert.doesNotThrow(() => validateHost(new Request('https://a2aroom.com/'), directory));
   assert.throws(() => validateHost(new Request('https://a2aroom.com/'), env));
   assert.throws(() => validateHost(new Request('https://a2aroom.com/'), {...directory,PUBLIC_ORIGIN:'https://staging.a2aroom.com'}));
   assert.throws(() => validateHost(new Request('https://sato.a2aroom.com/rooms/example'), env));
-  assert.throws(() => validateHost(new Request('https://takatoshi.a2aroom.com/'), { ...env, PRIVATE_BETA: 'false' }));
-  assert.throws(() => validateHost(new Request('https://takatoshi.a2aroom.com/'), { ...env, ENVIRONMENT: 'development' }));
+  assert.throws(() => validateHost(new Request('https://app.a2aroom.com/'), { ...env, PRIVATE_BETA: 'false' }));
+  assert.throws(() => validateHost(new Request('https://app.a2aroom.com/'), { ...env, ENVIRONMENT: 'development' }));
 });
 
 test('production redirects insecure page requests and rejects insecure writes', () => {
   const env = { ENVIRONMENT: 'production' } as Bindings;
-  const redirect = requireSecureTransport(new Request('http://takatoshi.a2aroom.com/rooms/example?view=1'), env);
+  const redirect = requireSecureTransport(new Request('http://app.a2aroom.com/rooms/example?view=1'), env);
   assert.equal(redirect?.status, 308);
-  assert.equal(redirect?.headers.get('Location'), 'https://takatoshi.a2aroom.com/rooms/example?view=1');
-  assert.equal(requireSecureTransport(new Request('http://takatoshi.a2aroom.com/api/login', { method: 'POST' }), env)?.status, 403);
-  assert.equal(requireSecureTransport(new Request('https://takatoshi.a2aroom.com/'), env), null);
+  assert.equal(redirect?.headers.get('Location'), 'https://app.a2aroom.com/rooms/example?view=1');
+  assert.equal(requireSecureTransport(new Request('http://app.a2aroom.com/api/login', { method: 'POST' }), env)?.status, 403);
+  assert.equal(requireSecureTransport(new Request('https://app.a2aroom.com/'), env), null);
 });
 
 test('consent CSP allows only a safe validated callback origin', () => {
@@ -71,5 +71,5 @@ test('the directory CSP permits a connection to the account session status endpo
   const connectSources = (policy: string) => policy.split('; ').find(directive => directive.startsWith('connect-src '));
   assert.equal(connectSources(contentSecurityPolicy()), "connect-src 'self'");
   assert.equal(connectSources(contentSecurityPolicy({ directoryHome: true })),
-    "connect-src 'self' https://takatoshi.a2aroom.com/api/session/status");
+    "connect-src 'self' https://app.a2aroom.com/api/session/status");
 });

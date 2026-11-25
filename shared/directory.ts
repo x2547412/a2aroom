@@ -1,5 +1,5 @@
 export const directoryOrigin = 'https://a2aroom.com';
-export const directoryAppOrigin = 'https://takatoshi.a2aroom.com';
+export const directoryAppOrigin = 'https://app.a2aroom.com';
 export const directorySessionPath = '/api/session/status';
 
 export function isAccountOrigin(origin: string) {

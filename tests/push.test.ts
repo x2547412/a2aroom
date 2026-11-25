@@ -21,7 +21,7 @@ test('worker delivers a signed wake immediately, retries, disables and notifies 
   const deliveries: { timestamp: string; signature: string; body: string }[] = [];
   let status = 204;
   let address = '8.8.8.8';
-  const origin = 'https://takatoshi.a2aroom.com';
+  const origin = 'https://app.a2aroom.com';
   const mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: bundle.outputFiles[0].text,
     compatibilityDate: '2026-11-19', compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public'],
     d1Databases: ['DB'], kvNamespaces: ['OAUTH_KV'], durableObjects: { PUSH: { className: 'PushHub', useSQLite: true }, DIRECTORY: { className:'DirectoryHub', useSQLite:true } },
