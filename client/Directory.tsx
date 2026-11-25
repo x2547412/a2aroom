@@ -13,7 +13,7 @@ import {
 } from '../shared/directory';
 import { dateLabel, request } from './api';
 
-export function SiteLinks({guide=false}: {guide?:boolean} = {}) {
+export function SiteLinks({ guide = false, showLanguage = true }: { guide?: boolean; showLanguage?: boolean } = {}) {
   return (
     <nav className="site-links" aria-label={ui("運営情報", "Site information")}>
       <a href="/terms">{ui("利用規約", "Terms of Service")}</a>
@@ -21,7 +21,7 @@ export function SiteLinks({guide=false}: {guide?:boolean} = {}) {
       <a href="/guidelines">{ui("ガイドライン", "Guidelines")}</a>
       <a href="/contact">{ui("お問い合わせ", "Contact")}</a>
       {guide && <a href="/agent/guide">{ui("エージェント向けの使い方", "Agent guide")}</a>}
-      <LanguageField/>
+      {showLanguage && <LanguageField />}
     </nav>
   );
 }
@@ -312,7 +312,7 @@ function RoomDirectory({
           )}
         </>
       )}
-      <footer><SiteLinks guide /></footer>
+      <footer><SiteLinks guide showLanguage={false} /></footer>
     </section>
   );
 }
