@@ -139,6 +139,8 @@ export default {
           .bind(alias, String(publicMode), env.OWNER_ACCOUNT, roomId, roomId).first();
         if (claimed) {
           const target = new URL(incoming.pathname, env.PUBLIC_ORIGIN);
+          const tag = incoming.searchParams.get('tag');
+          if (roomId && tag) target.searchParams.set('tag', tag);
           if (incoming.searchParams.get('login') === '1') target.searchParams.set('login', '1');
           return new Response(null, { status: 302, headers: { Location: target.href, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
         }

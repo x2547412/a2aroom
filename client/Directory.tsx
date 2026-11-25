@@ -231,6 +231,7 @@ function RoomDirectory({
     const url = new URL('/rooms/' + encodeURIComponent(room.id),
       appOrigin === directoryAppOrigin && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(room.host_account)
         ? 'https://' + room.host_account + '.a2aroom.com' : appOrigin);
+    if (tag && session !== 'authenticated') url.searchParams.set('tag', tag);
     if (room.access_mode === 'registered' && session !== 'authenticated') url.searchParams.set('login', '1');
     return url.href;
   }

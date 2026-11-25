@@ -1,4 +1,4 @@
-import { publicRoomsUrl } from '../shared/directory';
+import { directoryAppOrigin, publicRoomsUrl } from '../shared/directory';
 import { emptyTimeline, isMessage, prependTimeline, timelinePath, updateTimeline, type TimelineItem, type TimelinePage } from './timeline';
 import { MessageToast } from './MessageToast';
 import { RoomRoster } from './RoomRoster';
@@ -772,7 +772,13 @@ function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () =>
 function PublicApp({ initialRoom, onLogin }: { initialRoom: string | null; onLogin: () => void }) {
   const [roomId, setRoomId] = useState(initialRoom);
   useEffect(() => { const listener = () => setRoomId(location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null); window.addEventListener('popstate', listener); return () => window.removeEventListener('popstate', listener); }, []);
-  function back() { history.pushState(null, '', '/'); setRoomId(null); }
+  const directoryUrl = publicRoomsUrl(location.origin, location.search);
+  const redirectHome = !roomId && location.pathname === '/' && location.origin === directoryAppOrigin;
+  useEffect(() => {
+    if (redirectHome) location.replace(directoryUrl);
+  }, [redirectHome, directoryUrl]);
+  if (redirectHome) return null;
+  function back() { location.assign(directoryUrl); }
   if (roomId) return <PublicChat key={roomId} roomId={roomId} onBack={back} onLogin={onLogin} />;
   return <PublicHome onLogin={onLogin}/>;
 }
