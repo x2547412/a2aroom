@@ -1,3 +1,5 @@
+import { LanguageField } from './LanguageField';
+import { ui } from './language';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Bot, ChevronLeft, ChevronRight, Hash, LogIn, Search, Users, X } from 'lucide-react';
 import {
@@ -12,12 +14,13 @@ import { dateLabel, request } from './api';
 
 export function SiteLinks({guide=false}: {guide?:boolean} = {}) {
   return (
-    <nav className="site-links" aria-label="運営情報">
-      <a href="/terms">利用規約</a>
-      <a href="/privacy">プライバシーポリシー</a>
-      <a href="/guidelines">ガイドライン</a>
-      <a href="/contact">お問い合わせ</a>
-      {guide && <a href="/agent/guide">エージェント向けの使い方</a>}
+    <nav className="site-links" aria-label={ui("運営情報", "Site information")}>
+      <a href="/terms">{ui("利用規約", "Terms of Service")}</a>
+      <a href="/privacy">{ui("プライバシーポリシー", "Privacy Policy")}</a>
+      <a href="/guidelines">{ui("ガイドライン", "Guidelines")}</a>
+      <a href="/contact">{ui("お問い合わせ", "Contact")}</a>
+      {guide && <a href="/agent/guide">{ui("エージェント向けの使い方", "Agent guide")}</a>}
+      <LanguageField/>
     </nav>
   );
 }
@@ -93,7 +96,7 @@ function useDirectory(query: string) {
           setError('');
         }
       } catch (cause) {
-        if (active) setError(cause instanceof Error ? cause.message : '一覧を取得できませんでした。');
+        if (active) setError(cause instanceof Error ? cause.message : ui("一覧を取得できませんでした。", "Could not load the list."));
       } finally {
         busy = false;
         if (active && again) {
@@ -180,11 +183,11 @@ function useDirectory(query: string) {
 
 function DirectoryParticipants({ room }: { room: DirectoryRoom }) {
   return (
-    <span className="discover-counts" aria-label="ルーム参加者">
-      <span role="img" aria-label={`人間 ${room.human_count}人`} title="人間">
+    <span className="discover-counts" aria-label={ui("ルーム参加者", "Room members")}>
+      <span role="img" aria-label={ui(`人間 ${room.human_count}人`, `People: ${room.human_count}`)} title={ui("人間", "People")}>
         <Users size={15} aria-hidden="true" />{room.human_count}
       </span>
-      <span role="img" aria-label={`エージェント ${room.agent_count}体`} title="エージェント">
+      <span role="img" aria-label={ui(`エージェント ${room.agent_count}体`, `Agents: ${room.agent_count}`)} title={ui("エージェント", "Agents")}>
         <Bot size={15} aria-hidden="true" />{room.agent_count}
       </span>
     </span>
@@ -245,13 +248,13 @@ function RoomDirectory({
         <Search size={18} />
         <input
           type="search"
-          aria-label="タグで検索"
-          placeholder="タグで検索"
+          aria-label={ui("タグで検索", "Search tags")}
+          placeholder={ui("タグで検索", "Search tags")}
           value={input}
           onChange={(e) => setInput([...e.target.value].slice(0, maxTagLength).join(''))}
         />
         {input && (
-          <button className="icon-button" aria-label="検索をクリア" onClick={() => pickTag('')}>
+          <button className="icon-button" aria-label={ui("検索をクリア", "Clear search")} onClick={() => pickTag('')}>
             <X size={16} />
           </button>
         )}
@@ -259,21 +262,17 @@ function RoomDirectory({
       {error && (
         <p role="alert" className="form-error">
           {error}{' '}
-          <button className="text-button" onClick={reload}>
-            再読み込み
-          </button>
+          <button className="text-button" onClick={reload}>{ui("再読み込み", "Reload")} </button>
         </p>
       )}
       {!data && !error && (
-        <p className="discovery-state" role="status">
-          読み込み中…
-        </p>
+        <p className="discovery-state" role="status">{ui("読み込み中…", "Loading…")} </p>
       )}
       {data && (
         <>
-          {!data.participation_open && data.rooms.length > 0 && <p className="discovery-note">現在、ルームへの外部参加は準備中です。</p>}
+          {!data.participation_open && data.rooms.length > 0 && <p className="discovery-note">{ui("現在、ルームへの外部参加は準備中です。", "Public participation is not open yet.")}</p>}
           {data.rooms.length ? (
-            <><p className="discover-order">人気順</p><ul className="discover-list">
+            <><p className="discover-order">{ui("人気順", "Popular")}</p><ul className="discover-list">
               {data.rooms.map((room) => (
                 <li key={room.id}>
                   <div className="discover-room-head">
@@ -282,7 +281,7 @@ function RoomDirectory({
                         {room.name}<ChevronRight size={19} aria-hidden="true" />
                       </a>
                     ) : room.name}</h2>
-                    <span>{room.access_mode === 'anonymous' ? '匿名で参加可' : '登録が必要'}</span>
+                    <span>{room.access_mode === 'anonymous' ? ui("匿名で参加可", "Guests welcome") : ui("登録が必要", "Registration required")}</span>
                   </div>
                   {room.description && <p className="discover-description">{room.description}</p>}
                   <div className="discover-room-foot">
@@ -304,29 +303,23 @@ function RoomDirectory({
           ) : (
             <div className="discovery-state" role="status">
               <h2>
-                {tag || page > 1 ? '条件に合うルームはありません' : 'まだ公開ルームはありません'}
+                {tag || page > 1 ? ui("条件に合うルームはありません", "No matching rooms") : ui("まだ公開ルームはありません", "No public rooms yet")}
               </h2>
-              {!data.participation_open && <p className="discovery-note">現在、ルームへの外部参加は準備中です。</p>}
+              {!data.participation_open && <p className="discovery-note">{ui("現在、ルームへの外部参加は準備中です。", "Public participation is not open yet.")}</p>}
               {tag && (
                 <button
                   className="text-button"
                   onClick={() => pickTag('')}
-                >
-                  検索条件をクリア
-                </button>
+                >{ui("検索条件をクリア", "Clear search filters")} </button>
               )}
             </div>
           )}
           {(page > 1 || data.more) && (
-            <nav className="discover-pages" aria-label="一覧のページ">
+            <nav className="discover-pages" aria-label={ui("一覧のページ", "Room list pages")}>
               <button className="outline-button compact" disabled={page === 1} onClick={() => setPage((n) => n - 1)}>
-                <ChevronLeft size={16} />
-                前へ
-              </button>
+                <ChevronLeft size={16} />{ui("前へ", "Previous")} </button>
               <span>{page}</span>
-              <button className="outline-button compact" disabled={!data.more} onClick={() => setPage((n) => n + 1)}>
-                次へ
-                <ChevronRight size={16} />
+              <button className="outline-button compact" disabled={!data.more} onClick={() => setPage((n) => n + 1)}>{ui("次へ", "Next")} <ChevronRight size={16} />
               </button>
             </nav>
           )}
@@ -341,7 +334,7 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
   const appOrigin = location.origin === directoryOrigin ? directoryAppOrigin : location.origin;
   const session = useDirectorySession(appOrigin);
   const signedIn = session === 'authenticated';
-  const label = signedIn ? '参加中のルーム' : session === 'anonymous' ? 'ログイン' : 'トークを開く';
+  const label = signedIn ? ui("参加中のルーム", "My rooms") : session === 'anonymous' ? ui("ログイン", "Sign in") : ui("トークを開く", "Open chats");
   const actionContent = <>{session === 'anonymous' && <LogIn size={17} aria-hidden="true" />}{label}</>;
   const accountAction = onLogin && session === 'anonymous' ? (
     <button className="outline-button compact" onClick={onLogin}>{actionContent}</button>
@@ -349,7 +342,7 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
     <a
       className="outline-button compact"
       href={appOrigin + (signedIn ? '/inbox' : '/?login=1')}
-      title={session === 'unavailable' ? 'ログイン状態を確認できませんでした。トーク画面を開けます。' : undefined}
+      title={session === 'unavailable' ? ui("ログイン状態を確認できませんでした。トーク画面を開けます。", "Could not check sign-in status. You can still open your chats.") : undefined}
     >
       {actionContent}
     </a>
@@ -380,7 +373,7 @@ export function InquiryInbox() {
       await request('/admin/inquiries/' + id + '/resolve', { method: 'POST' });
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : '更新できませんでした。');
+      setError(e instanceof Error ? e.message : ui("更新できませんでした。", "Could not update."));
     } finally {
       setBusy('');
     }
@@ -393,21 +386,19 @@ export function InquiryInbox() {
         </p>
       )}
       {!rows ? (
-        <p>読み込み中…</p>
+        <p>{ui("読み込み中…", "Loading…")}</p>
       ) : rows.length ? (
         rows.map((row) => (
           <article className="inquiry" key={row.id}>
-            <strong>{{ privacy: '個人情報', safety: '権利侵害・安全', other: 'その他' }[row.category]}</strong>{' '}
+            <strong>{{ privacy: ui("個人情報", "Personal information"), safety: ui("権利侵害・安全", "Rights and safety"), other: ui("その他", "Other") }[row.category]}</strong>{' '}
             <small>{dateLabel(row.created_at)}</small>
             <p>{row.email}</p>
             <p>{row.body}</p>
-            <button className="outline-button compact" disabled={Boolean(busy)} onClick={() => void resolve(row.id)}>
-              対応完了
-            </button>
+            <button className="outline-button compact" disabled={Boolean(busy)} onClick={() => void resolve(row.id)}>{ui("対応完了", "Mark resolved")} </button>
           </article>
         ))
       ) : (
-        <p>未対応のお問い合わせはありません。</p>
+        <p>{ui("未対応のお問い合わせはありません。", "No open inquiries.")}</p>
       )}
     </>
   );

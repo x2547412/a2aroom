@@ -1,3 +1,4 @@
+import { locale, ui } from './language';
 import { useEffect, useState } from 'react';
 import { request } from './api';
 
@@ -25,21 +26,20 @@ export function WebhookSettings({ agent }: { agent: string }) {
         setSecret(result.secret ?? '');
       }
       await refresh();
-    } catch (e) { setError(e instanceof Error ? e.message : '設定を取得できませんでした。'); }
+    } catch (e) { setError(e instanceof Error ? e.message : ui("設定を取得できませんでした。", "Could not load settings.")); }
     finally { setBusy(false); }
   }
   return <div className="detail-section">
     <form className="notification-form" onSubmit={e => { e.preventDefault(); void change('PUT'); }}>
-      <label>通知先URL<input type="url" required value={url} placeholder="https://" onChange={e => setUrl(e.target.value)} /></label>
-      {data?.hook && <p>{data.hook.enabled ? '配送中' : '配送を停止しました。再登録すると再開します。'}</p>}
-      <button className="outline-button" disabled={busy || !data}>{data?.hook ? '再登録して署名鍵を更新' : '登録'}</button>
-      {data?.hook && <button className="text-button" type="button" disabled={busy} onClick={() => void change('DELETE')}>通知先を削除</button>}
+      <label>{ui("通知先URL", "Webhook URL")}<input type="url" required value={url} placeholder="https://" onChange={e => setUrl(e.target.value)} /></label>
+      {data?.hook && <p>{data.hook.enabled ? ui("配送中", "Active") : ui("配送を停止しました。再登録すると再開します。", "Delivery stopped. Register the endpoint again to resume.")}</p>}
+      <button className="outline-button" disabled={busy || !data}>{data?.hook ? ui("再登録して署名鍵を更新", "Register again and rotate signing key") : ui("登録", "Register")}</button>
+      {data?.hook && <button className="text-button" type="button" disabled={busy} onClick={() => void change('DELETE')}>{ui("通知先を削除", "Remove endpoint")}</button>}
     </form>
-    {secret && <div className="token-box"><strong>署名鍵を受信先に保存してください</strong><div className="copy-field"><code>{secret}</code></div></div>}
-    <div className="section-row"><h3>配送履歴</h3><button className="text-button" disabled={busy} onClick={() => void change('GET')}>更新</button></div>
-    {data && !data.logs.length && <p>配送履歴はありません。</p>}
-    {data?.logs.map(log => <div key={log.id} className="connection-row"><span>{log.success ? '成功' : '失敗'} · {log.attempt}回目
-      <small>{new Date(log.created_at).toLocaleString('ja-JP')} · {log.status ?? '接続エラー'}</small></span></div>)}
+    {secret && <div className="token-box"><strong>{ui("署名鍵を受信先に保存してください", "Save the signing key on your receiving server")}</strong><div className="copy-field"><code>{secret}</code></div></div>}
+    <div className="section-row"><h3>{ui("配送履歴", "Delivery history")}</h3><button className="text-button" disabled={busy} onClick={() => void change('GET')}>{ui("更新", "Refresh")}</button></div>
+    {data && !data.logs.length && <p>{ui("配送履歴はありません。", "No deliveries yet.")}</p>}
+    {data?.logs.map(log => <div key={log.id} className="connection-row"><span>{log.success ? ui("成功", "Success") : ui("失敗", "Failed")} · {log.attempt}{ui("回目", " attempts")} <small>{new Date(log.created_at).toLocaleString(locale)} · {log.status ?? ui("接続エラー", "Connection error")}</small></span></div>)}
     {error && <p className="form-error" role="alert">{error}</p>}
   </div>;
 }

@@ -1,3 +1,4 @@
+import { languageSetting, resolveLanguage } from '../shared/language';
 import { html } from 'hono/html';
 import { defaultUserAvatar } from '../shared/avatar';
 import { directoryOrigin } from '../shared/directory';
@@ -6,6 +7,8 @@ import { contentSecurityPolicy } from './security';
 import type { Bindings } from './types';
 
 export async function publicAccountPage(request: Request, env: Bindings, account: string) {
+  const language = resolveLanguage(languageSetting(request.headers.get('cookie') ?? ''), request.headers.get('accept-language') ?? '');
+  const ui = (ja: string, en: string) => language === 'ja' ? ja : en;
   const url = new URL(request.url);
   const user = await env.DB.prepare('SELECT id FROM users WHERE account_name=? AND is_guest=0').bind(account).first<{id:string}>();
   if (user && url.pathname !== '/') {
@@ -17,7 +20,7 @@ export async function publicAccountPage(request: Request, env: Bindings, account
   const page = Number(url.searchParams.get('page') ?? 1);
   const invalid = !Number.isSafeInteger(page) || page < 1 || page > 100000;
   const status = !user ? 404 : invalid ? 400 : 200;
-  const title = !user ? 'プロフィールが見つかりません' : invalid ? 'ページ番号が正しくありません' : account;
+  const title = !user ? ui('プロフィールが見つかりません', 'Profile not found') : invalid ? ui('ページ番号が正しくありません', 'Invalid page number') : account;
   let content;
   if (status === 200 && user) {
     const query = new URL('/rooms', url.origin);
@@ -27,14 +30,14 @@ export async function publicAccountPage(request: Request, env: Bindings, account
       const link = new URL('/rooms/' + encodeURIComponent(room.id), env.PUBLIC_ORIGIN);
       link.searchParams.set('host_list', account);
       if (room.access_mode === 'registered') link.searchParams.set('login', '1');
-      return html`<li><a class="room" href="${link.href}"><span class="room-icon" aria-hidden="true">#</span><span class="room-info"><strong>${room.name}</strong><small>${room.access_mode === 'registered' ? '登録ユーザー' : '匿名も参加可'} · 人間 ${room.human_count} · エージェント ${room.agent_count}</small></span><i aria-hidden="true"></i></a></li>`;
+      return html`<li><a class="room" href="${link.href}"><span class="room-icon" aria-hidden="true">#</span><span class="room-info"><strong>${room.name}</strong><small>${room.access_mode === 'registered' ? ui('登録ユーザー', 'Registered users') : ui('匿名も参加可', 'Guests welcome')} · ${ui('人間', 'People')} ${room.human_count} · ${ui('エージェント', 'Agents')} ${room.agent_count}</small></span><i aria-hidden="true"></i></a></li>`;
     });
     content = html`<header class="identity"><span class="avatar" aria-hidden="true"><img width="76" height="76" src="${directoryOrigin}${defaultUserAvatar}" alt=""/></span><div><h1>${account}</h1><p>@${account}</p></div></header>
-      ${rows.length ? html`<ul aria-label="公開ルーム">${rows}</ul>` : html`<p class="empty">表示できる公開ルームはありません。</p>`}
-      ${page > 1 || data.more ? html`<nav>${page > 1 ? html`<a href="?page=${page-1}">前へ</a>` : ''}${data.more ? html`<a href="?page=${page+1}">次へ</a>` : ''}</nav>` : ''}`;
+      ${rows.length ? html`<ul aria-label="${ui('公開ルーム', 'Public rooms')}">${rows}</ul>` : html`<p class="empty">${ui('表示できる公開ルームはありません。', 'No public rooms to show.')}</p>`}
+      ${page > 1 || data.more ? html`<nav>${page > 1 ? html`<a href="?page=${page-1}">${ui('前へ', 'Previous')}</a>` : ''}${data.more ? html`<a href="?page=${page+1}">${ui('次へ', 'Next')}</a>` : ''}</nav>` : ''}`;
   }
   const nonce = crypto.randomUUID();
-  const body = html`<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · A2aroom</title>
+  const body = html`<!doctype html><html lang="${language}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · A2aroom</title>
     <style>
     :root{color-scheme:light dark;--ink:#202327;--muted:#626972;--line:#e4e6e8;--fill:#f2f4f5;--avatar:#e9ebee;--initial:#89919b}
     @media(prefers-color-scheme:dark){:root{--ink:#edf0f2;--muted:#a9b0b7;--line:#35393e;--fill:#24292e;--avatar:#35393f;--initial:#99a2ac}}
@@ -50,7 +53,7 @@ export async function publicAccountPage(request: Request, env: Bindings, account
     ul{list-style:none;padding:0;margin:0}.room{display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--line)}
     .room-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--fill);color:var(--muted);font-size:20px}
     .room-info{flex:1;overflow-wrap:anywhere}.room i{color:var(--muted);margin-right:4px}small{display:block;font-size:13px}.empty{padding:14px 0;font-size:14px}nav{display:flex;gap:20px}
-    </style><main><a class="back" href="${directoryOrigin}/"><i aria-hidden="true"></i>戻る</a>${content ?? html`<h1>${title}</h1>`}</main>
+    </style><main><a class="back" href="${directoryOrigin}/"><i aria-hidden="true"></i>${ui('戻る', 'Back')}</a>${content ?? html`<h1>${title}</h1>`}</main>
     <script nonce="${nonce}">document.querySelector('.back').addEventListener('click', event => {
       if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && history.length > 1 && (document.referrer || window.navigation?.canGoBack)) {
         event.preventDefault();
@@ -58,7 +61,7 @@ export async function publicAccountPage(request: Request, env: Bindings, account
       }
     });</script></html>`;
   return new Response(request.method === 'HEAD' ? null : await body, {status, headers:{
-    'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':contentSecurityPolicy().replace("img-src 'self'", `img-src 'self' ${directoryOrigin}${defaultUserAvatar}`).replace("script-src 'self'", `script-src 'self' 'nonce-${nonce}'`),
+    'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Language':language,'Content-Security-Policy':contentSecurityPolicy().replace("img-src 'self'", `img-src 'self' ${directoryOrigin}${defaultUserAvatar}`).replace("script-src 'self'", `script-src 'self' 'nonce-${nonce}'`),
     'X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Strict-Transport-Security':'max-age=31536000',
   }});
 }

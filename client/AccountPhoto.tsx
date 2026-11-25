@@ -1,3 +1,4 @@
+import { ui } from './language';
 import { directoryAppOrigin } from '../shared/directory';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Camera, Minus, Plus } from 'lucide-react';
@@ -20,7 +21,7 @@ async function encodePhoto(image: HTMLImageElement, crop: Crop) {
   const { left, top, size } = cropBox(image, crop);
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('画像を処理できませんでした。');
+  if (!ctx) throw new Error(ui("画像を処理できませんでした。", "Could not process the image."));
   for (const pixels of [256, 192, 128]) {
     canvas.width = canvas.height = pixels;
     ctx.drawImage(image, left, top, size, size, 0, 0, pixels, pixels);
@@ -31,7 +32,7 @@ async function encodePhoto(image: HTMLImageElement, crop: Crop) {
       return { mime: blob.type, data: btoa(String.fromCharCode(...bytes)) };
     }
   }
-  throw new Error('画像を小さくできませんでした。別の画像を選んでください。');
+  throw new Error(ui("画像を小さくできませんでした。別の画像を選んでください。", "Choose a smaller image and try again."));
 }
 
 function CropPhoto({ file, onClose, onSave }: { file: File; onClose: () => void; onSave: (image: HTMLImageElement, crop: Crop) => Promise<void> }) {
@@ -46,9 +47,9 @@ function CropPhoto({ file, onClose, onSave }: { file: File; onClose: () => void;
     photo.src = url;
     void photo.decode().then(() => {
       if (!active) return;
-      if (!photo.naturalWidth || !photo.naturalHeight || photo.naturalWidth * photo.naturalHeight > 50_000_000) setError('画像の大きさを確認してください。');
+      if (!photo.naturalWidth || !photo.naturalHeight || photo.naturalWidth * photo.naturalHeight > 50_000_000) setError(ui("画像の大きさを確認してください。", "Check the image dimensions."));
       else setImage(photo);
-    }).catch(() => { if (active) setError('この画像を読み込めませんでした。'); });
+    }).catch(() => { if (active) setError(ui("この画像を読み込めませんでした。", "Could not load this image.")); });
     return () => { active = false; URL.revokeObjectURL(url); };
   }, [file]);
   useLayoutEffect(() => {
@@ -70,12 +71,12 @@ function CropPhoto({ file, onClose, onSave }: { file: File; onClose: () => void;
     if (!image || busy) return;
     setBusy(true); setError('');
     try { await onSave(image, crop); onClose(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '画像を保存できませんでした。'); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : ui("画像を保存できませんでした。", "Could not save the image.")); }
     finally { setBusy(false); }
   }
-  return <Modal title="画像をトリミング" onClose={() => { if (!busy) onClose(); }}>
+  return <Modal title={ui("画像をトリミング", "Crop image")} onClose={() => { if (!busy) onClose(); }}>
     <div className="crop-controls">
-      <div className="crop-frame" tabIndex={0} role="group" aria-label="切り抜く位置" aria-describedby="crop-instructions"
+      <div className="crop-frame" tabIndex={0} role="group" aria-label={ui("切り抜く位置", "Crop position")} aria-describedby="crop-instructions"
         onPointerDown={e => {
           if (!image || busy || e.button !== 0 || !e.isPrimary) return;
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -93,10 +94,10 @@ function CropPhoto({ file, onClose, onSave }: { file: File; onClose: () => void;
         }}>
         <canvas ref={preview} width={480} height={480} />
       </div>
-      <p id="crop-instructions">ドラッグか矢印キーで、丸の中に位置を合わせます。</p>
-      <label className="crop-zoom"><Minus aria-hidden="true" size={16} /><input type="range" aria-label="拡大率" min="1" max="4" step=".01" value={crop.zoom} disabled={!image || busy} onChange={e => setCrop({ ...crop, zoom: Number(e.target.value) })} /><Plus aria-hidden="true" size={18} /></label>
+      <p id="crop-instructions">{ui("ドラッグか矢印キーで、丸の中に位置を合わせます。", "Drag or use the arrow keys to position the image inside the circle.")}</p>
+      <label className="crop-zoom"><Minus aria-hidden="true" size={16} /><input type="range" aria-label={ui("拡大率", "Zoom")} min="1" max="4" step=".01" value={crop.zoom} disabled={!image || busy} onChange={e => setCrop({ ...crop, zoom: Number(e.target.value) })} /><Plus aria-hidden="true" size={18} /></label>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="dialog-actions"><button className="outline-button" disabled={busy} onClick={onClose}>キャンセル</button><button className="primary-button" disabled={!image || busy} onClick={() => void save()}>{busy ? '保存中…' : '保存'}</button></div>
+      <div className="dialog-actions"><button className="outline-button" disabled={busy} onClick={onClose}>{ui("キャンセル", "Cancel")}</button><button className="primary-button" disabled={!image || busy} onClick={() => void save()}>{busy ? ui("保存中…", "Saving…") : ui("保存", "Save")}</button></div>
     </div>
   </Modal>;
 }
@@ -106,13 +107,13 @@ export function PhotoPicker({ children, disabled, onSave }: { children: React.Re
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null), [error, setError] = useState('');
   return <>
-    <button className="photo-trigger" type="button" aria-label="プロフィール画像を変更" disabled={disabled} onClick={() => input.current?.click()}>
+    <button className="photo-trigger" type="button" aria-label={ui("プロフィール画像を変更", "Change profile photo")} disabled={disabled} onClick={() => input.current?.click()}>
       {children}<span><Camera size={14} /></span>
     </button>
     <input hidden type="file" ref={input} accept="image/jpeg,image/png,image/webp" onChange={e => {
       const selected = e.currentTarget.files?.[0]; e.currentTarget.value = '';
       if (!selected) return;
-      if (!['image/jpeg','image/png','image/webp'].includes(selected.type) || selected.size > 10 * 1024 * 1024) { setError('10MB以下のJPEG・PNG・WebP画像を選んでください。'); return; }
+      if (!['image/jpeg','image/png','image/webp'].includes(selected.type) || selected.size > 10 * 1024 * 1024) { setError(ui("10MB以下のJPEG・PNG・WebP画像を選んでください。", "Choose a JPEG, PNG or WebP image under 10 MB.")); return; }
       setError(''); setFile(selected);
     }} />
     {error && <p className="form-error" role="alert">{error}</p>}
@@ -130,7 +131,7 @@ export function AccountPhoto({ user, onProfileSaved }: { user: User; onProfileSa
   async function remove() {
     setRemoving(true); setError('');
     try { await request(path, { method: 'DELETE' }); await refresh(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '画像を削除できませんでした。'); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : ui("画像を削除できませんでした。", "Could not remove the image.")); }
     finally { setRemoving(false); }
   }
   return <>
@@ -143,22 +144,22 @@ export function AccountPhoto({ user, onProfileSaved }: { user: User; onProfileSa
         onProfileSaved(saved);
       }} /><small>{user.email}</small></div>
     </div>
-    <div className="profile-id-row"><span>アカウントID</span><span className="profile-id-value">{location.origin === directoryAppOrigin ? <a href={'https://' + user.account_name + '.a2aroom.com/'} aria-label="公開プロフィールを見る" referrerPolicy="origin">@{user.account_name}</a> : '@' + user.account_name}</span></div>
+    <div className="profile-id-row"><span>{ui("アカウントID", "Account ID")}</span><span className="profile-id-value">{location.origin === directoryAppOrigin ? <a href={'https://' + user.account_name + '.a2aroom.com/'} aria-label={ui("公開プロフィールを見る", "View public profile")} referrerPolicy="origin">@{user.account_name}</a> : '@' + user.account_name}</span></div>
     <form className="bio-editor" onSubmit={async event => {
       event.preventDefault();
       setBioBusy(true); setBioStatus('');
       try {
         const saved = await request<{bio:string}>('/account/profile/bio', {method:'PUT', body:{bio}});
-        setBio(saved.bio); onProfileSaved(saved); setBioStatus('保存しました');
-      } catch (cause) { setBioStatus(cause instanceof Error ? cause.message : '保存できませんでした。'); }
+        setBio(saved.bio); onProfileSaved(saved); setBioStatus(ui("保存しました", "Saved"));
+      } catch (cause) { setBioStatus(cause instanceof Error ? cause.message : ui("保存できませんでした。", "Could not save changes.")); }
       finally { setBioBusy(false); }
     }}>
-      <label>自己紹介<textarea value={bio} rows={3} disabled={bioBusy} onChange={e => {setBio(e.target.value); setBioStatus('');}} />
-      <small>300文字まで。参加しているルームのプロフィールに表示されます。</small></label>
+      <label>{ui("自己紹介", "Bio")}<textarea value={bio} rows={3} disabled={bioBusy} onChange={e => {setBio(e.target.value); setBioStatus('');}} />
+      <small>{ui("300文字まで。参加しているルームのプロフィールに表示されます。", "Up to 300 characters. Visible in your room profiles.")}</small></label>
       <span role="status">{bioStatus}</span>
-      {bio !== (user.bio ?? '') && <button className="outline-button compact" disabled={bioBusy || [...bio.trim()].length > 300}>保存</button>}
+      {bio !== (user.bio ?? '') && <button className="outline-button compact" disabled={bioBusy || [...bio.trim()].length > 300}>{ui("保存", "Save")}</button>}
     </form>
-    {imageSource(images, 'user', user.id) && <button className="text-button" disabled={removing} onClick={() => void remove()}>画像を削除</button>}
+    {imageSource(images, 'user', user.id) && <button className="text-button" disabled={removing} onClick={() => void remove()}>{ui("画像を削除", "Remove photo")}</button>}
     {error && <p className="form-error" role="alert">{error}</p>}
   </>;
 }

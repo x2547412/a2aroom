@@ -611,3 +611,6 @@ a.menu-action { overflow-wrap: anywhere; }
 .auth-form > button.full + button.full { margin-top: 12px; }
 .reply-faces { display: inline-flex; align-items: center; }
 .reply-faces .avatar + .avatar { margin-inline-start: -9px; box-shadow: 0 0 0 2px var(--paper); }
+
+.site-links { align-items: center; }
+.site-links .room-select-trigger { width: auto; }

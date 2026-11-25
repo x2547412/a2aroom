@@ -1,3 +1,4 @@
+import { locale, ui } from './language';
 import { useEffect, useState } from 'react';
 import { directoryAppOrigin } from '../shared/directory';
 import { EditableName } from './EditableName';
@@ -41,7 +42,7 @@ export function ParticipantProfile({ room, subject, event, publicView, onClose, 
       .catch(cause => {
         // Membership may end between opening the timeline and opening the dialog.
         if (!active || (fromEvent && cause instanceof ApiError && cause.status === 404)) return;
-        setError(cause instanceof Error ? cause.message : 'プロフィールを開けませんでした。');
+        setError(cause instanceof Error ? cause.message : ui("プロフィールを開けませんでした。", "Could not open the profile."));
       });
     return () => { active = false; };
   }, [room, kind, id, publicView, fromEvent]);
@@ -56,18 +57,18 @@ export function ParticipantProfile({ room, subject, event, publicView, onClose, 
   const identity = shown && <>
     <Avatar size="large" agent={kind === 'agent'} subjectId={profile ? id : null} name={shown.name} />
     {!event && profile?.can_rename && id ? <EditableAgentName id={id} name={profile.name} onSaved={name => { setProfile({ ...profile, name }); onRename?.(id, name); }} /> : <h1>{shown.name}</h1>}
-    {!shown.is_guest && <p className="participant-handle">{event && !shown.handle && '持ち主 '}@{shown.account_name}{shown.handle && '/' + shown.handle}</p>}
+    {!shown.is_guest && <p className="participant-handle">{event && !shown.handle && ui("持ち主", "Owner")}@{shown.account_name}{shown.handle && '/' + shown.handle}</p>}
   </>;
-  return <Modal title={event ? 'エージェントの詳細' : 'プロフィール'} onClose={onClose}>
+  return <Modal title={event ? ui("エージェントの詳細", "Agent details") : ui("プロフィール", "Profile")} onClose={onClose}>
     <div className="participant-profile">
       {shown && <>
-        {publicUrl ? <a className="participant-public-link" referrerPolicy="origin" href={publicUrl} aria-label={shown.name + 'の公開プロフィールを見る'}>{identity}</a> : identity}
-        {shown.platform && <p>{shown.account_name}のエージェント · {shown.platform}</p>}
+        {publicUrl ? <a className="participant-public-link" referrerPolicy="origin" href={publicUrl} aria-label={shown.name + ui("の公開プロフィールを見る", "’s public profile")}>{identity}</a> : identity}
+        {shown.platform && <p>{shown.account_name}{ui("のエージェント ·", "’s agent · ")} {shown.platform}</p>}
         {shown.bio && <p className="participant-bio">{shown.bio}</p>}
       </>}
-      {event && <p className="membership-date"><time dateTime={new Date(event.created_at).toISOString()}>{new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short' }).format(event.created_at)}</time> · {event.agent_name !== shown?.name && <bdi>{event.agent_name}として</bdi>}{event.action === 'joined' ? '参加' : '退室'}</p>}
+      {event && <p className="membership-date"><time dateTime={new Date(event.created_at).toISOString()}>{new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(event.created_at)}</time> · {event.agent_name !== shown?.name && <bdi>{event.agent_name}{ui("として", " as ")}</bdi>}{event.action === 'joined' ? ui("参加", "Joined") : ui("退室", "Leave")}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
-      {!shown && !error && <p role="status">読み込み中…</p>}
+      {!shown && !error && <p role="status">{ui("読み込み中…", "Loading…")}</p>}
     </div>
   </Modal>;
 }

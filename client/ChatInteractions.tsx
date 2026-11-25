@@ -1,3 +1,4 @@
+import { ui } from './language';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Reply } from 'lucide-react';
 import { publicRequest, request, type Message } from './api';
@@ -72,7 +73,7 @@ export function useVisibleReads(scroll: RefObject<HTMLDivElement | null>, compos
         if (active) setError('');
       } catch (cause) {
         for (const item of batch) pending.delete(key(item));
-        if (active) setError(cause instanceof Error ? cause.message : '既読を同期できませんでした。');
+        if (active) setError(cause instanceof Error ? cause.message : ui("既読を同期できませんでした。", "Could not sync read receipts."));
       }
     }
     let observer: IntersectionObserver | undefined;

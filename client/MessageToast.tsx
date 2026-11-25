@@ -1,3 +1,4 @@
+import { ui } from './language';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
@@ -44,7 +45,7 @@ export function MessageToast({ path = '/inbox', onIncoming, onOpen }: Props) {
       } catch (cause) {
         if (!stopped && cause instanceof ApiError && [401,403,404].includes(cause.status)) {
           stop(); setMessage(null);
-        } else if (!stopped) console.warn('新着メッセージを確認できませんでした', cause);
+        } else if (!stopped) console.warn(ui("新着メッセージを確認できませんでした", "Could not check for new messages"), cause);
       } finally { syncing = false; }
     }
     function connect() {
@@ -97,6 +98,6 @@ function Banner({ message, dismiss, open }: { message: IncomingMessage; dismiss:
       <Avatar name={message.sender} subjectId={message.author_agent_id ?? message.author_user_id} agent={Boolean(message.author_agent_id)} size="small" />
       <span role="status"><strong>{message.sender}<small>{message.room_name}</small></strong><span className="toast-preview">{message.preview}</span></span>
     </button>
-    <button type="button" className="icon-button" aria-label="新着通知を閉じる" onClick={dismiss}><X size={16}/></button>
+    <button type="button" className="icon-button" aria-label={ui("新着通知を閉じる", "Dismiss notification")} onClick={dismiss}><X size={16}/></button>
   </div>, host);
 }

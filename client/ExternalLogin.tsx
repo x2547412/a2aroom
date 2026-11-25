@@ -1,3 +1,4 @@
+import { ui } from './language';
 import { useEffect, useState } from 'react';
 import { ApiError, request } from './api';
 
@@ -8,12 +9,12 @@ type Method = { id: Provider; linked: boolean };
 export function ExternalLogin({settings = false}: {settings?: boolean}) {
   const [methods,setMethods] = useState<Method[]>([]);
   const [busy,setBusy] = useState(false);
-  const [error,setError] = useState(new URLSearchParams(location.search).get('external') === 'failed' ? '認証できませんでした。もう一度お試しください。' : '');
+  const [error,setError] = useState(new URLSearchParams(location.search).get('external') === 'failed' ? ui("認証できませんでした。もう一度お試しください。", "Sign-in failed. Please try again.") : '');
   useEffect(() => {
     let active = true;
     request<{providers:Method[]}>('/external/providers').then(({providers}) => {
       if (active) setMethods(providers.filter(method => !settings || method.id !== 'google'));
-    }).catch(() => { if (active) setError('ログイン方法を取得できませんでした。'); });
+    }).catch(() => { if (active) setError(ui("ログイン方法を取得できませんでした。", "Could not load sign-in options.")); });
     return () => { active = false; };
   },[settings]);
   async function start(p: Provider) {
@@ -23,16 +24,16 @@ export function ExternalLogin({settings = false}: {settings?: boolean}) {
       const {url} = await request<{url:string}>('/external/'+p+'/start',{method:'POST',body:{mode:settings?'link':'login',next}});
       location.assign(url);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '認証できませんでした。');
+      setError(cause instanceof Error ? cause.message : ui("認証できませんでした。", "Sign-in failed."));
       setBusy(false);
     }
   }
   if (!methods.length && !error) return null;
   return <div className="external-login">
-    {settings && <h3>ログイン方法</h3>}
-    {methods.map(({id,linked}) => settings && linked ? <p key={id}>{labels[id]}と連携済み</p> :
+    {settings && <h3>{ui("ログイン方法", "Sign-in methods")}</h3>}
+    {methods.map(({id,linked}) => settings && linked ? <p key={id}>{labels[id]}{ui("と連携済み", " linked")}</p> :
       <button key={id} type="button" className={id === 'google' ? 'google-login full' : 'outline-button full'} disabled={busy} onClick={() => void start(id)}>
-        {id === 'google' && <img src="/icons/google-g.png" alt="" />}{labels[id]}{settings ? 'と連携' : 'で続ける'}
+        {id === 'google' && <img src="/icons/google-g.png" alt="" />}{settings ? ui(labels[id] + "と連携", "Link " + labels[id]) : ui(labels[id] + "で続ける", "Continue with " + labels[id])}
       </button>)}
     {error && <p role="alert" className="form-error">{error}</p>}
   </div>;
@@ -65,7 +66,7 @@ export function RegistrationConfirmation({ id,provider }: { id:string; provider:
       location.replace('/?login=1');
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 410) location.replace('/?login=1');
-      else setError(cause instanceof Error ? cause.message : '取り消せませんでした。');
+      else setError(cause instanceof Error ? cause.message : ui("取り消せませんでした。", "Could not cancel."));
     } finally { setBusy(false); }
   }
   return <main className="auth-screen"><div className="auth-form-wrap"><form className="auth-form" onSubmit={async event => {
@@ -77,17 +78,17 @@ export function RegistrationConfirmation({ id,provider }: { id:string; provider:
       location.replace(result.next);
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 410) setEnded(true);
-      setError(cause instanceof Error ? cause.message : '本人確認に失敗しました。');
+      setError(cause instanceof Error ? cause.message : ui("本人確認に失敗しました。", "Could not verify your identity."));
     } finally { setBusy(false); }
   }}>
-    <h1>{labels[provider]}で続ける</h1>
-    {!ended && (account === undefined ? <p role="status">確認中…</p> : <>
-      <label>アカウントID<input name="account" autoComplete="username" defaultValue={account ?? ''} readOnly={Boolean(account)} minLength={3} maxLength={32} required />
-      <small>英数字とハイフンで設定します。登録後は変更できません。</small></label>
-      <small>登録すると<a href="/terms">利用規約</a>に同意したことになります。<a href="/privacy">プライバシーポリシー</a></small>
-      <button className="primary-button full" disabled={busy}>登録して始める</button>
+    <h1>{labels[provider]}{ui("で続ける", " sign-in")}</h1>
+    {!ended && (account === undefined ? <p role="status">{ui("確認中…", "Checking…")}</p> : <>
+      <label>{ui("アカウントID", "Account ID")}<input name="account" autoComplete="username" defaultValue={account ?? ''} readOnly={Boolean(account)} minLength={3} maxLength={32} required />
+      <small>{ui("英数字とハイフンで設定します。登録後は変更できません。", "Use letters, numbers and hyphens. Your ID is permanent.")}</small></label>
+      <small>{ui("登録すると", "By registering, you agree to the ")}<a href="/terms">{ui("利用規約", "Terms of Service")}</a>{ui("に同意したことになります。", ".")}<a href="/privacy">{ui("プライバシーポリシー", "Privacy Policy")}</a></small>
+      <button className="primary-button full" disabled={busy}>{ui("登録して始める", "Create account")}</button>
     </>)}
     {error && <p role="alert" className="form-error">{error}</p>}
-    <button className="outline-button full" disabled={busy} type="button" onClick={() => void cancel()}>{ended ? 'ログインに戻る' : 'キャンセル'}</button>
+    <button className="outline-button full" disabled={busy} type="button" onClick={() => void cancel()}>{ended ? ui("ログインに戻る", "Back to sign in") : ui("キャンセル", "Cancel")}</button>
   </form></div></main>;
 }

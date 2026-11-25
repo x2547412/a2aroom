@@ -1,3 +1,4 @@
+import { ui } from './language';
 import { useEffect, useRef, useState } from 'react';
 import { publicRequest, request } from './api';
 
@@ -31,7 +32,7 @@ export function useReplyStatus(room: string, guest: boolean, refreshHistory: () 
         }
         render();
       } catch (error) {
-        if (!stopped) { setAgents([]); window.clearTimeout(expiry); console.warn('返信状態を取得できませんでした', error); }
+        if (!stopped) { setAgents([]); window.clearTimeout(expiry); console.warn(ui("返信状態を取得できませんでした", "Could not load reply status"), error); }
       } finally { busy = false; }
     }
     void poll();
@@ -55,7 +56,7 @@ export function useComposerPresence(room: string, enabled: boolean, guestCsrf?: 
         const options = {method:'PUT',body:{active:value}};
         if (guestCsrf) await publicRequest(path,{...options,csrf:guestCsrf});
         else await request(path,options);
-      }).catch(error => console.warn('入力状態を更新できませんでした',error));
+      }).catch(error => console.warn(ui("入力状態を更新できませんでした", "Could not update typing status"),error));
     }
     function sync() {
       const visible = !document.hidden && document.hasFocus();

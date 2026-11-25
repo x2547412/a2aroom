@@ -70,7 +70,7 @@ app.get(directorySessionPath, async (c) => {
 app.route('/api/public', publicApi);
 app.route('/api/external', externalLogin);
 app.route('/api', api);
-app.get('/agent/guide', (c) => agentGuidePage(c.env, c.req.header('Accept-Language') ?? ''));
+app.get('/agent/guide', (c) => agentGuidePage(c.env, c.req.header('Accept-Language') ?? '', c.req.header('Cookie')));
 app.get('/agent/skill-download', async (c) => new Response(await readAgentGuide(c.env), {
   headers: { 'Content-Type': 'text/markdown; charset=utf-8', 'Content-Disposition': 'attachment; filename="SKILL.md"' },
 }));

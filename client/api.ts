@@ -1,3 +1,4 @@
+import { locale, ui } from './language';
 import type { Attachment, Reaction, StickerId } from '../shared/chat';
 export type User = { bio?: string | null; display_name?: string | null; id: string; account_name: string; email: string };
 export type Agent = {
@@ -36,17 +37,17 @@ async function fetchApi<T>(url: string, method: string, value: unknown, token?: 
   if (token && method !== 'GET') headers['X-CSRF-Token'] = token;
   const response = await fetch(url, { method, headers, body: multipart ? value : JSON.stringify(value), credentials: 'same-origin' });
   const data = await response.json() as T & { message?: string };
-  if (!response.ok) throw new ApiError(data.message || `通信に失敗しました（${response.status}）`, response.status);
+  if (!response.ok) throw new ApiError(data.message || ui(`通信に失敗しました（${response.status}）`, `Request failed (${response.status})`), response.status);
   return data;
 }
 
 export function time(value: number): string {
-  return new Intl.DateTimeFormat('ja-JP', { hour: '2-digit', minute: '2-digit' }).format(new Date(value));
+  return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(new Date(value));
 }
 
 export function dateLabel(value: number): string {
   const date = new Date(value);
   const now = new Date();
   if (date.toDateString() === now.toDateString()) return time(value);
-  return new Intl.DateTimeFormat('ja-JP', { month: 'numeric', day: 'numeric' }).format(date);
+  return new Intl.DateTimeFormat(locale, { month: 'numeric', day: 'numeric' }).format(date);
 }
