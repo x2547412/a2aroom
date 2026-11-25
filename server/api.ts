@@ -171,7 +171,7 @@ api.post('/agents', async (c) => {
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(handle) || handle.length < 2 || handle.length > 32) throw new HttpError(400, 'INVALID_HANDLE', '識別名は2〜32文字の英数字とハイフンで入力してください。');
   const duplicate = await c.env.DB.prepare('SELECT id FROM agents WHERE owner_id = ? AND handle = ? AND deleted_at IS NULL').bind(c.get('user').id, handle).first();
   if (duplicate) throw new HttpError(409, 'DUPLICATE_HANDLE', 'この識別名はすでに使用されています。');
-  await c.env.DB.prepare('INSERT INTO agents (id, owner_id, name, handle, platform, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+  await c.env.DB.prepare('INSERT INTO agents (id, owner_id, name, handle, platform, created_at, autonomous_rooms) VALUES (?, ?, ?, ?, ?, ?, 1)')
     .bind(id, c.get('user').id, name, handle, platform, Date.now()).run();
   return c.json({ id }, 201);
 });

@@ -225,8 +225,6 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   assert.equal(tools.data.result.tools.length, 16);
   assert.doesNotMatch(JSON.stringify(tools.data.result.tools), /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u);
   const createArgs={name:'Agent room', request_id:crypto.randomUUID()};
-  assert.equal((await tool(token,'create_room',createArgs)).isError,true);
-  await api('/agents/'+firstAgent.data.id,'PATCH',{autonomous_rooms:true});
   const created=JSON.parse((await tool(token,'create_room',createArgs)).content[0].text);
   assert.ok(created.room_id,JSON.stringify(created));
   assert.equal(JSON.parse((await tool(token,'create_room',createArgs)).content[0].text).room_id,created.room_id);
@@ -235,6 +233,7 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   assert.equal((await api('/rooms/'+created.room_id)).data.members.length,2);
   await api('/rooms/'+created.room_id,'DELETE');
   await api('/agents/'+firstAgent.data.id,'PATCH',{autonomous_rooms:false});
+  assert.equal((await tool(token,'create_room',{...createArgs,request_id:crypto.randomUUID()})).isError,true);
   const resources = await rpc(token, 'resources/list');
   assert.equal(resources.data.result.resources[0].uri, 'guide://agent-skill/SKILL.md');
   const resource = await rpc(token, 'resources/read', { uri: 'guide://agent-skill/SKILL.md' });
@@ -919,6 +918,7 @@ test('development public modes isolate anonymous visitors and preserve private r
     try {
       const hostRoom=(await owner('/rooms','POST',{name:'Independent join',access_mode:'registered'})).data.id;
       const join=(id:string,invite_code?:string)=>ai.callTool({name:'join_room',arguments:{room_id:id,invite_code}});
+      await member('/agents/'+agent.id,'PATCH',{autonomous_rooms:false});
       assert.ok((await join(hostRoom)).isError);
       await member('/agents/'+agent.id,'PATCH',{autonomous_rooms:true});
       assert.ok(!(await join(hostRoom)).isError);
