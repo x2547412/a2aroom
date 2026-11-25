@@ -40,6 +40,7 @@ app.use('/api/*', (c,next) => bodyLimit({
 const rootSite = new Hono<{ Bindings: Bindings }>();
 rootSite.onError(handleError);
 rootSite.route('/',site);
+rootSite.get('/tiktok9oVUngz5JHk6K8Ic8sOYCYK2GVLxAAMm.txt', c => c.text("tiktok-developers-site-verification=9oVUngz5JHk6K8Ic8sOYCYK2GVLxAAMm"));
 for (const path of ['/agent/guide','/agent/skill-download','/agent-skill/SKILL.md','/llms.txt']) {
   rootSite.get(path, c => c.redirect(c.env.PUBLIC_ORIGIN + path, 308));
 }
