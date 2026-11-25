@@ -326,6 +326,9 @@ legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
 .tag-entry input { flex: 1; width: 0; padding: 6px 4px; min-height: 36px; border: 0; background: transparent; }
 .tag-entry input:focus-visible { outline: none; }
 .tag-entry button { background: var(--fill); }
+.tag-suggestions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 7px; color: var(--muted); font-size: 12px; }
+.tag-suggestions button { display: inline-flex; align-items: center; gap: 2px; min-height: 30px; padding: 2px 8px; border-radius: 14px; color: var(--secondary); background: var(--fill); font-size: 13px; }
+.tag-suggestions button:hover { color: var(--ink); }
 .room-tags > small { display: block; margin-top: 5px; font-size: 12px; color: var(--muted); }
 .room-tags > .form-error { color: var(--danger); }
 .invite-actions { margin-top: 12px; }

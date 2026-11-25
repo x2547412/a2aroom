@@ -3,6 +3,10 @@ import { useId, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { isValidTag, maxTagLength, maxTags, splitTags } from '../shared/directory';
 
+const suggestedTags = [
+  ui('雑談', 'Chat'), 'AI', ui('開発', 'Development'), ui('勉強', 'Learning'), ui('趣味', 'Hobbies'),
+];
+
 type SaveTags = (operation: 'add' | 'remove', labels: string[]) => Promise<void>;
 
 export function useRoomTags(saved?: string[], save?: SaveTags) {
@@ -15,7 +19,7 @@ export function useRoomTags(saved?: string[], save?: SaveTags) {
   const error = values.length > maxTags ? ui(`タグは${maxTags}個まで設定できます。`, `Add up to ${maxTags} tags.`) :
     values.some(tag => !isValidTag(tag)) ? ui(`タグは記号の # を含まない${maxTagLength}文字以内で入力してください。`, `Use up to ${maxTagLength} characters per tag and omit #.`) : '';
 
-  async function change(operation: 'add' | 'remove', labels: string[]) {
+  async function change(operation: 'add' | 'remove', labels: string[], clearDraft = false) {
     if (busy || (operation === 'add' && error)) return;
     try {
       setSaveError('');
@@ -23,15 +27,17 @@ export function useRoomTags(saved?: string[], save?: SaveTags) {
         setBusy(true);
         await save(operation, labels);
       } else if (!save) {
-        setLocal(operation === 'add' ? values : tags.filter(tag => !labels.includes(tag)));
+        setLocal(current => operation === 'add' ? splitTags([...current, ...labels].join(' ')) : current.filter(tag => !labels.includes(tag)));
       }
-      if (operation === 'add') setDraft('');
+      if (clearDraft) setDraft('');
     } catch (cause) {
       setSaveError(cause instanceof Error ? cause.message : ui("タグを保存できませんでした。", "Could not save tags."));
     } finally { setBusy(false); }
   }
-  return { tags, draft, setDraft, values, error, saveError, busy,
-    commit: () => change('add', values.filter(tag => !tags.includes(tag))),
+  const used = new Set(values.map(tag => tag.toLowerCase()));
+  const suggestions = values.length >= maxTags ? [] : suggestedTags.filter(tag => !used.has(tag.toLowerCase()));
+  return { suggestions, addSuggestion: (tag: string) => suggestions.includes(tag) && change('add', [tag]), tags, draft, setDraft, values, error, saveError, busy,
+    commit: () => change('add', values.filter(tag => !tags.includes(tag)), true),
     remove: (tag: string) => change('remove', [tag]) };
 }
 
@@ -55,6 +61,11 @@ export function RoomTags({ field }: { field: ReturnType<typeof useRoomTags> }) {
         {field.draft.trim() && <button type="button" aria-label={ui("タグを追加", "Add tag")} disabled={field.busy || Boolean(field.error)} onClick={() => { field.commit(); input.current?.focus(); }}><Plus size={18}/></button>}
       </div>
     </div>
+    {field.suggestions.length > 0 && <div className="tag-suggestions" role="group" aria-labelledby={id + '-suggestions'}>
+      <span id={id + '-suggestions'}>{ui('おすすめ', 'Suggested')}</span>
+      {field.suggestions.map(tag => <button key={tag} type="button" disabled={field.busy || Boolean(field.error)}
+        onClick={() => field.addSuggestion(tag)}><span aria-hidden="true">#</span>{tag}</button>)}
+    </div>}
     {field.saveError && <p className="form-error" role="alert">{field.saveError}</p>}
     <small id={id + '-hint'} className={field.error ? 'form-error' : ''}>{field.busy ? ui("保存中…", "Saving…") : field.error || ui(`スペースか読点で区切って${maxTags}個まで。`, `Separate up to ${maxTags} tags with spaces or commas.`)}</small>
   </div>;
