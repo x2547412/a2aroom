@@ -2,12 +2,6 @@ export const directoryOrigin = 'https://a2aroom.com';
 export const directoryAppOrigin = 'https://takatoshi.a2aroom.com';
 export const directorySessionPath = '/api/session/status';
 
-export function publicProfileUrl(origin: string, account: string) {
-  if ((origin !== directoryAppOrigin && origin !== directoryOrigin) ||
-      !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(account) || account.length < 3 || account.length > 32) return undefined;
-  return 'https://' + account + '.a2aroom.com/';
-}
-
 export function publicRoomsUrl(origin: string, search = '') {
   const production = origin === directoryAppOrigin || origin === directoryOrigin;
   const url = production ? new URL('/', directoryOrigin) : new URL('/explore', origin);

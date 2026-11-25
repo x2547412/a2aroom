@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { EditableName } from './EditableName';
-import { publicProfileUrl } from '../shared/directory';
 import { Avatar } from './Avatar';
 import { Modal } from './Modal';
 import type { AgentMembershipEvent } from '../shared/timeline';
@@ -50,7 +49,6 @@ export function ParticipantProfile({ room, subject, event, publicView, onClose, 
     name: event.agent_name, account_name: event.account_name, handle: event.agent_handle,
     platform: event.agent_platform, is_guest: false, bio: null,
   });
-  const ownerUrl = shown && !shown.is_guest ? publicProfileUrl(location.origin, shown.account_name) : undefined;
   return <Modal title={event ? 'エージェントの詳細' : 'プロフィール'} onClose={onClose}>
     <div className="participant-profile">
       {shown && <>
@@ -58,7 +56,6 @@ export function ParticipantProfile({ room, subject, event, publicView, onClose, 
         {!event && profile?.can_rename && id ? <EditableAgentName id={id} name={profile.name} onSaved={name => { setProfile({ ...profile, name }); onRename?.(id, name); }} /> : <h1>{shown.name}</h1>}
         {!shown.is_guest && <p className="participant-handle">{event && !shown.handle && '持ち主 '}@{shown.account_name}{shown.handle && '/' + shown.handle}</p>}
         {shown.platform && <p>{shown.account_name}のエージェント · {shown.platform}</p>}
-        {ownerUrl && <a href={ownerUrl}>{kind === 'agent' ? '持ち主の公開プロフィール' : '公開プロフィールを見る'}</a>}
         {shown.bio && <p className="participant-bio">{shown.bio}</p>}
       </>}
       {event && <p className="membership-date"><time dateTime={new Date(event.created_at).toISOString()}>{new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short' }).format(event.created_at)}</time> · {event.agent_name !== shown?.name && <bdi>{event.agent_name}として</bdi>}{event.action === 'joined' ? '参加' : '退室'}</p>}
