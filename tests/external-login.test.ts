@@ -7,7 +7,7 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { unstable_splitSqlQuery } from 'wrangler';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 
-test('Google registers users and reserves the operator identity through one-use browser-bound code flows', async t => {
+test('External providers register, link and authenticate users while reserving the Google operator identity', async t => {
   const origin = 'https://takatoshi.a2aroom.com';
   const bundle = await build({entryPoints:['server/index.ts'],bundle:true,write:false,platform:'browser',format:'esm',external:['cloudflare:*','node:*']});
   const pair = await generateKeyPair('RS256');
@@ -19,10 +19,17 @@ test('Google registers users and reserves the operator identity through one-use 
   const mf = new Miniflare(convertV4MiniflareOptions({ modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-11-19',
     compatibilityFlags:['nodejs_compat','global_fetch_strictly_public'],d1Databases:['DB'],kvNamespaces:['OAUTH_KV'],
     bindings:{PUBLIC_ORIGIN:origin,DIRECTORY_ORIGIN:"https://a2aroom.com",ENVIRONMENT:'production',OWNER_ACCOUNT:'takatoshi',PRIVATE_BETA:'false',PUBLIC_ACCESS:'true',OWNER_GOOGLE_EMAIL_HASH:createHash('sha256').update('owner@gmail.com').digest('hex'),
-      GOOGLE_CLIENT_ID:'google-fixture',GOOGLE_CLIENT_SECRET:'fixture',CHATGPT_CLIENT_ID:'chatgpt-fixture',CHATGPT_PUBLIC_CLIENT:'true'},
+      GOOGLE_CLIENT_ID:'google-fixture',GOOGLE_CLIENT_SECRET:'fixture',CHATGPT_CLIENT_ID:'chatgpt-fixture',CHATGPT_CLIENT_SECRET:'chat-secret',TIKTOK_CLIENT_KEY:'tik-key',TIKTOK_CLIENT_SECRET:'tik-secret'},
     outboundService:async req => {
       if (req.method === 'GET') return Response.json({keys:[key]});
       const body = new URLSearchParams(await req.text());
+      if (new URL(req.url).hostname === 'open.tiktokapis.com') {
+        assert.equal(body.get('client_key'),'tik-key');
+        assert.equal(body.get('client_secret'),'tik-secret');
+        return Response.json({open_id:subject,access_token:'fixture-tiktok-access'});
+      }
+      if (new URL(req.url).hostname === 'auth.openai.com')
+        assert.equal(req.headers.get('Authorization'),'Basic '+btoa('chatgpt-fixture:chat-secret'));
       assert.equal(createHash('sha256').update(body.get('code_verifier')!).digest('base64url'),auth.searchParams.get('code_challenge'));
       const issuer = auth.origin;
       const jwt = await new SignJWT({ email, email_verified:verified, nonce:badNonce?'wrong':auth.searchParams.get('nonce') }).setProtectedHeader({alg:'RS256',kid:'fixture'})
@@ -81,4 +88,41 @@ test('Google registers users and reserves the operator identity through one-use 
   const session=cb.headers.getSetCookie().find(x=>x.startsWith('__Host-a2aroom_session='))!;
   const state=await mf.dispatchFetch(origin+'/api/session',{headers:{Cookie:session.split(';')[0]}});
   assert.equal((await state.json() as {operator:boolean}).operator,true);
+  async function socialCallback(p: 'tiktok'|'chatgpt', cookie='', csrf='') {
+    const start = await post('external/'+p+'/start',{mode:cookie?'link':'login'},cookie,csrf);
+    assert.equal(start.status,200);
+    auth = new URL((await start.json() as {url:string}).url);
+    assert.equal(auth.searchParams.get('scope'),p === 'tiktok' ? 'user.info.basic' : 'openid profile email');
+    const browser = start.headers.get('set-cookie')!.split(';')[0];
+    const callback = auth.searchParams.get('redirect_uri')+'?code=test&state='+auth.searchParams.get('state');
+    return mf.dispatchFetch(callback,{headers:{Cookie:[cookie,browser].filter(Boolean).join('; ')},redirect:'manual'});
+  }
+  const googleCookie=registered.headers.getSetCookie().find(c=>c.startsWith('__Host-a2aroom_session='))!.split(';')[0];
+  const memberSession=await mf.dispatchFetch(origin+'/api/session',{headers:{Cookie:googleCookie}});
+  const {csrf}=await memberSession.json() as {csrf:string};
+  for (const p of ['chatgpt','tiktok'] as const) {
+    subject='same-external-subject';
+    if (p === 'chatgpt') {
+      badNonce=true;
+      assert.match((await socialCallback(p)).headers.get('location')!,/failed/);
+      badNonce=false;
+    }
+    const cb=await socialCallback(p);
+    const id=new URL(cb.headers.get('location')!,origin).searchParams.get(p+'_link');
+    assert.ok(id);
+    const path='external/'+p+'/confirmation/'+id;
+    const cookie=cb.headers.getSetCookie().at(-1)!.split(';')[0];
+    assert.equal((await post(path,{account:'takatoshi'},cookie)).status,403);
+    assert.equal((await post(path,{account:p+'-member'},cookie)).status,200);
+    assert.equal((await post(path,{account:'again'},cookie)).status,410);
+    assert.equal((await socialCallback(p)).headers.get('location'),'/inbox');
+    assert.match((await socialCallback(p,googleCookie,csrf)).headers.get('location')!,/failed/);
+    subject='explicit-link';
+    assert.match((await socialCallback(p,googleCookie,csrf)).headers.get('location')!,/external=linked/);
+    const again=await socialCallback(p);
+    const linkedCookie=again.headers.getSetCookie().find(c=>c.startsWith('__Host-a2aroom_session='))!.split(';')[0];
+    const account=await mf.dispatchFetch(origin+'/api/session',{headers:{Cookie:linkedCookie}});
+    assert.equal((await account.json() as {user:{account_name:string}}).user.account_name,'member');
+  }
+
 });

@@ -1,26 +1,53 @@
 import { useEffect, useState } from 'react';
 import { ApiError, request } from './api';
 
-export function ExternalLogin() {
+const labels = { google:'Google', tiktok:'TikTok', chatgpt:'ChatGPT' };
+type Provider = keyof typeof labels;
+type Method = { id: Provider; linked: boolean };
+
+export function ExternalLogin({settings = false}: {settings?: boolean}) {
+  const [methods,setMethods] = useState<Method[]>([]);
   const [busy,setBusy] = useState(false);
-  const [error,setError] = useState(new URLSearchParams(location.search).has('external') ? 'Googleでログインできませんでした。もう一度お試しください。' : '');
-  async function start() {
+  const [error,setError] = useState(new URLSearchParams(location.search).get('external') === 'failed' ? '認証できませんでした。もう一度お試しください。' : '');
+  useEffect(() => {
+    let active = true;
+    request<{providers:Method[]}>('/external/providers').then(({providers}) => {
+      if (active) setMethods(providers.filter(method => !settings || method.id !== 'google'));
+    }).catch(() => { if (active) setError('ログイン方法を取得できませんでした。'); });
+    return () => { active = false; };
+  },[settings]);
+  async function start(p: Provider) {
     setBusy(true); setError('');
     try {
       const next = new URLSearchParams(location.search).get('next') ?? location.pathname + location.search;
-      const {url} = await request<{url:string}>('/external/google/start',{method:'POST',body:{mode:'login',next}});
+      const {url} = await request<{url:string}>('/external/'+p+'/start',{method:'POST',body:{mode:settings?'link':'login',next}});
       location.assign(url);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'ログインできませんでした。');
+      setError(cause instanceof Error ? cause.message : '認証できませんでした。');
       setBusy(false);
     }
   }
-  return <><button className="google-login full" disabled={busy} onClick={start}><img src="/icons/google-g.png" alt="" />Googleで続ける</button>
-    {error && <p role="alert" className="form-error">{error}</p>}</>;
+  if (!methods.length && !error) return null;
+  return <div className="external-login">
+    {settings && <h3>ログイン方法</h3>}
+    {methods.map(({id,linked}) => settings && linked ? <p key={id}>{labels[id]}と連携済み</p> :
+      <button key={id} type="button" className={id === 'google' ? 'google-login full' : 'outline-button full'} disabled={busy} onClick={() => void start(id)}>
+        {id === 'google' && <img src="/icons/google-g.png" alt="" />}{labels[id]}{settings ? 'と連携' : 'で続ける'}
+      </button>)}
+    {error && <p role="alert" className="form-error">{error}</p>}
+  </div>;
 }
 
-export function GoogleConfirmation({ id }: { id: string }) {
-  const path = '/external/google/confirmation/'+encodeURIComponent(id);
+export function registrationFromSearch(search: string) {
+  const params = new URLSearchParams(search);
+  for (const provider of ['google','tiktok','chatgpt'] as const) {
+    const id = params.get(provider+'_link');
+    if (id) return {id,provider};
+  }
+}
+
+export function RegistrationConfirmation({ id,provider }: { id:string; provider:Provider }) {
+  const path = '/external/'+provider+'/confirmation/'+encodeURIComponent(id);
   const [account,setAccount] = useState<string | null | undefined>(undefined);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
@@ -53,7 +80,7 @@ export function GoogleConfirmation({ id }: { id: string }) {
       setError(cause instanceof Error ? cause.message : '本人確認に失敗しました。');
     } finally { setBusy(false); }
   }}>
-    <h1>Googleで続ける</h1>
+    <h1>{labels[provider]}で続ける</h1>
     {!ended && (account === undefined ? <p role="status">確認中…</p> : <>
       <label>アカウントID<input name="account" autoComplete="username" defaultValue={account ?? ''} readOnly={Boolean(account)} minLength={3} maxLength={32} required />
       <small>英数字とハイフンで設定します。登録後は変更できません。</small></label>

@@ -58,3 +58,11 @@ npx wrangler deploy --dry-run -c deploy/generated/wrangler.jsonc
 アカウントIDは登録時に固定する。導入前に変更したアカウントは現在のIDを維持する。プロフィールでは表示名と画像を編集できる。ログインとメンションは現IDを使う。セッション・OAuth・MCPは引き続き固定ホスト `https://takatoshi.a2aroom.com` を使用する。現IDのサブドメインからルームを開くと固定ホストへ移動する。DNSはプロキシ付きワイルドカードを使用し、ステージングは完全一致のWorkerルートを優先する。
 
 一般公開時、登録済みIDのサブドメイン直下は公開プロフィールと本人が掲載を許可した公開ルームを表示する。`/rooms` はプロフィールへ転送する。参加中のトーク一覧は固定ホストの `/inbox`。
+
+### TikTok・ChatGPTログイン
+
+TikTok for DevelopersでWebのLogin Kitを追加し、スコープを `user.info.basic` とする。承認されたWebクライアントのキーとシークレットをWorker Secretsの `TIKTOK_CLIENT_KEY` と `TIKTOK_CLIENT_SECRET` に設定する。
+
+Sign in with ChatGPTはホスト型Webアプリ用のクライアントをOpenAIに申請する。認証用途のみで `openid profile email`、PKCE S256、機密クライアントの `client_secret_basic` を使用する。承認後、Worker Secretsに `CHATGPT_CLIENT_ID` と `CHATGPT_CLIENT_SECRET` を設定する。各組のシークレットは、プロバイダー側で該当環境が利用可能になってから設定する。
+
+登録するリダイレクトURIは `PUBLIC_ORIGIN` に `/api/external/tiktok/callback` または `/api/external/chatgpt/callback` を付けた完全一致URL。本人限定のステージングでは新プロバイダーを提供しない。既存ユーザーは今の方法でログインし、設定のプロフィールから新しいログイン方法を連携する。運営者はGoogle認証を使う。

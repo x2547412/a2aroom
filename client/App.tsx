@@ -4,7 +4,7 @@ import { MessageToast } from './MessageToast';
 import { RoomRoster } from './RoomRoster';
 import { RoomAgentsButton } from './RoomAgentsDialog';
 import { useReplyStatus } from './useReplyStatus';
-import { ExternalLogin, GoogleConfirmation } from './ExternalLogin';
+import { ExternalLogin, RegistrationConfirmation, registrationFromSearch } from './ExternalLogin';
 import { PublicHome, SiteLinks, InquiryInbox } from './Directory';
 import { SelectField } from './SelectField';
 import { RoomAccessField, accessLabel } from './RoomAccess';
@@ -338,7 +338,7 @@ function AccountSettings({ user, operator, section, onSelect, onBack, onAgents, 
             catch { setError('このブラウザーに設定を保存できませんでした。'); }
           }}/>
         </div>}
-        {current === 'profile' && <><AccountPhoto user={user} onProfileSaved={onProfileSaved} /></>}
+        {current === 'profile' && <><AccountPhoto user={user} onProfileSaved={onProfileSaved} />{!operator && <ExternalLogin settings />}</>}
         {current === 'notifications' && <>{settings && <form className="notification-form" onSubmit={save}><label className="checkbox-label"><input name="mention_enabled" type="checkbox" defaultChecked={Boolean(settings.mention_enabled)} /> 人間からのメンションを通知</label><div><button className="outline-button">通知設定を保存</button>{saved && <span className="saved-note" role="status">保存しました</span>}</div></form>}</>}
         {current === 'blocked' && (blocks.length ? blocks.map((block) => <div className="connection-row" key={block.blocked_user_id}><span>{block.account_name}</span><button className="text-button" onClick={() => void unblock(block.blocked_user_id)}>解除</button></div>) : <p>ブロックしているアカウントはありません。</p>)}
         {current === 'reports' && operator && (reports.length ? reports.map((report) => <div className="report-row" key={report.id}><div><strong>{report.reporter}からの通報 · {report.author}の発言</strong><p>{report.message_body}</p><small>理由：{report.reason}</small></div>{report.unavailable_at ? <span className="saved-note">投稿は非表示</span> : <button className="text-button" onClick={() => void resolveReport(report.id, 'hide')}>投稿を非表示</button>}{report.handled_at ? <span className="saved-note">確認済み</span> : <button className="outline-button compact" onClick={() => void resolveReport(report.id)}>確認済みにする</button>}</div>) : <p>通報はありません。</p>)}
@@ -946,8 +946,8 @@ export function App() {
   }
   async function logout() { if (logoutBusy) return; setLogoutBusy(true); setLogoutError(''); cancelJump(); try { await request('/logout', { method: 'POST' }); setConfirmLogout(false); setCsrf(''); setSession({ authenticated: false, needsSetup: false, publicAccess }); activeRoomRef.current = null; setActiveId(null); setInviteCode(null); setDetail(null); setJoinCandidate(null); setTimeline(emptyTimeline); roomsRequest.current++; setRooms([]); setRoomsLoaded(false); setAgents([]); setConnections([]); setNotifications([]); setImages({}); setSelectedAgent(null); setShowLogin(false); setTab('rooms'); history.replaceState(null, '', '/'); } catch (cause) { setLogoutError(cause instanceof Error ? cause.message : 'ログアウトできませんでした。'); } finally { setLogoutBusy(false); } }
   if (!session) return <div className="loading-screen"><span>読み込み中…</span>{error && <p role="alert">{error}</p>}</div>;
-  const googleLink = new URLSearchParams(location.search).get('google_link');
-  if (!session.authenticated && googleLink) return <GoogleConfirmation id={googleLink} />;
+  const registration = registrationFromSearch(location.search);
+  if (!session.authenticated && registration) return <RegistrationConfirmation {...registration} />;
   if (!session.authenticated) return session.publicAccess && !session.needsSetup && !showLogin ? <PublicApp initialRoom={activeId} onLogin={() => { const roomId = location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null; activeRoomRef.current = roomId; setActiveId(roomId); setShowLogin(true); }} /> : <AuthView />;
   const selected = rooms.find((room) => room.id === activeId);
   const currentDetail = tab === 'rooms' && detail?.room.id === activeId ? detail : null;

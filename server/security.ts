@@ -65,7 +65,7 @@ export async function getSession(request: Request, env: Bindings): Promise<Sessi
     .bind(env.OWNER_ACCOUNT, await sha256(token), Date.now()).first<{ operator: number; id: string; account_name: string; display_name: string | null; bio: string | null; email: string; csrf_token: string; token_hash: string }>();
   if (!row) return null;
   if (env.PRIVATE_BETA === 'true' && !row.operator) return null;
-  return { operator: Boolean(row.operator), user: { id: row.id, account_name: row.account_name, display_name: row.display_name, bio: row.bio, email: row.email }, csrf: row.csrf_token, tokenHash: row.token_hash };
+  return { operator: Boolean(row.operator), user: { id: row.id, account_name: row.account_name, display_name: row.display_name, bio: row.bio, email: row.email.startsWith('no-email:') ? '' : row.email }, csrf: row.csrf_token, tokenHash: row.token_hash };
 }
 
 export async function deleteSession(request: Request, env: Bindings): Promise<string> {

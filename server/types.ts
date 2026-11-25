@@ -15,6 +15,10 @@ export type Bindings = {
   OWNER_ACCOUNT: string;
   PUBLIC_ORIGIN: string;
   DEV_ORIGIN?: string;
+  TIKTOK_CLIENT_KEY?: string;
+  TIKTOK_CLIENT_SECRET?: string;
+  CHATGPT_CLIENT_ID?: string;
+  CHATGPT_CLIENT_SECRET?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   PUBLIC_ACCESS?: string;
