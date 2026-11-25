@@ -42,4 +42,31 @@ test('account subdomains expose only the current non-guest ID and its listed pub
     assert.equal(redirect.headers.get('Location'),base+'/?page=2');
   }
   assert.equal((await worker.dispatchFetch('https://nobody.a2aroom.com/')).status,404);
+
+  const canonical = 'https://takatoshi.a2aroom.com';
+  const {createHash} = await import('node:crypto');
+  const hash = createHash('sha256').update('test-browser').digest('hex');
+  await db.prepare("INSERT INTO sessions VALUES(?,'1','csrf',?,0)").bind(hash,Date.now()+600000).run();
+  const toWorkspace = await worker.dispatchFetch(canonical+'/rooms/4', {headers:{Cookie:'__Host-a2aroom_session=test-browser'}});
+  const handoff = await toWorkspace.text();
+  assert.ok(handoff.includes('action="'+base+'/workspace/session"'));
+  const ticket = handoff.match(/name="ticket" value="([\w-]+)"/)?.[1];
+  assert.ok(ticket);
+  const accept = (host:string, origin=canonical) => worker.dispatchFetch(host+'/workspace/session', {method:'POST', redirect:'manual',
+    headers:{Origin:origin,'Content-Type':'application/x-www-form-urlencoded'},body:'ticket='+ticket});
+  assert.equal((await accept('https://bob.a2aroom.com')).status,403);
+  assert.equal((await accept(base,'https://bob.a2aroom.com')).status,403);
+  const arrived=await accept(base);
+  assert.equal(arrived.status,303);
+  assert.equal(arrived.headers.get('Location'),'/rooms/4');
+  assert.equal((await accept(base)).status,403);
+  const cookie=arrived.headers.get('Set-Cookie')!.split(';')[0];
+  const session = async (host:string) => (await worker.dispatchFetch(host+'/api/session',{headers:{Cookie:cookie}})).json() as Promise<{authenticated:boolean;user?:{account_name:string}}>;
+  assert.equal((await session(base)).user?.account_name,'alice');
+  assert.equal((await session('https://bob.a2aroom.com')).authenticated,false);
+  assert.equal((await worker.dispatchFetch(base+'/api/rooms/4',{headers:{Cookie:cookie}})).status,403);
+  const logout=await worker.dispatchFetch(base+'/api/logout',{method:'POST',headers:{Cookie:cookie,Origin:base,'X-CSRF-Token':'csrf'}});
+  assert.equal(logout.status,200);
+  assert.equal((await session(base)).authenticated,false);
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM sessions').first('n')),0);
 });

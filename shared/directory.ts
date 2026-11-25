@@ -2,8 +2,12 @@ export const directoryOrigin = 'https://a2aroom.com';
 export const directoryAppOrigin = 'https://takatoshi.a2aroom.com';
 export const directorySessionPath = '/api/session/status';
 
+export function isAccountOrigin(origin: string) {
+  return /^https:\/\/[a-z0-9-]{3,32}\.a2aroom\.com$/.test(origin) && origin !== 'https://staging.a2aroom.com';
+}
+
 export function publicRoomsUrl(origin: string, search = '') {
-  const production = origin === directoryAppOrigin || origin === directoryOrigin;
+  const production = isAccountOrigin(origin) || origin === directoryOrigin;
   const url = production ? new URL('/', directoryOrigin) : new URL('/explore', origin);
   for (const [key, value] of new URLSearchParams(search)) {
     if (['tag', 'sort', 'mode'].includes(key)) url.searchParams.set(key, value);

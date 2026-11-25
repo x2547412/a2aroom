@@ -1,3 +1,4 @@
+import { directoryOrigin, isAccountOrigin } from '../shared/directory';
 import { languageCookie, languageSetting, resolveLanguage } from '../shared/language';
 
 function readSetting() {
@@ -21,7 +22,7 @@ if (typeof window !== 'undefined') {
 
 export function chooseLanguage(next: string) {
   if (!Object.hasOwn(languageOptions, next) || next === setting) return;
-  const shared = ['a2aroom.com','takatoshi.a2aroom.com'].includes(location.hostname);
+  const shared = location.origin === directoryOrigin || isAccountOrigin(location.origin);
   document.cookie = languageCookie + '=' + next + '; Path=/; SameSite=Lax; Max-Age=31536000' +
     (shared ? '; Domain=a2aroom.com' : '') + (location.protocol === 'https:' ? '; Secure' : '');
   if (readSetting() === next) location.reload();

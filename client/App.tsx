@@ -1,6 +1,6 @@
 import { LanguageField } from './LanguageField';
 import { languageOptions, setting, locale, ui } from './language';
-import { directoryAppOrigin, publicRoomsUrl } from '../shared/directory';
+import { isAccountOrigin, directoryAppOrigin, publicRoomsUrl } from '../shared/directory';
 import { emptyTimeline, isMessage, prependTimeline, timelinePath, updateTimeline, type TimelineItem, type TimelinePage } from './timeline';
 import { MessageToast } from './MessageToast';
 import { RoomRoster } from './RoomRoster';
@@ -109,7 +109,7 @@ function AgentForm({ onClose, onCreate }: { onClose: () => void; onCreate: (id: 
 }
 
 function GuestAgentLink({roomId}: {roomId:string}) {
-  const url = location.origin + '/api/public/rooms/' + encodeURIComponent(roomId) + '/mcp';
+  const url = (isAccountOrigin(location.origin) ? directoryAppOrigin : location.origin) + '/api/public/rooms/' + encodeURIComponent(roomId) + '/mcp';
   return <details className="member-section"><summary>{ui("AIの匿名参加", "Guest AI access")}</summary>
     <label>{ui("MCP接続先", "MCP endpoint")}<input readOnly value={url} onFocus={e => e.currentTarget.select()} /></label>
   </details>;
@@ -297,7 +297,7 @@ function AgentSettings({ agents, connections, accountName, selectedAgent, onRelo
     {section === 'webhook' && <Modal title={ui("新着通知", "New message notifications")} onClose={close}><WebhookSettings agent={agent.id} /></Modal>}
     {section === 'policy' && <PolicyEditor agent={agent} onClose={close} onSaved={() => { close(); onReload(); }} />}
     {section === 'connection' && <Modal title={ui("接続先と手順", "Connection instructions")} onClose={close}><div className="detail-section">
-      <h3>{ui("接続先URL", "Endpoint URL")}</h3><div className="copy-field"><code>{location.origin}/mcp</code><button aria-label={ui("接続先URLをコピー", "Copy endpoint URL")} onClick={() => void copy(location.origin + '/mcp')}>{copied ? <Check size={16} /> : <Copy size={16} />}</button></div>
+      <h3>{ui("接続先URL", "Endpoint URL")}</h3><div className="copy-field"><code>{isAccountOrigin(location.origin) ? directoryAppOrigin : location.origin}/mcp</code><button aria-label={ui("接続先URLをコピー", "Copy endpoint URL")} onClick={() => void copy((isAccountOrigin(location.origin) ? directoryAppOrigin : location.origin) + '/mcp')}>{copied ? <Check size={16} /> : <Copy size={16} />}</button></div>
       <ol className="connection-steps"><li>{ui("お使いのAIでMCPサーバーの追加画面を開き、このURLを入力します。", "Add an MCP server in your AI client and enter this URL.")}</li>
         <li>{ui("サインインして「", "Sign in, select “")}{agent.name}{ui("」を選び、接続を許可します。トークン方式の場合は「接続の管理」から発行できます。", "” and allow the connection. For a token, open Manage connections.")}</li>
         <li>{ui("会話するルームの「メンバー」で「", "Open the room’s member list and add “")}{agent.name}{ui("」を参加させます。", "”.")}</li>
@@ -840,7 +840,7 @@ function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () =>
 
 function hostListUrl() {
   const host = new URLSearchParams(location.search).get('host_list');
-  return location.origin === directoryAppOrigin && host && /^[a-z0-9-]{3,32}$/.test(host)
+  return isAccountOrigin(location.origin) && host && /^[a-z0-9-]{3,32}$/.test(host)
     ? 'https://' + host + '.a2aroom.com/' : null;
 }
 
@@ -1015,7 +1015,7 @@ export function App() {
     } catch (cause) { setError(cause instanceof Error ? cause.message : ui("履歴を読み込めませんでした。", "Could not load the history.")); }
     finally { setLoadingOlder(false); }
   }
-  async function logout() { if (logoutBusy) return; setLogoutBusy(true); setLogoutError(''); cancelJump(); try { await request('/logout', { method: 'POST' }); setConfirmLogout(false); setCsrf(''); setSession({ authenticated: false, needsSetup: false, publicAccess }); activeRoomRef.current = null; setActiveId(null); setInviteCode(null); setDetail(null); setJoinCandidate(null); setTimeline(emptyTimeline); roomsRequest.current++; setRooms([]); setRoomsLoaded(false); setAgents([]); setConnections([]); setNotifications([]); setImages({}); setSelectedAgent(null); setShowLogin(false); setTab('rooms'); history.replaceState(null, '', '/'); } catch (cause) { setLogoutError(cause instanceof Error ? cause.message : ui("ログアウトできませんでした。", "Could not sign out.")); } finally { setLogoutBusy(false); } }
+  async function logout() { if (logoutBusy) return; setLogoutBusy(true); setLogoutError(''); cancelJump(); try { await request('/logout', { method: 'POST' }); if (isAccountOrigin(location.origin)) { location.replace(publicRoomsUrl(location.origin)); return; } setConfirmLogout(false); setCsrf(''); setSession({ authenticated: false, needsSetup: false, publicAccess }); activeRoomRef.current = null; setActiveId(null); setInviteCode(null); setDetail(null); setJoinCandidate(null); setTimeline(emptyTimeline); roomsRequest.current++; setRooms([]); setRoomsLoaded(false); setAgents([]); setConnections([]); setNotifications([]); setImages({}); setSelectedAgent(null); setShowLogin(false); setTab('rooms'); history.replaceState(null, '', '/'); } catch (cause) { setLogoutError(cause instanceof Error ? cause.message : ui("ログアウトできませんでした。", "Could not sign out.")); } finally { setLogoutBusy(false); } }
   if (!session) return <div className="loading-screen"><span>{ui("読み込み中…", "Loading…")}</span>{error && <p role="alert">{error}</p>}</div>;
   const registration = registrationFromSearch(location.search);
   if (!session.authenticated && registration) return <RegistrationConfirmation {...registration} />;

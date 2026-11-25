@@ -1,3 +1,4 @@
+import { directoryAppOrigin, isAccountOrigin } from '../shared/directory';
 import { ui } from './language';
 import { useEffect, useState } from 'react';
 import { ApiError, request } from './api';
@@ -18,6 +19,10 @@ export function ExternalLogin({settings = false}: {settings?: boolean}) {
     return () => { active = false; };
   },[settings]);
   async function start(p: Provider) {
+    if (settings && isAccountOrigin(location.origin) && location.origin !== directoryAppOrigin) {
+      location.assign(directoryAppOrigin + '/account/profile?manage_login=1');
+      return;
+    }
     setBusy(true); setError('');
     try {
       const next = new URLSearchParams(location.search).get('next') ?? location.pathname + location.search;

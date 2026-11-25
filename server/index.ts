@@ -1,3 +1,4 @@
+import { workspacePage, enterWorkspace, acceptWorkspace, moveTo } from './workspace';
 import { publicAccountPage } from './account-pages';
 import { configuredOwnerId } from './account-names';
 import { cleanupMedia } from './chat-media';
@@ -135,7 +136,35 @@ export default {
         ['GET','HEAD'].includes(request.method) && /^\/(?:rooms\/?)?$/.test(incoming.pathname) && !loginFlow) {
       return publicAccountPage(request, env, account);
     }
-    if (env.ENVIRONMENT === 'production' && env.OWNER_ACCOUNT && (env.PRIVATE_BETA === 'true' || publicMode)
+    const productionBrowser = publicMode && isDirectoryDeployment(env) && env.ENVIRONMENT === 'production' && incoming.protocol === 'https:' && !incoming.port;
+    const personalHost = productionBrowser && account && incoming.origin !== env.PUBLIC_ORIGIN && account !== 'staging';
+    const pageRequest = request.method === 'GET' && workspacePage.test(incoming.pathname);
+    let personalApp = false;
+    if (productionBrowser && incoming.origin === env.PUBLIC_ORIGIN && (pageRequest || (request.method === 'GET' && loginFlow)) &&
+        !(incoming.pathname === '/account/profile' && incoming.searchParams.get('manage_login') === '1') &&
+        !incoming.searchParams.has('next') && !['google_link','chatgpt_link','tiktok_link'].some(key => incoming.searchParams.has(key))) {
+      const session = await getSession(request,env);
+      if (session && session.user.account_name !== account) {
+        return enterWorkspace(env,session,pageRequest ? incoming.pathname + incoming.search : '/inbox');
+      }
+    }
+    if (personalHost) {
+      if (incoming.pathname === '/workspace/session') return acceptWorkspace(request,env,account);
+      if (pageRequest || incoming.pathname.startsWith('/api/') || directoryAsset(incoming.pathname) ||
+          ['/terms','/privacy','/guidelines','/contact','/contact/received','/agent/guide','/agent/skill-download'].includes(incoming.pathname)) {
+        const registered = await env.DB.prepare('SELECT 1 FROM users WHERE account_name=? AND is_guest=0').bind(account).first();
+        if (!registered) return new Response('Not found',{status:404});
+        if (pageRequest && !(await getSession(request,env))) {
+          const target = new URL(incoming.pathname + incoming.search,env.PUBLIC_ORIGIN);
+          return moveTo(target);
+        } else {
+          if (incoming.pathname.startsWith('/api/external/') && incoming.pathname !== '/api/external/providers')
+            return new Response('Use the sign-in host',{status:403});
+          personalApp = true;
+        }
+      }
+    }
+    if (!personalApp && env.ENVIRONMENT === 'production' && env.OWNER_ACCOUNT && (env.PRIVATE_BETA === 'true' || publicMode)
         && (isDirectoryDeployment(env) || (publicMode && env.PUBLIC_ORIGIN === stagingOrigin))
         && incoming.hostname !== new URL(env.PUBLIC_ORIGIN).hostname) {
       const alias = /^([a-z0-9-]{3,32})\.a2aroom\.com$/.exec(incoming.hostname)?.[1];
@@ -155,7 +184,7 @@ export default {
         }
       }
     }
-    try { validateHost(request, env); }
+    try { if (!personalApp) validateHost(request, env); }
     catch (error) {
       if (error instanceof HttpError) return Response.json({ error: error.code }, { status: error.status });
       throw error;
@@ -176,7 +205,7 @@ export default {
     const directory = isDirectoryHost(url, env);
     const response = directory
       ? await rootSite.fetch(request,env,ctx)
-      : await createProvider(env.PUBLIC_ORIGIN).fetch(request, env, ctx);
+      : personalApp ? await app.fetch(request, env, ctx) : await createProvider(env.PUBLIC_ORIGIN).fetch(request, env, ctx);
     if (response.webSocket) return response;
     const headers = new Headers(response.headers);
     headers.set('X-Content-Type-Options', 'nosniff');
@@ -186,7 +215,7 @@ export default {
     headers.set('X-Frame-Options', 'DENY');
     if (env.ENVIRONMENT === 'production') headers.set('Strict-Transport-Security', 'max-age=31536000');
     headers.set('Content-Security-Policy', consentPage ? response.headers.get('Content-Security-Policy') ?? contentSecurityPolicy() : contentSecurityPolicy({ directoryHome }));
-    if (path.startsWith('/api/') || path.startsWith('/oauth/')) headers.set('Cache-Control', 'no-store');
+    if (pageRequest || loginFlow || path.startsWith('/api/') || path.startsWith('/oauth/')) headers.set('Cache-Control', 'no-store');
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   },
   async scheduled(event: ScheduledController, env: Bindings, ctx: ExecutionContext): Promise<void> {
@@ -199,7 +228,7 @@ export default {
         AND NOT EXISTS (SELECT 1 FROM guest_sessions WHERE user_id=users.id)
         AND NOT EXISTS (SELECT 1 FROM agents WHERE owner_id=users.id)`),
     ]));
-    ctx.waitUntil(env.DB.batch(['login_transactions','google_login_confirmations'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE expires_at<=?`).bind(event.scheduledTime))));
+    ctx.waitUntil(env.DB.batch(['login_transactions','google_login_confirmations','workspace_sessions'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE expires_at<=?`).bind(event.scheduledTime))));
     ctx.waitUntil(env.DB.prepare('DELETE FROM site_inquiries WHERE handled_at < ?').bind(event.scheduledTime - 90 * 86400_000).run());
     ctx.waitUntil(repairWakes(env, event.scheduledTime));
   },
