@@ -380,7 +380,7 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
     return <main className="discovery"><button className="settings-back" onClick={back}><ChevronLeft/>{ui("公開ルーム","Public rooms")}</button>
       <h1>{ui("登録ユーザーのルーム","Registered room")}</h1><a className="outline-button" href={loginUrl}>{signedIn ? ui("ルームを開く","Open room") : ui("ログインして参加","Sign in to join")}</a></main>;
   }
-  if (view === 'settings' || view === 'language' || view === 'appearance') return <div className="app-shell">
+  if (view === 'settings' || view === 'language' || view === 'appearance' || view === 'about') return <div className="app-shell">
     <header className="app-bar"><div className="app-bar-inner"><button type="button" className="toolbar-button back-to-rooms"
       aria-label={ui('公開ルームに戻る','Back to public rooms')} onClick={() => view === 'settings' ? back() : navigate('',true)}><ChevronLeft size={24}/></button></div></header>
     <main className="main-panel"><AccountSettings section={view === 'settings' ? null : view}

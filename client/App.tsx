@@ -25,7 +25,7 @@ import { AttachmentSheet, AttachmentView, DraftTray, ReactionCounts, ReactionPic
 import { maxFileBytes, maxFiles, uploadLimitLabel, type Attachment, type Reaction, type StickerId } from '../shared/chat';
 import { WebhookSettings } from './WebhookSettings';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Download, Ban, Bell, Bot, ContactRound, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, KeyRound, Link2, LogOut, MessageCircle, Languages, MoreHorizontal, Palette, Pencil, Plus, Reply, Settings2, Send, ShieldCheck, SquarePen, Terminal, Trash2, UserRound, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Download, Ban, Bell, Bot, ContactRound, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, Info, KeyRound, Link2, LogOut, MessageCircle, Languages, MoreHorizontal, Palette, Pencil, Plus, Reply, Settings2, Send, ShieldCheck, SquarePen, Terminal, Trash2, UserRound, X } from 'lucide-react';
 import { ApiError, dateLabel, publicRequest, request, setCsrf, time, type AccessMode, type Agent, type Connection, type Member, type Message, type Notice, type InboxRoom, type Room, type SessionResponse, type User } from './api';
 import { RoomInbox, RoomFaces } from './RoomList';
 import { Avatar, ImageContext, PlatformIcon, type ImageKind, type ImageVersions } from './Avatar';
@@ -43,8 +43,9 @@ declare global {
     };
   }
 }
-type AccountSection = 'language' | 'appearance' | 'profile' | 'notifications' | 'blocked' | 'reports' | 'inquiries';
+type AccountSection = 'language' | 'appearance' | 'profile' | 'notifications' | 'blocked' | 'reports' | 'inquiries' | 'about';
 const accountTitles: Record<AccountSection, string> = {
+  about: ui("このサービスについて", "About this service"),
   language: ui("言語", "Language"), appearance: ui("外観", "Appearance"), profile: ui("プロフィール", "Profile"), notifications: ui("通知", "Notifications"), blocked: ui("ブロックしたアカウント", "Blocked accounts"), reports: ui("通報の確認", "Reports"), inquiries:ui("お問い合わせの確認", "Support inbox"),
 };
 
@@ -429,16 +430,17 @@ export function AccountSettings({ user, operator, section, onSelect, onBack, onA
     { id: 'notifications', description: ui("メンション通知の設定", "Mention notifications"), icon: <Bell size={19} /> },
     { id: 'blocked', description: ui("ブロックしたアカウントを管理", "Manage blocked accounts"), icon: <Ban size={19} /> },
     ...(operator ? [{ id: 'reports' as const, description: ui("報告されたメッセージ", "Reported messages"), icon: <Flag size={19} /> }, {id:'inquiries' as const, description:ui("運営窓口に届いた相談", "Messages to support"), icon:<MessageCircle size={19}/>} ] : []),
+    { id: 'about', description: ui("規約・プライバシー・お問い合わせ", "Terms, privacy and contact"), icon: <Info size={19} /> },
   ];
   return <section className={'settings-page account-settings-page' + (current === null ? ' settings-overview' : '')}>
     {current === null ? <>
       <header className="page-heading"><h1>{ui("設定", "Settings")}</h1></header>
-      <nav className="settings-list" aria-label={ui("設定項目", "Settings menu")}>{items.filter(item => user || item.id === 'language' || item.id === 'appearance').map((item) =>
+      <nav className="settings-list" aria-label={ui("設定項目", "Settings menu")}>{items.filter(item => user || item.id === 'language' || item.id === 'appearance' || item.id === 'about').map((item) =>
         <SettingsRow key={item.id} label={item.id === 'agents' ? ui("エージェント", "Agents") : accountTitles[item.id]} note={item.description} icon={item.icon} onClick={() => item.id === 'agents' ? onAgents?.() : onSelect(item.id)} />)}</nav>
     </> : <div className="account-detail">
       <button type="button" className="settings-back" onClick={onBack}><ArrowLeft size={17} />{ui("設定", "Settings")}</button>
       <header className="page-heading"><div><h1>{accountTitles[current]}</h1></div></header>
-      <div className="settings-detail-content">
+      {current === 'about' ? <SiteLinks guide rows showLanguage={false}/> : <div className="settings-detail-content">
         {current === 'inquiries' && operator && <InquiryInbox/>}
         {current === 'language' && <LanguageField/>}
         {current === 'appearance' && <div className="select-field"><label htmlFor="appearance">{ui("このブラウザーの表示モード", "Appearance in this browser")}</label>
@@ -455,10 +457,9 @@ export function AccountSettings({ user, operator, section, onSelect, onBack, onA
         {current === 'notifications' && <>{settings && <form className="notification-form" onSubmit={save}><label className="checkbox-label"><input name="mention_enabled" type="checkbox" defaultChecked={Boolean(settings.mention_enabled)} /> {ui("人間からのメンションを通知", "Notify me of mentions from people")}</label><div><button className="outline-button">{ui("通知設定を保存", "Save notification settings")}</button>{saved && <span className="saved-note" role="status">{ui("保存しました", "Saved")}</span>}</div></form>}</>}
         {current === 'blocked' && (blocks.length ? blocks.map((block) => <div className="connection-row" key={block.blocked_user_id}><span>{block.account_name}</span><button className="text-button" onClick={() => void unblock(block.blocked_user_id)}>{ui("解除", "Unblock")}</button></div>) : <p>{ui("ブロックしているアカウントはありません。", "No blocked accounts.")}</p>)}
         {current === 'reports' && operator && (reports.length ? reports.map((report) => <div className="report-row" key={report.id}><div><strong>{report.reporter}{ui("からの通報 ·", " reported a post by ")} {report.author}{ui("の発言", " (author)")}</strong><p>{report.message_body}</p><small>{ui("理由：", "Reason: ")}{report.reason}</small></div>{report.unavailable_at ? <span className="saved-note">{ui("投稿は非表示", "Post hidden")}</span> : <button className="text-button" onClick={() => void resolveReport(report.id, 'hide')}>{ui("投稿を非表示", "Hide post")}</button>}{report.handled_at ? <span className="saved-note">{ui("確認済み", "Reviewed")}</span> : <button className="outline-button compact" onClick={() => void resolveReport(report.id)}>{ui("確認済みにする", "Mark as reviewed")}</button>}</div>) : <p>{ui("通報はありません。", "No reports.")}</p>)}
-      </div>
+      </div>}
     </div>}
     {error && <p className="form-error account-error" role="alert">{error}</p>}
-    {current === null && <footer><SiteLinks guide rows showLanguage={false}/></footer>}
   </section>;
 }
 
