@@ -62,7 +62,7 @@ externalLogin.post('/:provider/start', async c => {
   }
   if (p !== 'google' && c.env.PRIVATE_BETA === 'true') throw new HttpError(403,'PRIVATE_BETA','この認証方法は現在利用できません。');
   const state = randomToken(), browser = randomToken(), verifier = randomToken(48), nonce = randomToken();
-  const next = typeof body.next === 'string' && body.next.length <= 8192 && /^(?:\/authorize\?|\/(?:rooms|invite)\/[\w-]+(?:\?|$))/.test(body.next) ? body.next : '/inbox';
+  const next = typeof body.next === 'string' && body.next.length <= 8192 && /^(?:\/account\/profile$|\/authorize\?|\/(?:rooms|invite)\/[\w-]+(?:\?|$))/.test(body.next) ? body.next : '/inbox';
   await c.env.DB.prepare('INSERT INTO login_transactions VALUES(?,?,?,?,?,?,?,?,?)')
     .bind(await sha256(state),await sha256(browser),p,verifier,nonce,session?.user.id ?? null,session?.tokenHash ?? null,next,Date.now()+600_000).run();
   const url = new URL(providers[p].authorize);

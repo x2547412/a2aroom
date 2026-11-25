@@ -1,3 +1,4 @@
+import { PrimaryNavigation } from './PrimaryNavigation';
 import { RoomParticipantCounts } from './RoomParticipantCounts';
 import { LanguageField } from './LanguageField';
 import { ui } from './language';
@@ -336,8 +337,9 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
     </a>
   );
   return (
-    <main className="discovery-shell">
-      <RoomDirectory session={session} accountAction={accountAction} />
+    <main className="discovery-shell with-primary-nav">
+      <PrimaryNavigation current="public" />
+      <RoomDirectory session={session} accountAction={signedIn ? null : accountAction} />
     </main>
   );
 }

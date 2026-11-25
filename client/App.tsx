@@ -1,3 +1,4 @@
+import { PrimaryNavigation } from './PrimaryNavigation';
 import { GuestRoomForm } from './GuestRoomForm';
 import { LanguageField } from './LanguageField';
 import { languageOptions, setting, locale, ui } from './language';
@@ -829,7 +830,8 @@ function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () =>
     try { await publicRequest(`${path}/reports`, { method: 'POST', csrf: guest.csrf, body: { message_id: message.id, reason } }); }
     catch (cause) { setError(cause instanceof Error ? cause.message : ui("通報できませんでした。", "Could not submit the report.")); }
   }
-  return <ImageContext.Provider value={{ images, refresh: refreshImages, publicRoomId: roomId }}><div className="app-shell">
+  return <ImageContext.Provider value={{ images, refresh: refreshImages, publicRoomId: roomId }}><div className="app-shell with-primary-nav reading-room">
+    <PrimaryNavigation />
     <header className="app-bar"><div className="app-bar-inner">
       <button className="toolbar-button back-to-rooms" aria-label={ui("公開ルーム一覧", "Public rooms")} onClick={onBack}><ChevronLeft size={24} /></button>
       <button className="room-switch" aria-label={ui("ルームの詳細", "Room details")} disabled={!room} onClick={() => setShowInfo(true)}>
@@ -896,7 +898,7 @@ export function App() {
   const [rooms, setRooms] = useState<InboxRoom[]>([]); const [agents, setAgents] = useState<Agent[]>([]); const [connections, setConnections] = useState<Connection[]>([]); const [notifications, setNotifications] = useState<Notice[]>([]);
   const [roomsLoaded, setRoomsLoaded] = useState(false);
   const [images, setImages] = useState<ImageVersions>({});
-  const [showLogin, setShowLogin] = useState(location.pathname === '/inbox' || new URLSearchParams(location.search).get('login') === '1' || Boolean(new URLSearchParams(location.search).get('next')) || /^\/invite\/[^/]+/.test(location.pathname));
+  const [showLogin, setShowLogin] = useState(location.pathname === '/inbox' || location.pathname === '/account/profile' || new URLSearchParams(location.search).get('login') === '1' || Boolean(new URLSearchParams(location.search).get('next')) || /^\/invite\/[^/]+/.test(location.pathname));
   const [joinCandidate, setJoinCandidate] = useState<PublicRoomSummary | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null); const [selectedAgent, setSelectedAgent] = useState<string | null>(() => agentIdFromPath(location.pathname)); const [addingAgent, setAddingAgent] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false), [logoutBusy, setLogoutBusy] = useState(false);
@@ -1119,7 +1121,8 @@ export function App() {
   else if (activeId) content = <div className="welcome-panel" role="status"><p>{error ? ui("会話を開けませんでした。", "Could not open the chat.") : ui("会話を読み込み中…", "Loading chat…")}</p></div>;
   else content = <RoomInbox rooms={rooms} loaded={roomsLoaded} onOpen={openRoom} onCreate={createRoom} />;
 
-  return <ImageContext.Provider value={{ images, refresh: loadImages }}><div className="app-shell">
+  return <ImageContext.Provider value={{ images, refresh: loadImages }}><div className={'app-shell with-primary-nav' + (inRoom ? ' reading-room' : '')}>
+    <PrimaryNavigation current={tab === 'rooms' ? 'rooms' : tab === 'account' && accountSection === 'profile' ? 'profile' : undefined} />
     <header className="app-bar" ref={toolbarRef}><div className="app-bar-inner">
       {!atInbox && <button type="button" className="toolbar-button back-to-rooms" aria-label={tab === 'agents' && history.state?.fromSettings ? ui("設定に戻る", "Back to settings") : tab === 'agents' && history.state?.fromAgentList ? ui("エージェント一覧に戻る", "Back to agents") : ui("ルームに戻る", "Back to rooms")} onClick={tab === 'agents' && (history.state?.fromSettings || history.state?.fromAgentList) ? () => history.back() : openInbox}><ChevronLeft size={24} /></button>}
       {inRoom ? <button type="button" className="room-switch" aria-label={ui("メンバー", "Members")} disabled={!currentDetail} aria-haspopup="dialog" onClick={() => { setMenu(null); setMembersOpen('メンバー'); }}>

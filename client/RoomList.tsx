@@ -2,8 +2,7 @@ import { RoomParticipantCounts } from './RoomParticipantCounts';
 import { accessLabel } from './RoomAccess';
 import { ui } from './language';
 import { useState } from 'react';
-import { Compass, MessageCircle, Search, SquarePen, X } from 'lucide-react';
-import { publicRoomsUrl } from '../shared/directory';
+import { MessageCircle, Search, SquarePen, X } from 'lucide-react';
 import { Avatar } from './Avatar';
 import { dateLabel, type InboxRoom, type Room } from './api';
 
@@ -46,7 +45,6 @@ export function RoomInbox({ rooms, loaded, onOpen, onCreate }: RoomListProps & {
       <input type="search" aria-label={ui("参加中のルームを検索", "Search my rooms")} placeholder={ui("ルームを検索", "Search rooms")} value={query} onChange={(event) => setQuery(event.target.value)} />
       {query && <button type="button" aria-label={ui("検索をクリア", "Clear search")} onClick={() => setQuery('')}><X size={16} /></button>}
       </div>}
-      <a className="directory-link" href={publicRoomsUrl(location.origin)}><Compass size={17} aria-hidden="true"/>{ui("公開ルームを探す", "Explore public rooms")}</a>
     </div>
     <header className="page-heading"><h1 id="inbox-heading">{ui("ルーム", "Rooms")}</h1></header>
     {!loaded ? <p className="inbox-status" role="status">{ui("読み込み中…", "Loading…")}</p> : !rooms.length ?
