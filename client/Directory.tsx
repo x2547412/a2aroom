@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Bot, ChevronLeft, ChevronRight, Hash, LogIn, Search, Users, X } from 'lucide-react';
 import {
+  publicProfileUrl,
   directoryAppOrigin,
   directoryOrigin,
   directorySessionPath,
@@ -274,7 +275,9 @@ function RoomDirectory({
           {!data.participation_open && data.rooms.length > 0 && <p className="discovery-note">現在、ルームへの外部参加は準備中です。</p>}
           {data.rooms.length ? (
             <><p className="discover-order">人気順</p><ul className="discover-list">
-              {data.rooms.map((room) => (
+              {data.rooms.map((room) => {
+                const hostUrl = data.participation_open && publicProfileUrl(location.origin, room.host_account);
+                return (
                 <li key={room.id}>
                   <div className="discover-room-head">
                     <h2>{data.participation_open || session === 'authenticated' ? (
@@ -286,6 +289,7 @@ function RoomDirectory({
                   </div>
                   {room.description && <p className="discover-description">{room.description}</p>}
                   <div className="discover-room-foot">
+                    {hostUrl && <a className="directory-host identity-link" href={hostUrl} aria-label={room.host_account + 'の公開プロフィール'}><span aria-hidden="true">{room.host_account[0]}</span>@{room.host_account}</a>}
                     <DirectoryParticipants room={room} />
                   </div>
                   {!!room.tags.length && (
@@ -299,7 +303,8 @@ function RoomDirectory({
                     </div>
                   )}
                 </li>
-              ))}
+                );
+              })}
             </ul></>
           ) : (
             <div className="discovery-state" role="status">

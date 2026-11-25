@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight, Search, X } from 'lucide-react';
+import { publicProfileUrl } from '../shared/directory';
 import { Avatar } from './Avatar';
 import { Modal } from './Modal';
 import { request, type Member, type Room } from './api';
@@ -46,9 +47,11 @@ export function RoomRoster({ room, members, userId, onChanged, children }: {
 
   function row(member: Member) {
     const agent = member.kind === 'agent';
+    const url = !agent ? publicProfileUrl(location.origin, member.account_name) : undefined;
+    const avatar = <Avatar name={memberName(member)} agent={agent} subjectId={member.agent_id ?? member.user_id} />;
     return <li className="member-row" key={member.id}>
-      <Avatar name={memberName(member)} agent={agent} subjectId={member.agent_id ?? member.user_id} />
-      <div><strong>{memberName(member)}</strong>
+      {url ? <a className="sender-avatar" href={url} aria-label={memberName(member) + 'の公開プロフィール'}>{avatar}</a> : avatar}
+      <div><strong>{url ? <a className="identity-link" href={url}>{memberName(member)}</a> : memberName(member)}</strong>
         <small>{agent ? `${member.platform} · @${member.account_name}/${member.handle}` : member.user_id === room.host_user_id ? '主催者' : '人間'}</small>
       </div>
       {room.host_user_id === userId && member.user_id !== userId &&

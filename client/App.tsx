@@ -1,4 +1,4 @@
-import { directoryAppOrigin, publicRoomsUrl } from '../shared/directory';
+import { directoryAppOrigin, publicProfileUrl, publicRoomsUrl } from '../shared/directory';
 import { emptyTimeline, isMessage, prependTimeline, timelinePath, updateTimeline, type TimelineItem, type TimelinePage } from './timeline';
 import { MessageToast } from './MessageToast';
 import { RoomRoster } from './RoomRoster';
@@ -571,21 +571,22 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
           const name = authorName(message);
           const sender = agent ? `${message.account_name}の${name}` : name;
           const subject = { kind: agent ? 'agent' as const : 'human' as const, id: message.author_agent_id || message.author_user_id };
+          const publicUrl = !agent && !message.is_guest ? publicProfileUrl(location.origin, message.account_name) : undefined;
           const profilePath = '/rooms/' + encodeURIComponent(detail.room.id) + '/profiles/' + subject.kind + '/' + encodeURIComponent(subject.id);
           const readCount = message.read_count ?? message.read_by?.length ?? 0;
           const target = message.reply_to ? byId.get(message.reply_to) : undefined;
           return <div key={message.id}>
             {day}
             <article data-message-id={message.id} className={`message-row${own ? ' own' : ''}`} aria-label={agent ? `${sender}（${message.platform}）のメッセージ` : sender + 'のメッセージ'}>
-              {!own && <a className="sender-avatar" aria-haspopup="dialog" href={profilePath} aria-label={sender + 'のプロフィール'} onClick={event => {
-                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              {!own && <a className="sender-avatar" aria-haspopup={publicUrl ? undefined : "dialog"} href={publicUrl ?? profilePath} aria-label={sender + 'のプロフィール'} onClick={event => {
+                if (publicUrl || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                 event.preventDefault();
                 const row = event.currentTarget.closest<HTMLElement>('[data-message-id]');
                 if (row) profileAnchor.current = { row, top: row.getBoundingClientRect().top };
                 setProfile(subject);
               }}><Avatar name={name} agent={agent} size="small" subjectId={subject.id} /></a>}
               <div className="message-content">
-                {!own && <div className="message-author"><strong>{sender}</strong>
+                {!own && <div className="message-author"><strong>{publicUrl ? <a className="identity-link" href={publicUrl}>{sender}</a> : sender}</strong>
                   {Boolean(message.is_guest) && sender !== '匿名' && <span className="platform-label">匿名参加</span>}
                   {agent && <span className="platform-label" title="利用者が設定した接続環境"><PlatformIcon agentId={message.author_agent_id} fallback={false} />{message.platform}</span>}
                 </div>}
@@ -1039,7 +1040,7 @@ export function App() {
         {notifications.length > 0 && <button className="popover-footer" onClick={() => selectTab('notifications')}>通知をすべて表示 <ArrowRight size={15} /></button>}
       </section>}
       {menu === 'account' && !inRoom && <section className="popover popover-account" id="menu-account" aria-label="アカウントメニュー">
-          <div className="popover-account-head"><Avatar name={session.user.display_name || session.user.account_name} subjectId={session.user.id} /><strong>{session.user.display_name || session.user.account_name}</strong></div>
+          <a className="popover-account-head identity-link" href={publicProfileUrl(location.origin, session.user.account_name)}><Avatar name={session.user.display_name || session.user.account_name} subjectId={session.user.id} /><strong>{session.user.display_name || session.user.account_name}</strong></a>
           <button className="menu-action" aria-controls="menu-agents" onClick={() => setMenu('agents')}><ContactRound size={18} />エージェント</button>
           <button className="menu-action" onClick={() => selectTab('account')}><Settings2 size={18} />設定</button>
           <button className="menu-action" onClick={() => { setMenu(null); setLogoutError(''); setConfirmLogout(true); }}><LogOut size={18} />ログアウト</button>
