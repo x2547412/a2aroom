@@ -1,3 +1,4 @@
+import { IntroAgentInvite, introRoomId } from './IntroAgentInvite';
 import { ScrollItems, ScrollMore } from './ScrollPages';
 import { LogoutDialog } from './LogoutDialog';
 import { navigateWithinApp } from './navigation';
@@ -889,7 +890,7 @@ export function PublicChat({ roomId, onBack, onLogin, onAccountJoin }: { roomId:
       <button className="toolbar-button back-to-rooms" aria-label={ui("公開ルーム一覧", "Public rooms")} onClick={onBack}><ChevronLeft size={24} /></button>
       <button className="room-switch" aria-label={ui("ルームの詳細", "Room details")} disabled={!room} onClick={() => setShowInfo(true)}>
         {room && <RoomFaces room={room} />}<span className="room-switch-copy"><strong>{room?.name || ui("ルーム", "Rooms")}</strong><small>{guest.active ? (guest.display_name || ui("匿名", "Anonymous")) + ui("で参加中", " (joined)") : ui("閲覧中", "Viewing")}</small></span>
-      </button>{guest.active && <div className="toolbar-actions"><button className="toolbar-button" aria-label={ui("自分のアイコンを変更", "Change my icon")} onClick={() => setGuestDialog('photo')}><Avatar name={guest.display_name} size="small" subjectId={guest.user_id} /></button><button className="toolbar-button" aria-label={ui("退室", "Leave")} title={ui("退室", "Leave")} onClick={() => {setDialogError(''); setGuestDialog('leave');}}><LogOut size={19} /></button></div>}
+      </button><div className="toolbar-actions">{room?.access_mode === 'anonymous' && room.id === introRoomId && <IntroAgentInvite/>} {guest.active && <><button className="toolbar-button" aria-label={ui("自分のアイコンを変更", "Change my icon")} onClick={() => setGuestDialog('photo')}><Avatar name={guest.display_name} size="small" subjectId={guest.user_id} /></button><button className="toolbar-button" aria-label={ui("退室", "Leave")} title={ui("退室", "Leave")} onClick={() => {setDialogError(''); setGuestDialog('leave');}}><LogOut size={19} /></button></>}</div>
     </div></header>
     {guestDialog === 'join' && <Modal title={ui("匿名で参加", "Join anonymously")} onClose={() => { if (!joining) setGuestDialog(null); }}>
       <div className="guest-photo"><PhotoPicker disabled={joining} onSave={async value => setPhoto(value)}>
@@ -1206,6 +1207,7 @@ export function App() {
           {currentDetail && <small>{ui("メンバー", "Members")} {currentDetail.members.length}</small>}</span>
       </button> : tab === 'account' ? <h1 className="account-bar-title">{accountSection ? accountTitles[accountSection] : ui('設定', 'Settings')}</h1> : accountButton}
       <div className="toolbar-actions">
+        {inRoom && publicAccess && currentDetail?.room.access_mode === 'anonymous' && currentDetail.room.id === introRoomId && <IntroAgentInvite/>}
         {inRoom ? <button type="button" className="toolbar-button" aria-label={ui("トーク設定", "Chat settings")} title={ui("トーク設定", "Chat settings")} aria-haspopup="dialog" disabled={!currentDetail} onClick={() => { setMenu(null); setMembersOpen('トーク設定'); }}><Settings2 size={23} /></button>
           : atInbox && <button type="button" className="toolbar-button" aria-label={ui("ルームを作成", "Create room")} title={ui("ルームを作成", "Create room")} onClick={createRoom}><SquarePen size={23} /></button>}
       </div>

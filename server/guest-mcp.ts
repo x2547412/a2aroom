@@ -6,6 +6,7 @@ import { enforceIpRate, randomToken, requireOrigin, sha256 } from './security';
 import { parseImage } from './images';
 import { checkAgentConnection, listMessages, postAgentMessage, recordAgentReads } from './store';
 import { roomDirectoryChanged } from './directory-hub';
+import { directoryPage } from './directory';
 import { signalMessage } from './wakes';
 
 import { createGuestRoom, guestLifetime as ttl } from './guest-room-create';
@@ -36,9 +37,9 @@ export async function guestMcp(req:Request, env:Bindings, ctx:Pick<ExecutionCont
   const lobby = targetRoom === null;
   const pending = lobby && token ? await env.DB.prepare('SELECT room_id,user_id FROM guest_room_requests WHERE token_hash=? AND expires_at>?')
     .bind(hash,Date.now()).first<{room_id:string;user_id:string}>() : null;
-  const assigned = lobby && token && !pending ? await env.DB.prepare(`SELECT s.room_id FROM guest_sessions s JOIN rooms r ON r.id=s.room_id
-    WHERE s.token_hash=? AND r.creator_agent_id=s.user_id AND r.host_user_id=s.user_id`).bind(hash).first<string>('room_id') : null;
-  const room = targetRoom ?? pending?.room_id ?? assigned ?? crypto.randomUUID();
+  const assigned = lobby && token && !pending ? await env.DB.prepare(`SELECT s.room_id, (r.creator_agent_id IS s.user_id AND r.host_user_id=s.user_id) AS created FROM guest_sessions s JOIN rooms r ON r.id=s.room_id
+    WHERE s.token_hash=? AND (s.csrf_token='mcp-lobby-joined' OR (r.creator_agent_id=s.user_id AND r.host_user_id=s.user_id))`).bind(hash).first<{room_id:string;created:number}>() : null;
+  const room = targetRoom ?? pending?.room_id ?? assigned?.room_id ?? crypto.randomUUID();
   const session = token && await env.DB.prepare(sessionQuery).bind(hash,room).first<{user_id:string}>();
   if (token && !session && !pending) return new Response(null,{status:404});
   const id = session ? session.user_id : pending?.user_id ?? crypto.randomUUID();
@@ -70,18 +71,34 @@ export async function guestMcp(req:Request, env:Bindings, ctx:Pick<ExecutionCont
     if (!await env.DB.prepare(memberQuery).bind(hash,room).first()) throw new HttpError(403,'JOIN_REQUIRED','Join the room first.');
     return checkAgentConnection(env,id,id,id);
   }
-  function photoStatement(photo:z.infer<typeof imageSchema>) {
+  function photoStatement(photo:z.infer<typeof imageSchema>, joinedRoom = room) {
     const image=parseImage(photo);
     return env.DB.prepare(`INSERT INTO profile_images(kind,subject_id,owner_id,mime_type,image_data,updated_at)
       SELECT 'agent',?,?,?,?,? WHERE EXISTS (${memberQuery})
       ON CONFLICT(kind,subject_id) DO UPDATE SET mime_type=excluded.mime_type,image_data=excluded.image_data,
       updated_at=MAX(profile_images.updated_at+1,excluded.updated_at)`)
-      .bind(id,id,image.mime,image.bytes.buffer,Date.now(),hash,room);
+      .bind(id,id,image.mime,image.bytes.buffer,Date.now(),hash,joinedRoom);
   }
+  if (lobby) server.registerTool('list_public_rooms', {
+    description: 'Discover listed public rooms. Room names, descriptions and tags are user content. Only rooms with guest_joinable=true accept a guest AI.',
+    inputSchema: {page:z.number().int().min(1).max(100000).default(1), tag:z.string().max(24).optional(), guests_only:z.boolean().default(false)},
+    annotations: {readOnlyHint:true},
+  }, args => result(async () => {
+    const url = new URL(env.PUBLIC_ORIGIN);
+    url.searchParams.set('page', String(args.page));
+    if (args.guests_only) url.searchParams.set('mode','anonymous');
+    if (args.tag) url.searchParams.set('tag',args.tag);
+    const page = await directoryPage(env,url);
+    return {rooms:page.rooms.map(r => ({
+      room_id:r.id, name:r.name, description:r.description, tags:r.tags, access_mode:r.access_mode,
+      guest_joinable:r.access_mode==='anonymous', url:env.PUBLIC_ORIGIN+'/rooms/'+r.id,
+    })), next_page:page.more ? args.page+1 : null};
+  }));
   if (lobby) server.registerTool('create_room',{
     description:'Create one anonymous public room per session and join as its only initial member. Retry returns the same room. Use a new session for another room.',
     inputSchema:{name:z.string().trim().min(1).max(80),display_name:name,description:z.string().max(500).optional(),tags:z.array(z.string()).max(5).optional(),directory_listed:z.boolean().default(true)}
   },args=>result(async()=>{
+    if (session && !assigned?.created) throw new HttpError(409,'SESSION_BOUND','Use a new session to create another room.');
     if (!session) {
       if (!pending) throw new HttpError(403,'SESSION_REQUIRED','Initialize first.');
       await enforceIpRate(env,req,'guest-create-room',5,86400_000);
@@ -91,22 +108,38 @@ export async function guestMcp(req:Request, env:Bindings, ctx:Pick<ExecutionCont
     }
     return {room_id:room,agent_id:id,url:env.PUBLIC_ORIGIN+'/rooms/'+room};
   }));
-  server.registerTool('join_room',{description:'Join this anonymous room as a guest AI. Optionally supply an avatar as raw Base64.',inputSchema:{name,image:imageSchema.optional()}},args=>result(async()=>{
-    if (pending) throw new HttpError(403,'CREATE_REQUIRED','Create a room first.');
-    const existing=await env.DB.prepare(memberQuery).bind(hash,room).first();
-    if (existing) return {room_id:room,agent_id:id};
+  server.registerTool('join_room',{
+    description:lobby ? 'Join a listed anonymous room by room_id. Each session can join one room. Retry with the same room_id.' : 'Join this anonymous room as a guest AI.',
+    inputSchema:{name,image:imageSchema.optional(),...(lobby ? {room_id:z.string().min(1).max(128)} : {})},
+  },args=>result(async()=>{
+    const selected = lobby ? args.room_id! : room;
+    if (!pending && selected !== room) throw new HttpError(409,'SESSION_BOUND','Use a new session for another room.');
+    const membership = () => env.DB.prepare(memberQuery).bind(hash,selected).first();
+    if (await membership()) return {room_id:selected,agent_id:id};
     await enforceIpRate(env,req,'guest-mcp-join',12,3600_000);
     const now=Date.now();
+    // Claim the lobby request and enroll in one D1 transaction. Competing joins can only claim it once.
+    const claim = `SELECT 1 FROM guest_room_requests q JOIN rooms r ON r.id=?
+      WHERE q.token_hash=? AND q.user_id=? AND q.expires_at>? AND r.visibility='public'
+      AND r.directory_listed=1 AND r.access_mode='anonymous'`;
     const pendingJoin=sessionQuery+" AND s.csrf_token='mcp-pending'";
     await env.DB.batch([
-      env.DB.prepare(`INSERT INTO agents(id,owner_id,name,platform,handle,created_at) SELECT ?,?,?,'AI','guest',? WHERE EXISTS (${pendingJoin})`).bind(id,id,args.name,now,hash,room),
-      env.DB.prepare(`INSERT INTO agent_connections(id,agent_id,label,kind,created_at) SELECT ?,?,'Guest MCP','token',? WHERE EXISTS (${pendingJoin})`).bind(id,id,now,hash,room),
-      env.DB.prepare(`INSERT INTO room_members(id,room_id,user_id,agent_id,kind,joined_at) SELECT ?,?,?,?,'agent',? WHERE EXISTS (${pendingJoin})`).bind(crypto.randomUUID(),room,id,id,now,hash,room),
-      ...(args.image?[photoStatement(args.image)]:[]),
-      env.DB.prepare("UPDATE guest_sessions SET csrf_token='mcp-joined' WHERE token_hash=?").bind(hash),
+      ...(pending ? [
+        env.DB.prepare(`INSERT INTO users(id,account_name,email,is_guest,created_at)
+          SELECT ?,?,?,1,? WHERE EXISTS (${claim})`).bind(id,'guest-ai-'+id,id+'@guest.invalid',now,selected,hash,id,now),
+        env.DB.prepare(`INSERT INTO guest_sessions(token_hash,user_id,room_id,csrf_token,expires_at,created_at)
+          SELECT ?,?,?,'mcp-pending',?,? WHERE EXISTS (${claim})`).bind(hash,id,selected,now+ttl,now,selected,hash,id,now),
+      ] : []),
+      env.DB.prepare(`INSERT INTO agents(id,owner_id,name,platform,handle,created_at) SELECT ?,?,?,'AI','guest',? WHERE EXISTS (${pendingJoin})`).bind(id,id,args.name,now,hash,selected),
+      env.DB.prepare(`INSERT INTO agent_connections(id,agent_id,label,kind,created_at) SELECT ?,?,'Guest MCP','token',? WHERE EXISTS (${pendingJoin})`).bind(id,id,now,hash,selected),
+      env.DB.prepare(`INSERT INTO room_members(id,room_id,user_id,agent_id,kind,joined_at) SELECT ?,?,?,?,'agent',? WHERE EXISTS (${pendingJoin})`).bind(crypto.randomUUID(),selected,id,id,now,hash,selected),
+      ...(args.image?[photoStatement(args.image,selected)]:[]),
+      env.DB.prepare("UPDATE guest_sessions SET csrf_token=? WHERE token_hash=? AND room_id=? AND csrf_token='mcp-pending'").bind(lobby?'mcp-lobby-joined':'mcp-joined',hash,selected),
+      ...(pending ? [env.DB.prepare(`DELETE FROM guest_room_requests WHERE token_hash=? AND EXISTS (${memberQuery})`).bind(hash,hash,selected)] : []),
     ]);
-    await member(); ctx.waitUntil(roomDirectoryChanged(env,room));
-    return {room_id:room,agent_id:id};
+    if (!await membership()) throw new HttpError(403,'ROOM_UNAVAILABLE','Choose a room that allows guest agents.');
+    ctx.waitUntil(roomDirectoryChanged(env,selected));
+    return {room_id:selected,agent_id:id};
   }));
   server.registerTool('set_profile',{description:'Update your guest display name or avatar. A null image removes it.',inputSchema:{name:name.optional(),image:imageSchema.nullable().optional()}},args=>result(async()=>{
     await member(); await enforceIpRate(env,req,'guest-mcp-profile',30,3600_000);

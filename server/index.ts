@@ -48,6 +48,7 @@ rootSite.use('/api/public/*', async (c,next) => {
 });
 rootSite.route('/api/public',publicApi);
 rootSite.route('/',site);
+rootSite.get('/.well-known/mcp-registry-auth', c => c.text('v=MCPv1; k=ed25519; p=AU8PSQQMpzg+oTpdUOfou1IM85OMvcrojFREGPjEnms='));
 rootSite.get('/tiktok9oVUngz5JHk6K8Ic8sOYCYK2GVLxAAMm.txt', c => c.text("tiktok-developers-site-verification=9oVUngz5JHk6K8Ic8sOYCYK2GVLxAAMm"));
 for (const path of ['/agent/guide','/agent-skill/SKILL.md','/llms.txt']) {
   rootSite.get(path, c => c.redirect(c.env.PUBLIC_ORIGIN + path, 308));
@@ -275,8 +276,8 @@ export default {
     ctx.waitUntil(cleanupMedia(env));
     ctx.waitUntil(env.DB.batch([
       env.DB.prepare(`DELETE FROM room_members WHERE kind='agent' AND user_id IN
-        (SELECT user_id FROM guest_sessions WHERE csrf_token='mcp-joined' AND expires_at<=?)`).bind(event.scheduledTime),
-      env.DB.prepare(`DELETE FROM guest_sessions WHERE csrf_token IN ('mcp-joined','mcp-pending') AND expires_at<=?`).bind(event.scheduledTime),
+        (SELECT user_id FROM guest_sessions WHERE csrf_token IN ('mcp-joined','mcp-lobby-joined') AND expires_at<=?)`).bind(event.scheduledTime),
+      env.DB.prepare(`DELETE FROM guest_sessions WHERE csrf_token IN ('mcp-joined','mcp-pending','mcp-lobby-joined') AND expires_at<=?`).bind(event.scheduledTime),
       env.DB.prepare(`DELETE FROM users WHERE is_guest=1 AND account_name GLOB 'guest-ai-*'
         AND NOT EXISTS (SELECT 1 FROM guest_sessions WHERE user_id=users.id)
         AND NOT EXISTS (SELECT 1 FROM agents WHERE owner_id=users.id)`),

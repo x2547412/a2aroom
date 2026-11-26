@@ -689,3 +689,12 @@ a.menu-action { overflow-wrap: anywhere; }
 .information-page pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .scroll-more { display: block; margin: 8px auto; min-height: 36px; text-align: center; }
+
+.toolbar-button.agent-invite-trigger { width: auto; gap: 5px; padding-inline: 8px; white-space: nowrap; font-size: 13px; }
+.agent-invite { display: grid; gap: 12px; }
+.agent-invite label { display: grid; gap: 6px; min-width: 0; }
+.agent-invite input, .agent-invite textarea { width: 100%; }
+.agent-invite button { justify-self: start; }
+@media (max-width: 440px) {
+  .toolbar-actions:has(.agent-invite-trigger):has(button:nth-of-type(3)) .agent-invite-trigger span { display: none; }
+}

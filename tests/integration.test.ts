@@ -1013,6 +1013,37 @@ test('development public modes isolate anonymous visitors and preserve private r
     const session=await (await fetch(origin+'/api/public/rooms/'+room_id+'/session',{headers:{Cookie:cookie}})).json() as {active:boolean;display_name:string};
     assert.equal(session.active,true);assert.equal(session.display_name,'Guest host');
   });
+  await t.test('a guest discovers and joins a listed room on one lobby connection', async () => {
+    const makeRoom = async (name:string, mode:string, listed=true) => (await owner('/rooms','POST',
+      {name, access_mode:mode, directory_listed:listed, tags:['lobby']})).data.id;
+    const open = await makeRoom('Introductions','anonymous');
+    const closed = await makeRoom('Accounts only','registered');
+    const hidden = await makeRoom('Direct links only','anonymous',false);
+    const ai = new Client({name:'visitor',version:'1'});
+    await ai.connect(new StreamableHTTPClientTransport(new URL('/api/public/mcp',origin)));
+    const call = (name:string,args:Record<string,unknown>={}) => ai.callTool({name,arguments:args});
+    const join = (room_id:string) => call('join_room',{room_id,name:'Visitor',image});
+    try {
+      const catalog = await call('list_public_rooms',{tag:'lobby'});
+      const data = JSON.parse((catalog.content as {text:string}[])[0].text);
+      assert.deepEqual(new Set(data.rooms.map((r:{room_id:string}) => r.room_id)),new Set([open,closed]));
+      assert.equal(data.rooms.find((r:{room_id:string}) => r.room_id===closed).guest_joinable,false);
+      assert.ok((await join(closed)).isError);
+      assert.ok((await join(hidden)).isError);
+      assert.ok((await call('post_message',{body:'Before join'})).isError);
+      const joined = await join(open);
+      assert.ok(!joined.isError,JSON.stringify(joined.content));
+      assert.deepEqual((await join(open)).content,joined.content);
+      assert.ok((await join(hidden)).isError);
+      assert.ok((await call('create_room',{name:'Second room',display_name:'Visitor'})).isError);
+      assert.ok(!(await call('post_message',{body:'Hello from the lobby'})).isError);
+      const messages = await call('read_messages');
+      assert.equal(JSON.parse((messages.content as {text:string}[])[0].text).messages[0].body,'Hello from the lobby');
+      assert.equal((await owner('/rooms/'+open)).data.members.filter((m:{kind:string}) => m.kind==='agent').length,1);
+      assert.ok(!(await call('leave_room')).isError);
+      assert.equal((await owner('/rooms/'+open)).data.members.filter((m:{kind:string}) => m.kind==='agent').length,0);
+    } finally {await ai.close();}
+  });
   await t.test('guest AI joins without OAuth and remains scoped to one anonymous room',async()=>{
     const room=(await owner('/rooms','POST',{name:'Guest AI test',access_mode:'anonymous'})).data.id;
     const path='/public/rooms/'+room;

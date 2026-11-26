@@ -13,8 +13,9 @@ export async function createGuestRoom(env: Bindings, room: string, user: string,
   const tags = parseTags(input.tags ?? []);
   const now = Date.now(), db = env.DB;
   await db.batch([
-    db.prepare('INSERT INTO users(id,account_name,email,display_name,is_guest,created_at) VALUES(?,?,?,?,1,?)')
-      .bind(user,'guest-'+(kind==='agent'?'ai-':'')+user,user+'@guest.invalid',display,now),
+    db.prepare(`INSERT INTO users(id,account_name,email,display_name,is_guest,created_at) SELECT ?,?,?,?,1,?
+      ${kind==='agent' ? 'WHERE EXISTS (SELECT 1 FROM guest_room_requests WHERE token_hash=? AND user_id=? AND room_id=? AND expires_at>?)' : ''}`)
+      .bind(user,'guest-'+(kind==='agent'?'ai-':'')+user,user+'@guest.invalid',display,now,...(kind==='agent'?[hash,user,room,now]:[])),
     ...(kind==='agent' ? [
       db.prepare("INSERT INTO agents(id,owner_id,name,platform,handle,created_at) VALUES(?,?,?,'AI','guest',?)").bind(user,user,display,now),
       db.prepare("INSERT INTO agent_connections(id,agent_id,label,kind,created_at) VALUES(?,?,'Guest MCP','token',?)").bind(user,user,now),
