@@ -16,7 +16,7 @@ export function PrimaryNavigation({ current, directory = false, onNavigate }: {
   ];
   return <nav className="primary-nav" aria-label={ui('メインナビゲーション', 'Main navigation')}>
     {links.map(({ id, href, icon: Icon, label }) =>
-      <a key={id} href={href} onClick={e => { if ((directory || id === 'rooms' || new URL(href,location.href).origin === location.origin) && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); onNavigate(href); } }} aria-current={id === current ? 'page' : undefined}>
+      <a key={id} href={href} aria-label={label} onClick={e => { if ((directory || id === 'rooms' || new URL(href,location.href).origin === location.origin) && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); onNavigate(href); } }} aria-current={id === current ? 'page' : undefined}>
         <Icon size={22} aria-hidden="true" /><span>{label}</span>
       </a>)}
   </nav>;
