@@ -20,7 +20,9 @@ export function registerDirectoryTools(server:McpServer,env:Bindings,viewer:stri
     async({room_id,attachment_id,offset})=>{
       try {
         await readable(room_id);
-        return await readAgentAttachment(env,viewer,agentId,room_id,attachment_id,offset,true);
+        const file = await readAgentAttachment(env,viewer,agentId,room_id,attachment_id,offset,true);
+        await lookupRoom(env,room_id,viewer,true);
+        return file;
       } catch(error) { return result(async()=>{throw error;}); }
     });
   server.registerTool('list_public_rooms', {

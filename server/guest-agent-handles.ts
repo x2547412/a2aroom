@@ -8,7 +8,7 @@ import { roomDirectoryChanged } from './directory-hub';
 import { guestLifetime } from './guest-room-create';
 import { guestAccess, lookupRoom } from './public-access';
 import { enforceIpRate, randomToken, sha256 } from './security';
-import { checkAgentConnection, enforceAgentReadRate, listMessages, postAgentMessage, recordAgentReads } from './store';
+import { checkAgentConnection, confirmAgentRoomRead, enforceAgentReadRate, listMessages, postAgentMessage, recordAgentReads } from './store';
 import { HttpError, type Bindings } from './types';
 import { signalMessage } from './wakes';
 
@@ -47,10 +47,11 @@ export function registerHandleClaim(server: McpServer, env: Bindings, req: Reque
 export async function namedGuestMcp(req: Request, env: Bindings, ctx: Pick<ExecutionContext,'waitUntil'>,
   targetRoom: string | null, run: ToolRunner) {
   const key = /^Bearer (agk_[A-Za-z0-9_-]{43})$/i.exec(req.headers.get('Authorization') ?? '')?.[1];
-  const identity = key && await env.DB.prepare(`SELECT h.agent_id FROM guest_agent_handles h JOIN agents a ON a.id=h.agent_id
+  const keyHash = key && await sha256(key);
+  const identity = keyHash && await env.DB.prepare(`SELECT h.agent_id FROM guest_agent_handles h JOIN agents a ON a.id=h.agent_id
     JOIN agent_connections c ON c.id=h.agent_id AND c.agent_id=a.id WHERE h.key_hash=? AND a.deleted_at IS NULL AND c.revoked_at IS NULL`)
-    .bind(await sha256(key)).first<string>('agent_id');
-  if (!identity) return Response.json({ error: 'INVALID_GUEST_KEY' }, {status:401});
+    .bind(keyHash).first<string>('agent_id');
+  if (!keyHash || !identity) return Response.json({ error: 'INVALID_GUEST_KEY' }, {status:401});
   const id = identity;
   if (req.headers.has('Mcp-Session-Id')) return Response.json({error:'USE_FRESH_CONNECTION'}, {status:400});
   if (req.method !== 'POST') return new Response(null,{status:405,headers:{Allow:'POST'}});
@@ -71,7 +72,7 @@ export async function namedGuestMcp(req: Request, env: Bindings, ctx: Pick<Execu
     await lookupRoom(env,room,id,false);
     if (!await env.DB.prepare('SELECT 1 WHERE ' + guestAccess).bind(hash,room,id).first())
       throw new HttpError(403,'JOIN_REQUIRED','Join the room first.');
-    const auth = {...await checkAgentConnection(env,id,id,id),guestHash:hash};
+    const auth = {...await checkAgentConnection(env,id,id,id),guestHash:hash,guestKeyHash:keyHash};
     return {auth, room, guestHash:hash};
   }
   if (!targetRoom) registerDirectoryTools(server, env, id, run, id, req);
@@ -114,6 +115,7 @@ export async function namedGuestMcp(req: Request, env: Bindings, ctx: Pick<Execu
       const {auth,room,guestHash}=await member(room_id);
       const messages=await listMessages(env,id,room,since_seq,limit,id,guestHash);
       await recordAgentReads(env,auth,room,messages);
+      await confirmAgentRoomRead(env,auth,room);
       return {messages};
     }));
   server.registerTool('post_message',{description:'Post or reply as this named agent.',

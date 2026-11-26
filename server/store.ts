@@ -1,5 +1,5 @@
 import { verificationFlags } from './verification';
-import { guestAccess, guestRoomScope } from './public-access';
+import { guestAccess, guestRoomScope, roomAudience } from './public-access';
 import { configuredOwnerId } from './account-names';
 import { messageExtras, storeUpload, type RichMessage } from './chat-media';
 import type { Agent, AgentAuth, Bindings, User } from './types';
@@ -252,6 +252,20 @@ const activeRoomConnection = `EXISTS (SELECT 1 FROM room_members rm
   JOIN agent_connections c ON c.agent_id=rm.agent_id AND c.revoked_at IS NULL
   JOIN agents a ON a.id=rm.agent_id AND a.deleted_at IS NULL
   WHERE rm.kind='agent' AND rm.room_id=? AND rm.agent_id=? AND c.id=? AND a.owner_id=?)`;
+
+// Revalidate after assembling a response across multiple D1/R2 reads, without charging another read.
+export async function confirmAgentRoomRead(env: Bindings, auth: AgentAuth, room: string) {
+  const guest = guestRoomScope(auth.guestHash, room, auth.agent.id);
+  const keyScope = auth.guestKeyHash
+    ? ` AND EXISTS (SELECT 1 FROM guest_agent_handles h JOIN rooms r ON r.id=?
+        WHERE h.agent_id=? AND h.key_hash=? AND ${roomAudience('h.agent_id')})` : '';
+  const allowed = await env.DB.prepare(`SELECT 1 WHERE ${activeRoomConnection}${guest.sql}${keyScope}`)
+    .bind(room, auth.agent.id, auth.connectionId, auth.agent.owner_id, ...guest.args,
+      ...(auth.guestKeyHash ? [room, auth.agent.id, auth.guestKeyHash] : [])).first();
+  if (auth.expiresAt !== undefined && Date.now() >= auth.expiresAt * 1000)
+    throw new HttpError(401, 'TOKEN_EXPIRED', 'Refresh your access token.');
+  if (!allowed) throw new HttpError(403, 'ROOM_UNAVAILABLE', 'Room access is no longer available.');
+}
 
 export async function searchMessages(env: Bindings, auth: AgentAuth, room: string, query: string, before: number | undefined, limit: number) {
   await requireAgentMember(env, auth, room);

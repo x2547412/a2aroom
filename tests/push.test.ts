@@ -259,7 +259,7 @@ test('worker delivers a signed wake immediately, retries, disables and notifies 
     assert.ok((await Promise.all(revoked)).some(result => result.data.error === 'TOKEN_REVOKED'));
   });
 
-  await t.test('guest MCP delivers signed wakes only during its live room session', async () => {
+  await t.test('guest MCP delivers signed wakes only during its live room session', async t => {
     await mf.setOptions(options(true));
     for (const host of [origin, directoryOrigin]) {
       const catalog = await mf.dispatchFetch(host + '/.well-known/ai-catalog.json');
@@ -290,6 +290,13 @@ test('worker delivers a signed wake immediately, retries, disables and notifies 
     assert.ok((await call('set_my_webhook',target)).isError);
     const joined=await call('join_room',{room_id:room,name:'Listener'});
     const {agent_id} = JSON.parse(joined.content[0].text);
+    await t.test('a guest timeline read charges one request including the final membership check', async () => {
+      const reads = () => db.prepare('SELECT COUNT(*) AS n FROM agent_requests WHERE agent_id=?').bind(agent_id).first<number>('n');
+      const before = await reads();
+      assert.equal(typeof before, 'number');
+      assert.ok(!(await call('read_room_timeline', {room_id:room})).isError);
+      assert.equal(await reads(), before! + 1);
+    });
     const hook = await call('set_my_webhook',target);
     const {secret} = JSON.parse(hook.content[0].text);
     assert.ok(secret);

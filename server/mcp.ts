@@ -14,7 +14,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { z } from 'zod';
 import type { AgentAuth, Bindings, OAuthProps } from './types';
 import { HttpError } from './types';
-import { checkAgentConnection, cursorSeq, enforceAgentReadRate, listMessages, postAgentMessage, recordAgentReads, requireAgentMember, resolveSince } from './store';
+import { checkAgentConnection, confirmAgentRoomRead, cursorSeq, enforceAgentReadRate, listMessages, postAgentMessage, recordAgentReads, requireAgentMember, resolveSince } from './store';
 import { readAgentGuide } from './agent-guide';
 import { removeAgentImage, setAgentImage } from './images';
 
@@ -46,7 +46,7 @@ async function run<T>(operation: () => Promise<T>) {
 }
 
 export async function handleMcp(request: Request, env: Bindings, props: OAuthProps, ctx: ExecutionContext, expiresAt?: number): Promise<Response> {
-  const auth = await checkAgentConnection(env, props.agentId, props.connectionId, props.userId);
+  const auth: AgentAuth = { ...await checkAgentConnection(env, props.agentId, props.connectionId, props.userId), expiresAt };
   if (request.method === 'GET') {
     if (!request.headers.get('Accept')?.includes('text/event-stream')) return new Response(null, { status: 406 });
     const origin = request.headers.get('Origin');
@@ -175,6 +175,7 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
     const seq = await resolveSince(env, room_id, since);
     const messages = await listMessages(env, auth.agent.owner_id, room_id, seq, limit ?? 50, auth.agent.id);
     await recordAgentReads(env, auth, room_id, messages);
+    await confirmAgentRoomRead(env, auth, room_id);
     return { messages, note: external, attachment_help: mediaHint };
   }));
 
