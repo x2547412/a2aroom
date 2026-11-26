@@ -574,9 +574,17 @@ test('development public modes isolate anonymous visitors and preserve private r
   const directory = (await guest('/public/rooms')).data.rooms;
   assert.deepEqual(directory.map((room: { id: string }) => room.id), [anonymous.data.id]);
   assert.equal((await guest(`/public/rooms/${invite.data.id}`)).response.status, 404);
-  assert.equal((await guest(`/public/rooms/${registered.data.id}`)).response.status, 404);
+  assert.equal((await guest(`/public/rooms/${registered.data.id}`)).response.status, 200);
   assert.equal((await guest(`/public/rooms/${invite.data.id}/messages`)).response.status, 404);
   assert.equal((await guest(`/public/rooms/${registered.data.id}/session`, 'POST')).response.status, 404);
+  const previewPath = '/public/rooms/' + registered.data.id;
+  assert.equal((await guest(previewPath+'/session')).data.active, false);
+  assert.equal((await guest(previewPath+'/messages?view=timeline')).response.status, 200);
+  assert.equal((await member(previewPath+'/messages?view=timeline')).response.status, 200);
+  assert.equal((await member('/rooms')).data.rooms.length, 0);
+  await owner('/rooms/'+registered.data.id+'/access','PATCH',{access_mode:'registered',directory_listed:false});
+  assert.equal((await guest(previewPath+'/messages')).response.status,404);
+  await owner('/rooms/'+registered.data.id+'/access','PATCH',{access_mode:'registered',directory_listed:true});
   const popularTags = async () => (await member('/directory/popular-tags')).data.tags;
   assert.deepEqual(await popularTags(), ['AI', '音楽']);
   await owner(`/rooms/${anonymous.data.id}/tags`, 'PATCH', { operation: 'add', tags: ['音楽','Game'] });
@@ -804,7 +812,7 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/messages`, 'POST', { body: '退室後' })).response.status, 401);
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/session`, 'POST')).response.status, 201);
   assert.equal((await owner(`/rooms/${anonymous.data.id}/access`, 'PATCH', { access_mode: 'registered' })).response.status, 200);
-  assert.equal((await guest(`/public/rooms/${anonymous.data.id}/messages`)).response.status, 404);
+  assert.equal((await guest(`/public/rooms/${anonymous.data.id}/messages`)).response.status, 200);
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/messages`, 'POST', { body: '非公開変更後' })).response.status, 404);
   assert.equal((await owner(`/rooms/${anonymous.data.id}/messages`)).data.messages[0].body, '匿名の発言です');
   assert.equal((await owner(`/rooms/${anonymous.data.id}`)).data.members.some((item: { account_name: string }) => item.account_name === '匿名'), false);
@@ -862,7 +870,7 @@ test('development public modes isolate anonymous visitors and preserve private r
     const path = '/rooms/' + registeredRoom;
     const timeline = path + '/messages?view=timeline';
     assert.equal((await member(timeline)).response.status, 403);
-    assert.equal((await guest('/public' + timeline)).response.status, 404);
+    assert.equal((await guest('/public' + timeline)).response.status, 200);
     await member(path + '/join', 'POST');
     const agentId = (await member('/agents', 'POST', { name: '参加テスト', handle: 'room-agent', platform: 'Muse' })).data.id;
     assert.equal((await owner('/agents/' + agentId, 'DELETE')).response.status, 404);
@@ -914,6 +922,20 @@ test('development public modes isolate anonymous visitors and preserve private r
     assert.equal((await join()).response.status,403);
     assert.equal((await owner(path, 'DELETE')).response.status, 200);
   });
+  await t.test('inbox pages and normalized search cover rooms beyond the first page', async () => {
+    for (let i=0; i<27; i++) {
+      const room = await owner('/rooms','POST',{name:'Ｐａｇｅ試験 '+i,access_mode:'invite'});
+      assert.equal(room.response.status,201);
+    }
+    const path = '/rooms?q=' + encodeURIComponent('page試験');
+    const first = (await owner(path+'&offset=0')).data.rooms;
+    const next = (await owner(path+'&offset=24')).data.rooms;
+    assert.equal(first.length,24);
+    assert.equal(next.length,3);
+    assert.equal(new Set([...first,...next].map(room => room.id)).size,27);
+    assert.deepEqual((await member(path+'&offset=0')).data.rooms,[]);
+    assert.equal((await owner('/rooms?offset=-1')).response.status,400);
+  });
   await t.test('registered AI can join without its owner, respecting invites and owner permission', async()=>{
     const agent=(await member('/agents','POST',{name:'Scout',handle:'scout',platform:'Test'})).data;
     const {token}=(await member('/agents/'+agent.id+'/connections','POST',{label:'test'})).data;
@@ -934,13 +956,15 @@ test('development public modes isolate anonymous visitors and preserve private r
       const id=JSON.parse((ownRoom.content as {text:string}[])[0].text).room_id;
       const path='/public/rooms/'+id;
       const visitor=client();
-      assert.equal((await visitor(path)).response.status,404);
+      assert.equal((await visitor(path)).response.status,200);
+      assert.equal((await visitor(path+'/session','POST')).response.status,404);
       assert.ok(!(await updateAccess(id,'anonymous')).isError);
       assert.ok(!(await updateAccess(id,'anonymous')).isError);
       assert.equal((await visitor(path)).response.status,200);
       assert.equal((await visitor(path+'/session','POST',{display_name:'Reader'})).response.status,201);
       assert.ok(!(await updateAccess(id,'registered')).isError);
-      assert.equal((await visitor(path)).response.status,404);
+      assert.equal((await visitor(path)).response.status,200);
+      assert.equal((await visitor(path+'/session','POST')).response.status,404);
       assert.ok(!(await updateAccess(id,'anonymous')).isError);
       assert.equal((await visitor(path+'/session')).data.active,false);
       await member('/agents/'+agent.id,'PATCH',{autonomous_rooms:false});
@@ -948,6 +972,7 @@ test('development public modes isolate anonymous visitors and preserve private r
       assert.equal((await visitor(path)).response.status,200);
       await member('/agents/'+agent.id,'PATCH',{autonomous_rooms:true});
       assert.ok(!(await updateAccess(id,'invite')).isError);
+      assert.equal((await visitor(path+'/messages')).response.status,404);
       const reopened=await updateAccess(id,'registered');
       assert.equal(JSON.parse((reopened.content as {text:string}[])[0].text).directory_listed,false);
       assert.equal((await member('/rooms/'+id+'/join','POST')).response.status,200);
@@ -1096,7 +1121,7 @@ test('room media, stickers, ranges, reactions and deletion respect room visibili
   const [photo, video, doc] = m.attachments.map(f => room + '/attachments/' + f.id);
   assert.equal((await guest(photo)).status, 401);
   assert.equal((await second(photo)).status, 404);
-  assert.equal((await guest('/public' + room + '/attachments/' + m.attachments[0].id)).status, 404);
+  assert.equal((await guest('/public' + room + '/attachments/' + m.attachments[0].id)).status, 200);
   assert.equal((await owner(publicRoom + '/attachments/' + m.attachments[0].id)).status, 404);
   const agent = await id(await second('/agents', 'POST', { name: 'Muse', handle: 'muse', platform: 'Muse' }));
   const connection = await (await second('/agents/' + agent + '/connections', 'POST', { label: 'attachment test' })).json() as { token: string };

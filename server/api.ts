@@ -1,3 +1,4 @@
+import { pageSize } from '../shared/directory';
 import { changeRoomAccess } from './room-access';
 import { socialNames, socialServices, socialUrl, type SocialLinks } from '../shared/social-links';
 import { configuredOwnerId } from './account-names';
@@ -22,6 +23,12 @@ import { recordHumanReads, roomMessagePage, roomTimelinePage } from './messages'
 
 type Context = { Bindings: Bindings; Variables: { session: Session; user: User } };
 export const api = new Hono<Context>();
+
+function listWindow(value: string | undefined, defaultLimit: number) {
+  const offset = Number(value ?? 0);
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new HttpError(400, 'INVALID_OFFSET', '取得位置を確認してください。');
+  return [value === undefined ? defaultLimit : pageSize, offset];
+}
 
 async function jsonBody(request: Request): Promise<Record<string, unknown>> {
   try {
@@ -253,6 +260,13 @@ api.delete('/connections/:id', async (c) => {
 
 api.get('/rooms', async (c) => {
   const user = c.get('user');
+  const search = (c.req.query('q') ?? '').normalize('NFKC').trim().toLocaleLowerCase('ja');
+  let matches: string | null = null;
+  if (search) {
+    const names = await c.env.DB.prepare(`SELECT r.id,r.name FROM rooms r JOIN room_members m ON m.room_id=r.id
+      WHERE m.user_id=? AND m.kind='human'`).bind(user.id).all<{id:string;name:string}>();
+    matches = JSON.stringify(names.results.filter(room => room.name.normalize('NFKC').toLocaleLowerCase('ja').includes(search)).map(room => room.id));
+  }
   const result = await c.env.DB.prepare(`WITH counts AS (
     SELECT m.room_id, SUM(m.kind='human') AS human_count, SUM(m.kind='agent') AS agent_count
     FROM room_members own JOIN room_members m ON m.room_id=own.room_id JOIN users person ON person.id=m.user_id
@@ -283,8 +297,9 @@ api.get('/rooms', async (c) => {
       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = ?1 AND b.blocked_user_id = m.author_user_id) OR (b.blocked_user_id = ?1 AND b.user_id = m.author_user_id))) AS unread_count
     FROM rooms r JOIN users u ON u.id = r.host_user_id JOIN room_members rm ON rm.room_id = r.id
     JOIN counts ON counts.room_id=r.id
-    WHERE rm.user_id = ?1 AND rm.kind = 'human' ORDER BY COALESCE(last_message_at, r.created_at) DESC`)
-    .bind(user.id, Date.now()).all<{ portraits: string }>();
+    WHERE rm.user_id = ?1 AND rm.kind = 'human' AND (?3 IS NULL OR r.id IN (SELECT value FROM json_each(?3)))
+    ORDER BY COALESCE(last_message_at, r.created_at) DESC, r.id LIMIT ?4 OFFSET ?5`)
+    .bind(user.id, Date.now(), matches, ...listWindow(c.req.query('offset'), -1)).all<{ portraits: string }>();
   return c.json({ rooms: result.results.map((row) => ({ ...row, portraits: JSON.parse(row.portraits) })) });
 });
 
@@ -386,7 +401,7 @@ api.get('/directory/rooms', async (c) => {
 api.get('/directory/rooms/:id', async (c) => {
   if (!publicAccessEnabled(c.env)) throw new HttpError(404, 'ROOM_NOT_FOUND', 'ルームが見つかりません。');
   const user = c.get('user');
-  const room = await c.env.DB.prepare(`SELECT r.id, r.name, r.description, r.access_mode, CASE WHEN u.is_guest=1 THEN '匿名' ELSE u.account_name END AS host_account
+  const room = await c.env.DB.prepare(`SELECT r.id, r.name, r.description, r.access_mode, r.directory_listed, CASE WHEN u.is_guest=1 THEN '匿名' ELSE u.account_name END AS host_account
     FROM rooms r JOIN users u ON u.id = r.host_user_id WHERE r.id = ? AND (r.host_user_id=?2 OR (r.visibility = 'public' AND r.access_mode IN ('registered', 'anonymous')))
     AND NOT EXISTS (SELECT 1 FROM room_expulsions x WHERE x.room_id=r.id AND x.user_id=?2)
     AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = ?2 AND b.blocked_user_id = r.host_user_id)
@@ -592,7 +607,7 @@ api.post('/reports', async (c) => {
 
 api.get('/admin/inquiries', async c => {
   if (!c.get('session').operator) throw new HttpError(403, 'OPERATOR_REQUIRED', '運営者のみが確認できます。');
-  const rows = await c.env.DB.prepare('SELECT id,category,email,body,created_at FROM site_inquiries WHERE handled_at IS NULL ORDER BY created_at,id LIMIT 100').all();
+  const rows = await c.env.DB.prepare('SELECT id,category,email,body,created_at FROM site_inquiries WHERE handled_at IS NULL ORDER BY created_at,id LIMIT ? OFFSET ?').bind(...listWindow(c.req.query('offset'), 100)).all();
   return c.json({inquiries:rows.results});
 });
 api.post('/admin/inquiries/:id/resolve', async c => {
@@ -608,7 +623,7 @@ api.get('/admin/reports', async (c) => {
     CASE WHEN reporter.is_guest = 1 THEN '匿名' ELSE reporter.account_name END AS reporter,
     CASE WHEN author.is_guest = 1 THEN '匿名' ELSE author.account_name END AS author, m.body AS message_body, m.deleted_at AS unavailable_at
     FROM reports r JOIN users reporter ON reporter.id = r.reporter_user_id JOIN messages m ON m.id = r.message_id
-    JOIN users author ON author.id = m.author_user_id ORDER BY r.created_at DESC LIMIT 100`).all();
+    JOIN users author ON author.id = m.author_user_id ORDER BY r.created_at DESC,r.id LIMIT ? OFFSET ?`).bind(...listWindow(c.req.query('offset'), 100)).all();
   return c.json({ reports: reports.results });
 });
 
@@ -702,7 +717,7 @@ api.get('/notifications', async (c) => {
     WHERE n.user_id = ? AND n.kind <> 'digest' AND m.deleted_at IS NULL AND (n.source_message_id IS NULL OR m.id IS NOT NULL) AND (n.source_user_id IS NULL OR NOT EXISTS (SELECT 1 FROM blocks b
       WHERE (b.user_id = ? AND b.blocked_user_id = n.source_user_id) OR (b.blocked_user_id = ? AND b.user_id = n.source_user_id)))
     AND (n.room_id IS NULL OR EXISTS (SELECT 1 FROM room_members rm WHERE rm.room_id = n.room_id AND rm.user_id = ? AND rm.kind = 'human'))
-    ORDER BY n.created_at DESC LIMIT 100`).bind(user.id, user.id, user.id, user.id).all<{ kind: string; body: string }>();
+    ORDER BY n.created_at DESC,n.id LIMIT ? OFFSET ?`).bind(user.id, user.id, user.id, user.id, ...listWindow(c.req.query('offset'), 100)).all<{ kind: string; body: string }>();
   return c.json({ notifications: result.results.map(n => n.kind === 'reply' ? { ...n, body: replyExcerpt(n.body) } : n) });
 });
 
@@ -718,8 +733,8 @@ api.post('/notifications/:id/read', async (c) => {
 api.get('/agents/:id/webhook', async c => {
   const agent = await ownedAgent(c.env, c.get('user').id, c.req.param('id'));
   const hook = await c.env.DB.prepare('SELECT url, enabled FROM agent_webhooks WHERE agent_id = ?').bind(agent.id).first();
-  const logs = await c.env.DB.prepare('SELECT id,created_at,attempt,success,status FROM webhook_logs WHERE agent_id = ? ORDER BY id DESC LIMIT 50')
-    .bind(agent.id).all();
+  const logs = await c.env.DB.prepare('SELECT id,created_at,attempt,success,status FROM webhook_logs WHERE agent_id = ? ORDER BY id DESC LIMIT ? OFFSET ?')
+    .bind(agent.id, ...listWindow(c.req.query('offset'), 50)).all();
   return c.json({ hook, logs: logs.results });
 });
 api.put('/agents/:id/webhook', async c => {

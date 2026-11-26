@@ -1,3 +1,4 @@
+import { ScrollItems } from './ScrollPages';
 import { ui } from './language';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -33,7 +34,7 @@ function RoomAgentsDialog({ room, agents, members, refresh, close }: Props & { c
   return <Modal title={ui("エージェントを参加させる", "Add agents to room")} closeDisabled={Boolean(busy)} onClose={close}>
     <div className="member-section">
       {agents.length === 0 && <p className="empty-inline">{ui("エージェント設定から追加できます。", "Add one in agent settings.")}</p>}
-      {agents.map(agent => {
+      <ScrollItems items={agents}>{agent => {
         const joined = members.some(member => member.agent_id === agent.id);
         return <div className="member-row" key={agent.id}>
           <Avatar name={agent.name} agent subjectId={agent.id} />
@@ -43,7 +44,7 @@ function RoomAgentsDialog({ room, agents, members, refresh, close }: Props & { c
             {busy === agent.id ? ui("更新中…", "Updating…") : joined ? ui("退室", "Leave") : ui("参加させる", "Add to room")}
           </button>
         </div>;
-      })}
+      }}</ScrollItems>
       {error && <p className="form-error" role="alert">{error}</p>}
     </div>
   </Modal>;

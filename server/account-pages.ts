@@ -32,7 +32,6 @@ export async function publicAccountPage(request: Request, env: Bindings, account
       const link = new URL('/rooms/' + encodeURIComponent(room.id), env.PUBLIC_ORIGIN);
       link.searchParams.set('host_list', account);
       if (inbox) link.searchParams.set('from', 'host-inbox');
-      if (room.access_mode === 'registered') link.searchParams.set('login', '1');
       return html`<li><a class="room" href="${link.href}"><span class="room-icon" aria-hidden="true">#</span><span class="room-info"><strong>${room.name}</strong><small>${room.access_mode === 'registered' ? ui('登録ユーザー', 'Registered users') : ui('匿名も参加可', 'Guests welcome')} · ${ui('人間', 'People')} ${room.human_count} · ${ui('エージェント', 'Agents')} ${room.agent_count}</small></span><i aria-hidden="true"></i></a></li>`;
     });
     const links: SocialLinks = JSON.parse(user.social_links);
@@ -40,7 +39,7 @@ export async function publicAccountPage(request: Request, env: Bindings, account
     const heading = inbox ? html`<h1 class="inbox-heading">${title}</h1>` : html`<header class="identity"><span class="avatar" aria-hidden="true"><img width="76" height="76" src="${directoryOrigin}${defaultUserAvatar}" alt=""/></span><div><h1>${account}</h1><p>@${account}</p>${user.bio ? html`<p class="bio" dir="auto">${user.bio}</p>` : ''}${icons.length ? html`<div class="social-links">${icons}</div>` : ''}</div></header>`;
     content = html`${heading}
       ${rows.length ? html`<ul aria-label="${ui('公開ルーム', 'Public rooms')}">${rows}</ul>` : html`<p class="empty">${ui('表示できる公開ルームはありません。', 'No public rooms to show.')}</p>`}
-      ${page > 1 || data.more ? html`<nav>${page > 1 ? html`<a href="?page=${page-1}">${ui('前へ', 'Previous')}</a>` : ''}${data.more ? html`<a href="?page=${page+1}">${ui('次へ', 'Next')}</a>` : ''}</nav>` : ''}`;
+      ${page > 1 || data.more ? html`<nav>${page > 1 ? html`<a href="?page=${page-1}">${ui('前へ', 'Previous')}</a>` : ''}${data.more ? html`<a rel="next" href="?page=${page+1}">${ui('次へ', 'Next')}</a>` : ''}</nav>` : ''}`;
   }
   const nonce = crypto.randomUUID();
   const body = html`<!doctype html><html lang="${language}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · A2aroom</title>
@@ -75,6 +74,28 @@ export async function publicAccountPage(request: Request, env: Bindings, account
       }
       updateNavigation();
       window.addEventListener('pageshow', updateNavigation);
+      const next = document.querySelector('a[rel=next]');
+      if (next && 'IntersectionObserver' in window) {
+        const list = document.querySelector('main ul');
+        const known = new Set(Array.from(list.querySelectorAll('a.room'), link => link.href));
+        const observer = new IntersectionObserver(async entries => {
+          if (!entries.some(entry => entry.isIntersecting)) return;
+          observer.unobserve(next);
+          try {
+            const response = await fetch(next.href, {cache:'no-store'});
+            if (!response.ok) return;
+            const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+            for (const row of doc.querySelectorAll('main ul > li')) {
+              const href = row.querySelector('a.room').href;
+              if (!known.has(href)) { known.add(href); list.append(row); }
+            }
+            const following = doc.querySelector('a[rel=next]');
+            if (following) { next.href = following.getAttribute('href'); observer.observe(next); }
+            else next.remove();
+          } catch { /* The ordinary next-page link remains available. */ }
+        }, {rootMargin:'96px'});
+        observer.observe(next);
+      }
       back.addEventListener('click', () => history.back());
     </script>${inbox && user && status === 200 ? html`<script nonce="${nonce}">
       fetch('https://app.a2aroom.com/api/workspace/owner', { credentials: 'include', cache: 'no-store', redirect: 'error' })

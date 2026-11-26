@@ -1,3 +1,4 @@
+import { ScrollItems } from './ScrollPages';
 import { ui } from './language';
 import { useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -71,7 +72,7 @@ export function RoomRoster({ room, members, userId, onChanged, children }: {
           {query && <button type="button" aria-label={ui("検索をクリア", "Clear search")} onClick={() => { setQuery(''); search.current?.focus(); }}><X size={16} /></button>}
         </div>
         <p className="roster-status" role="status">{term ? (matches.length ? ui(`${members.length}人中 ${matches.length}人`, `${matches.length} of ${members.length}`) : ui("一致する参加者はいません", "No matching participants")) : ui(`${members.length}人`, `Members: ${members.length}`)}</p>
-        <ul className={'roster-rows roster-results' + (members.length > 6 ? ' expanded' : '')}>{matches.map(row)}</ul>
+        <ul className={'roster-rows roster-results' + (members.length > 6 ? ' expanded' : '')}><ScrollItems list key={term} items={matches}>{row}</ScrollItems></ul>
         {failure}
       </div>
     </Modal>, document.body)}

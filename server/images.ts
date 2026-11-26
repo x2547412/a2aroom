@@ -1,3 +1,4 @@
+import { readablePublicRoom } from './public-access';
 import { configuredOwnerId } from './account-names';
 import type { AgentAuth, Bindings, User } from './types';
 import { HttpError } from './types';
@@ -42,19 +43,21 @@ export async function visibleImageData(env: Bindings, userId: string, kind: Imag
 }
 
 const roomImage = `EXISTS (SELECT 1 FROM room_members rm JOIN rooms r ON r.id = rm.room_id
-  WHERE rm.room_id = ? AND r.access_mode = 'anonymous'
+  WHERE rm.room_id = ? AND ${readablePublicRoom}
+  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_user_id=rm.user_id)
+    OR (b.blocked_user_id=? AND b.user_id=rm.user_id))
   AND ((i.kind = 'user' AND rm.kind = 'human' AND rm.user_id = i.subject_id)
     OR (i.kind IN ('agent', 'platform') AND rm.kind = 'agent' AND rm.agent_id = i.subject_id)))`;
 
-export async function publicRoomImages(env: Bindings, roomId: string): Promise<Array<{ kind: ImageKind; subject_id: string; updated_at: number }>> {
+export async function publicRoomImages(env: Bindings, roomId: string, viewer: string): Promise<Array<{ kind: ImageKind; subject_id: string; updated_at: number }>> {
   const result = await env.DB.prepare(`SELECT i.kind, i.subject_id, i.updated_at FROM profile_images i WHERE ${roomImage}`)
-    .bind(roomId).all<{ kind: ImageKind; subject_id: string; updated_at: number }>();
+    .bind(roomId, viewer, viewer).all<{ kind: ImageKind; subject_id: string; updated_at: number }>();
   return result.results;
 }
 
-export async function publicRoomImageData(env: Bindings, roomId: string, kind: ImageKind, subjectId: string): Promise<{ mime_type: string; image_data: number[] } | null> {
+export async function publicRoomImageData(env: Bindings, roomId: string, kind: ImageKind, subjectId: string, viewer: string): Promise<{ mime_type: string; image_data: number[] } | null> {
   return env.DB.prepare(`SELECT i.mime_type, i.image_data FROM profile_images i WHERE i.kind = ? AND i.subject_id = ? AND ${roomImage}`)
-    .bind(kind, subjectId, roomId).first<{ mime_type: string; image_data: number[] }>();
+    .bind(kind, subjectId, roomId, viewer, viewer).first<{ mime_type: string; image_data: number[] }>();
 }
 
 function rasterDimensions(bytes: Uint8Array, mime: string): [number, number] | null {

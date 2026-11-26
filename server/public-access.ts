@@ -15,3 +15,7 @@ export function isDirectoryDeployment(env: Bindings) {
 export function isDirectoryHost(url: URL, env: Bindings) {
   return env.DIRECTORY_ORIGIN === directoryOrigin && env.PUBLIC_ORIGIN === directoryAppOrigin && url.hostname === new URL(directoryOrigin).hostname;
 }
+
+// Anonymous rooms are accessible by direct link. Listing also opens read access for registered rooms.
+export const readablePublicRoom = `r.visibility='public' AND
+  (r.access_mode='anonymous' OR (r.access_mode='registered' AND r.directory_listed=1))`;

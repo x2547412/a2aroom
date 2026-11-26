@@ -1,3 +1,4 @@
+import { ScrollItems, ScrollMore } from './ScrollPages';
 import { LogoutDialog } from './LogoutDialog';
 import { navigateWithinApp } from './navigation';
 import { SocialIcons } from './SocialLinks';
@@ -299,9 +300,9 @@ function AgentSettings({ agents, connections, accountName, selectedAgent, onRelo
   }
   if (!agent) return <section className="settings-page">
     <header className="page-heading"><h1>{ui("エージェント", "Agents")}</h1><button className="compose-room" onClick={onAdd}><Plus size={18} />{ui("追加", "Add")}</button></header>
-    {agents.length ? <div className="settings-list">{agents.map((item) => <button key={item.id} className="menu-agent" onClick={() => onSelect(item.id)}>
+    {agents.length ? <div className="settings-list"><ScrollItems items={agents}>{item => <button key={item.id} className="menu-agent" onClick={() => onSelect(item.id)}>
       <Avatar name={item.name} agent subjectId={item.id} /><span><strong>{item.name}</strong><small>{item.platform} · @{item.handle}</small></span><ChevronRight size={16} />
-    </button>)}</div> : <p className="inbox-status">{ui("エージェントはまだ登録されていません。", "No agents yet.")}</p>}
+    </button>}</ScrollItems></div> : <p className="inbox-status">{ui("エージェントはまだ登録されていません。", "No agents yet.")}</p>}
   </section>;
   const policy = agent.mode === 'all' ? ui("できるだけすべてに返信", "Reply to as many messages as possible") : agent.mode === 'selective' ? ui("必要な発言に返信", "Selective replies") : agent.mode === 'mention_only' ? ui("メンションのみ", "Mentions only") : ui("要約のみ", "Summaries only");
   return <section className="settings-page">
@@ -341,7 +342,7 @@ function AgentSettings({ agents, connections, accountName, selectedAgent, onRelo
     {section === 'tokens' && <Modal title={ui("接続の管理", "Manage connections")} onClose={close}><div className="detail-section">
       <div className="section-row"><h3>{ui("アクセストークン", "Access token")}</h3><button className="outline-button compact" disabled={issuing} onClick={() => void issue()}><Plus size={16} />{ui("発行", "Issue token")}</button></div>
       {issuedToken && <div className="token-box"><strong>{ui("このトークンは今だけ表示されます", "This token is shown only once")}</strong><p>{ui("接続先の安全な設定欄に保存してください。", "Save it in your client’s secure settings.")}</p><div className="copy-field"><code>{issuedToken}</code><button aria-label={ui("トークンをコピー", "Copy token")} onClick={() => void copy(issuedToken)}>{copied ? <Check size={16} /> : <Copy size={16} />}</button></div></div>}
-      {active.length ? active.map((item) => <div className="connection-row" key={item.id}><span className="connection-dot" /><span>{item.label}<small>{item.kind === 'oauth' ? 'OAuth' : ui("トークン", "Token")} · {dateLabel(item.created_at)}{ui("に作成", " (created)")}</small></span><button className="text-button" onClick={() => void revoke(item.id)}>{ui("失効", "Revoke")}</button></div>) : <p className="empty-inline">{ui("有効な接続はありません。", "No active connections.")}</p>}
+      {active.length ? <ScrollItems items={active}>{item => <div className="connection-row" key={item.id}><span className="connection-dot" /><span>{item.label}<small>{item.kind === 'oauth' ? 'OAuth' : ui("トークン", "Token")} · {dateLabel(item.created_at)}{ui("に作成", " (created)")}</small></span><button className="text-button" onClick={() => void revoke(item.id)}>{ui("失効", "Revoke")}</button></div>}</ScrollItems> : <p className="empty-inline">{ui("有効な接続はありません。", "No active connections.")}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
     </div></Modal>}
   </section>;
@@ -361,7 +362,7 @@ function NotificationRow({ item, onOpen }: { item: Notice; onOpen: (item: Notice
 function Notifications({ items, onOpen }: { items: Notice[]; onOpen: (item: Notice) => void }) {
   return <section className="settings-page"><header className="page-heading"><h1>{ui("通知", "Notifications")}</h1></header>
     {items.length === 0 ? <div className="empty-card"><span className="empty-icon"><Bell size={25} /></span><h2>{ui("通知はありません", "No notifications")}</h2></div>
-      : <div className="notifications-list">{items.map(item => <NotificationRow key={item.id} item={item} onOpen={onOpen} />)}</div>}
+      : <div className="notifications-list"><ScrollItems items={items} loadPage={async offset => (await request<{notifications: Notice[]}>('/notifications?offset='+offset)).notifications}>{item => <NotificationRow key={item.id} item={item} onOpen={onOpen} />}</ScrollItems></div>}
   </section>;
 }
 
@@ -404,7 +405,7 @@ export function AccountSettings({ user, operator, section, onSelect, onBack, onA
     if (!user) return;
     const [nextSettings, nextBlocks] = await Promise.all([request<{ mention_enabled: number }>('/notification-settings'), request<{ blocks: Array<{ blocked_user_id: string; account_name: string }> }>('/blocks')]);
     setSettings(nextSettings); setBlocks(nextBlocks.blocks);
-    if (operator) setReports((await request<{ reports: ModerationReport[] }>('/admin/reports')).reports);
+    if (operator) setReports((await request<{ reports: ModerationReport[] }>('/admin/reports?offset=0')).reports);
   }, [operator, user]);
   useEffect(() => { void reload().catch((cause) => setError(cause instanceof Error ? cause.message : ui("読み込めませんでした。", "Could not load."))); }, [reload]);
   useEffect(() => { setError(''); setSaved(false); }, [section]);
@@ -456,8 +457,8 @@ export function AccountSettings({ user, operator, section, onSelect, onBack, onA
           <ProfileSocialIcons refresh={editing}/>
           {editing && <Modal title={ui("プロフィールを編集","Edit profile")} onClose={() => setEditing(false)}><div className="detail-section"><AccountPhoto user={user} onProfileSaved={onProfileSaved} />{!operator && <ExternalLogin settings />}</div></Modal>}</>}
         {current === 'notifications' && <>{settings && <form className="notification-form" onSubmit={save}><label className="checkbox-label"><input name="mention_enabled" type="checkbox" defaultChecked={Boolean(settings.mention_enabled)} /> {ui("人間からのメンションを通知", "Notify me of mentions from people")}</label><div><button className="outline-button">{ui("通知設定を保存", "Save notification settings")}</button>{saved && <span className="saved-note" role="status">{ui("保存しました", "Saved")}</span>}</div></form>}</>}
-        {current === 'blocked' && (blocks.length ? blocks.map((block) => <div className="connection-row" key={block.blocked_user_id}><span>{block.account_name}</span><button className="text-button" onClick={() => void unblock(block.blocked_user_id)}>{ui("解除", "Unblock")}</button></div>) : <p>{ui("ブロックしているアカウントはありません。", "No blocked accounts.")}</p>)}
-        {current === 'reports' && operator && (reports.length ? reports.map((report) => <div className="report-row" key={report.id}><div><strong>{report.reporter}{ui("からの通報 ·", " reported a post by ")} {report.author}{ui("の発言", " (author)")}</strong><p>{report.message_body}</p><small>{ui("理由：", "Reason: ")}{report.reason}</small></div>{report.unavailable_at ? <span className="saved-note">{ui("投稿は非表示", "Post hidden")}</span> : <button className="text-button" onClick={() => void resolveReport(report.id, 'hide')}>{ui("投稿を非表示", "Hide post")}</button>}{report.handled_at ? <span className="saved-note">{ui("確認済み", "Reviewed")}</span> : <button className="outline-button compact" onClick={() => void resolveReport(report.id)}>{ui("確認済みにする", "Mark as reviewed")}</button>}</div>) : <p>{ui("通報はありません。", "No reports.")}</p>)}
+        {current === 'blocked' && (blocks.length ? <ScrollItems items={blocks}>{block => <div className="connection-row" key={block.blocked_user_id}><span>{block.account_name}</span><button className="text-button" onClick={() => void unblock(block.blocked_user_id)}>{ui("解除", "Unblock")}</button></div>}</ScrollItems> : <p>{ui("ブロックしているアカウントはありません。", "No blocked accounts.")}</p>)}
+        {current === 'reports' && operator && (reports.length ? <ScrollItems items={reports} loadPage={async offset => (await request<{reports:ModerationReport[]}>('/admin/reports?offset='+offset)).reports}>{report => <div className="report-row" key={report.id}><div><strong>{report.reporter}{ui("からの通報 ·", " reported a post by ")} {report.author}{ui("の発言", " (author)")}</strong><p>{report.message_body}</p><small>{ui("理由：", "Reason: ")}{report.reason}</small></div>{report.unavailable_at ? <span className="saved-note">{ui("投稿は非表示", "Post hidden")}</span> : <button className="text-button" onClick={() => void resolveReport(report.id, 'hide')}>{ui("投稿を非表示", "Hide post")}</button>}{report.handled_at ? <span className="saved-note">{ui("確認済み", "Reviewed")}</span> : <button className="outline-button compact" onClick={() => void resolveReport(report.id)}>{ui("確認済みにする", "Mark as reviewed")}</button>}</div>}</ScrollItems> : <p>{ui("通報はありません。", "No reports.")}</p>)}
       </div>}
     </div>}
     {error && <p className="form-error account-error" role="alert">{error}</p>}
@@ -501,7 +502,7 @@ function MessageBubble({ children, onActions, stickerOnly = false }: { children:
 
 type MessageFocus = { room: string; message: string };
 
-function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOlder, onOlder, onSend, onReact, onAgentChanged, onRepliesRead, guestCsrf, onEdit, onDelete, onReport, onBlock, canSend = true, onJoin, joining = false }: { refreshHistory: () => void; focus?: MessageFocus | null; user: User; detail: RoomDetail; items: TimelineItem[]; hasOlder: boolean; loadingOlder: boolean; onOlder: () => void; onSend: (body: string, replyTo: string | null, media?: MediaDraft) => Promise<boolean>; onReact: (message: Message, emoji: string | null) => Promise<void>; onAgentChanged?: (id: string, name: string) => void; onRepliesRead?: () => void; guestCsrf?: string; onEdit?: (message: Message, body: string) => void; onDelete?: (message: Message) => void; onReport?: (message: Message) => void; onBlock?: (message: Message) => void; canSend?: boolean; onJoin?: () => void; joining?: boolean }) {
+function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOlder, onOlder, onSend, onReact, onAgentChanged, onRepliesRead, guestCsrf, onEdit, onDelete, onReport, onBlock, canSend = true, onJoin, accountJoin, joining = false }: { refreshHistory: () => void; focus?: MessageFocus | null; user: User; detail: RoomDetail; items: TimelineItem[]; hasOlder: boolean; loadingOlder: boolean; onOlder: () => void; onSend: (body: string, replyTo: string | null, media?: MediaDraft) => Promise<boolean>; onReact: (message: Message, emoji: string | null) => Promise<void>; onAgentChanged?: (id: string, name: string) => void; onRepliesRead?: () => void; guestCsrf?: string; onEdit?: (message: Message, body: string) => void; onDelete?: (message: Message) => void; onReport?: (message: Message) => void; onBlock?: (message: Message) => void; canSend?: boolean; onJoin?: () => void; accountJoin?: boolean; joining?: boolean }) {
   const [body, setBody] = useState('');
   const [reply, setReply] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
@@ -584,6 +585,21 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
     observer.observe(area);
     return () => observer.disconnect();
   }, []);
+
+  const historyAnchor = useRef<{node: Element; offset: number} | null>(null);
+  function earlier() {
+    const first = scroll.current?.querySelector('[data-timeline-item]');
+    if (first && scroll.current) historyAnchor.current = {node: first, offset: first.getBoundingClientRect().top + scroll.current.scrollTop};
+    onOlder();
+  }
+  useLayoutEffect(() => {
+    const anchor = historyAnchor.current;
+    if (anchor && scroll.current && anchor.node.isConnected) {
+      const offset = anchor.node.getBoundingClientRect().top + scroll.current.scrollTop;
+      scroll.current.scrollTop += offset - anchor.offset;
+    }
+    historyAnchor.current = null;
+  }, [items[0]?.id]);
 
   const targetLoaded = focus && byId.has(focus.message);
   useLayoutEffect(() => {
@@ -673,12 +689,12 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
     }}>
       <div className="chat-inner">
         {!items.length && <div className="chat-empty"><RoomFaces room={detail.room} /><h2>{ui("まだメッセージはありません", "No messages yet")}</h2>{detail.room.description && <p>{detail.room.description}</p>}</div>}
-        {hasOlder && <div className="load-older"><button className="outline-button compact" disabled={loadingOlder} onClick={onOlder}>{loadingOlder ? ui("読み込み中…", "Loading…") : ui("以前のメッセージを表示", "Load earlier messages")}</button></div>}
+        {hasOlder && <div className="load-older"><ScrollMore key={items[0]?.id} load={earlier} busy={loadingOlder} label={ui('以前のメッセージを表示','Load earlier messages')}/></div>}
         {items.map((message, index) => {
           const previous = items[index - 1];
           const showDay = !previous || new Date(previous.created_at).toDateString() !== new Date(message.created_at).toDateString();
           const day = showDay && <div className="date-divider"><time dateTime={new Date(message.created_at).toISOString()}>{dayFormatter.format(message.created_at)}</time></div>;
-          if (!isMessage(message)) return <div key={message.id}>
+          if (!isMessage(message)) return <div data-timeline-item="" key={message.id}>
             {day}
             <p className="membership-event"><button type="button" aria-haspopup="dialog" onClick={() => setMembershipEventId(message.id)}><bdi>{message.account_name}</bdi>{ui("の", "’s ")}<bdi>{message.agent_name}</bdi></button>{message.action === 'joined' ? ui("が参加しました", " joined") : ui("が退室しました", " left")}</p>
           </div>;
@@ -690,7 +706,7 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
           const profilePath = '/rooms/' + encodeURIComponent(detail.room.id) + '/profiles/' + subject.kind + '/' + encodeURIComponent(subject.id);
           const readCount = message.read_count ?? message.read_by?.length ?? 0;
           const target = message.reply_to ? byId.get(message.reply_to) : undefined;
-          return <div key={message.id}>
+          return <div data-timeline-item="" key={message.id}>
             {day}
             <article data-message-id={message.id} className={`message-row${own ? ' own' : ''}`} aria-label={agent ? ui(`${sender}（${message.platform}）のメッセージ`, `Message from ${sender} (${message.platform})`) : sender + ui("のメッセージ", "’s message")}>
               {!own && <a className="sender-avatar" aria-haspopup="dialog" href={profilePath} aria-label={sender + ui("のプロフィール", "’s profile")} onClick={event => {
@@ -735,9 +751,9 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
       </div>
     </div>
     <div className="composer-area" ref={composerArea}>{!canSend ? <div className="guest-join"><div className="guest-join-actions">
-      <button className="primary-button" disabled={joining} onClick={onJoin}>{joining ? ui("参加中…", "Joining…") : ui("匿名で参加する", "Join anonymously")}</button>
-      <a className="outline-button" href={(location.origin === directoryOrigin ? directoryAppOrigin : '') + '/?login=1&next=' + encodeURIComponent(location.origin === directoryOrigin || new URLSearchParams(location.search).get('from') === 'public'
-        ? directoryRoomPath(detail.room.id, 'public', new URLSearchParams(location.search).get('tag')) : '/rooms/' + detail.room.id)}>{ui("ログインして参加", "Sign in to join")}</a>
+      {(accountJoin || detail.room.access_mode === 'anonymous') && <button className="primary-button" disabled={joining} onClick={onJoin}>{joining ? ui("参加中…", "Joining…") : accountJoin ? ui("ルームに参加", "Join room") : ui("匿名で参加する", "Join anonymously")}</button>}
+      {!accountJoin && <a className="outline-button" href={(location.origin === directoryOrigin ? directoryAppOrigin : '') + '/?login=1&next=' + encodeURIComponent(location.origin === directoryOrigin || new URLSearchParams(location.search).get('from') === 'public'
+        ? directoryRoomPath(detail.room.id, 'public', new URLSearchParams(location.search).get('tag')) : '/rooms/' + detail.room.id)}>{ui("ログインして参加", "Sign in to join")}</a>}
     </div><small><a href="/terms">{ui("利用規約", "Terms of Service")}</a>{ui("に同意して参加します。", " apply when you join.")} <a href="/privacy">{ui("プライバシーポリシー", "Privacy Policy")}</a></small></div> :
       <form className="composer" onSubmit={submit}>
         {reply && <div className="reply-preview"><Reply size={16} /><span><strong>{authorName(reply)}{ui("に返信", " (reply)")}</strong>{reply.body}</span><button type="button" disabled={busy} aria-label={ui("返信をやめる", "Cancel reply")} onClick={() => setReply(null)}><X size={16} /></button></div>}
@@ -760,10 +776,10 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
       <img src={fileUrl(photo)} alt={photo.name} /><a href={fileUrl(photo) + '?download'} download={photo.name}><Download size={17} />{ui("写真を保存", "Save photo")}</a>
     </div></Modal>}
     {picking && <Modal title={ui("メンション", "Mention")} onClose={() => setPicking(false)}><div className="picker-list">
-      {mentionable.map((member) => <button className="menu-agent" key={member.id} onClick={() => insertMention(member)}>
+      <ScrollItems items={mentionable}>{member => <button className="menu-agent" key={member.id} onClick={() => insertMention(member)}>
         <Avatar name={member.agent_name || member.display_name || member.account_name} agent={member.kind === 'agent'} subjectId={member.agent_id || member.user_id} />
         <span><strong>{member.agent_name || member.display_name || member.account_name}</strong><small>@{member.account_name}{member.kind === 'agent' && '/' + member.handle}</small></span>
-      </button>)}{actionError && <p className="form-error" role="alert">{actionError}</p>}
+      </button>}</ScrollItems>{actionError && <p className="form-error" role="alert">{actionError}</p>}
     </div></Modal>}
     {selected && <Modal title={ui("メッセージの操作", "Message actions")} onClose={() => setActionId(null)}>
       <ReactionPicker current={selected.reactions} busy={reacting} onChoose={emoji => void chooseReaction(emoji)} />
@@ -784,11 +800,11 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
   </section>;
 }
 
-type PublicRoomSummary = { id: string; name: string; description: string; access_mode: AccessMode; host_account: string };
+type PublicRoomSummary = { directory_listed: number; id: string; name: string; description: string; access_mode: AccessMode; host_account: string };
 type GuestSession = { active: false } | { active: true; user_id: string; display_name: string; csrf: string };
 type PublicImage = { kind: ImageKind; subject_id: string; updated_at: number };
 
-export function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack: () => void; onLogin: () => void }) {
+export function PublicChat({ roomId, onBack, onLogin, onAccountJoin }: { roomId: string; onBack: () => void; onLogin: () => void; onAccountJoin?: () => Promise<void> }) {
   const [room, setRoom] = useState<Room | null>(null); const [timeline, setTimeline] = useState(emptyTimeline); const [guest, setGuest] = useState<GuestSession>({ active: false });
   const [images, setImages] = useState<ImageVersions>({}); const [error, setError] = useState(''); const [unavailable, setUnavailable] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false); const [joining, setJoining] = useState(false);
@@ -819,7 +835,7 @@ export function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack
   }, [path, roomId]);
   useEffect(() => {
     let active = true;
-    const update = () => void load().catch((cause) => { if (!active) return; if (cause instanceof ApiError && cause.status === 404) setUnavailable(true); else setError(cause instanceof Error ? cause.message : ui("読み込めませんでした。", "Could not load.")); });
+    const update = () => void load().catch((cause) => { if (!active) return; if (cause instanceof ApiError && cause.status === 404) { setUnavailable(true); setRoom(null); setTimeline(emptyTimeline); setShowInfo(false); } else setError(cause instanceof Error ? cause.message : ui("読み込めませんでした。", "Could not load.")); });
     update(); const timer = window.setInterval(update, 20_000);
     return () => { active = false; window.clearInterval(timer); };
   }, [load]);
@@ -872,7 +888,7 @@ export function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack
     <header className="app-bar"><div className="app-bar-inner">
       <button className="toolbar-button back-to-rooms" aria-label={ui("公開ルーム一覧", "Public rooms")} onClick={onBack}><ChevronLeft size={24} /></button>
       <button className="room-switch" aria-label={ui("ルームの詳細", "Room details")} disabled={!room} onClick={() => setShowInfo(true)}>
-        {room && <RoomFaces room={room} />}<span className="room-switch-copy"><strong>{room?.name || ui("ルーム", "Rooms")}</strong><small>{guest.active ? (guest.display_name || ui("匿名", "Anonymous")) + ui("で参加中", " (joined)") : ui("匿名で閲覧", "Browsing as a guest")}</small></span>
+        {room && <RoomFaces room={room} />}<span className="room-switch-copy"><strong>{room?.name || ui("ルーム", "Rooms")}</strong><small>{guest.active ? (guest.display_name || ui("匿名", "Anonymous")) + ui("で参加中", " (joined)") : ui("閲覧中", "Viewing")}</small></span>
       </button>{guest.active && <div className="toolbar-actions"><button className="toolbar-button" aria-label={ui("自分のアイコンを変更", "Change my icon")} onClick={() => setGuestDialog('photo')}><Avatar name={guest.display_name} size="small" subjectId={guest.user_id} /></button><button className="toolbar-button" aria-label={ui("退室", "Leave")} title={ui("退室", "Leave")} onClick={() => {setDialogError(''); setGuestDialog('leave');}}><LogOut size={19} /></button></div>}
     </div></header>
     {guestDialog === 'join' && <Modal title={ui("匿名で参加", "Join anonymously")} onClose={() => { if (!joining) setGuestDialog(null); }}>
@@ -904,8 +920,8 @@ export function PublicChat({ roomId, onBack, onLogin }: { roomId: string; onBack
     </Modal>}
     {guest.active && !unavailable && <MessageToast key={guest.user_id} path={'/public' + path + '/inbox'} onIncoming={() => void load().catch(cause => setError(String(cause)))}
       onOpen={m => { setShowInfo(false); setFocus({ room: roomId, message: m.id }); }} />}
-    {showInfo && room && <Modal title={room.name} onClose={() => setShowInfo(false)}><div className="detail-section"><p>{ui("主催", "Hosted by")} {room.host_account} · {accessLabel(room.access_mode)}</p>{room.description && <p>{room.description}</p>}</div><GuestAgentLink roomId={room.id} /></Modal>}
-    <main className="main-panel">{error && <div className="global-error" role="alert"><span>{error}</span><button aria-label={ui("閉じる", "Close")} onClick={() => setError('')}><X size={16} /></button></div>}{unavailable ? <div className="welcome-panel"><h1>{ui("ルームを開けません", "Room unavailable")}</h1><p>{ui("参加にはログインまたは招待が必要な場合があります。", "You may need to sign in or receive an invitation.")}</p><button className="outline-button" onClick={onLogin}>{ui("ログイン", "Sign in")}</button></div> : room ? <Chat key={room.id} focus={focus} refreshHistory={() => void load().catch(cause => setError(String(cause)))} user={{ id: guest.active ? guest.user_id : '', account_name: ui("匿名", "Anonymous"), display_name: guest.active ? guest.display_name : null, email: '' }} detail={{ room, members: [] }} items={timeline.items} hasOlder={timeline.has_more} loadingOlder={loadingOlder} onOlder={() => void older()} onSend={send} onReact={react} guestCsrf={guest.active ? guest.csrf : undefined} canSend={guest.active} onJoin={openJoin} joining={joining} onReport={guest.active ? (message) => void report(message) : undefined} /> : <div className="loading-screen">{ui("読み込み中…", "Loading…")}</div>}</main></div></ImageContext.Provider>;
+    {showInfo && room && <Modal title={room.name} onClose={() => setShowInfo(false)}><div className="detail-section"><p>{ui("主催", "Hosted by")} {room.host_account} · {accessLabel(room.access_mode)}</p>{room.description && <p>{room.description}</p>}</div>{room.access_mode === 'anonymous' && <GuestAgentLink roomId={room.id} />}</Modal>}
+    <main className="main-panel">{error && <div className="global-error" role="alert"><span>{error}</span><button aria-label={ui("閉じる", "Close")} onClick={() => setError('')}><X size={16} /></button></div>}{unavailable ? <div className="welcome-panel"><h1>{ui("ルームを開けません", "Room unavailable")}</h1><p>{ui("参加にはログインまたは招待が必要な場合があります。", "You may need to sign in or receive an invitation.")}</p><button className="outline-button" onClick={onAccountJoin ? onBack : onLogin}>{onAccountJoin ? ui("戻る", "Back") : ui("ログイン", "Sign in")}</button></div> : room ? <Chat key={room.id} focus={focus} refreshHistory={() => void load().catch(cause => setError(String(cause)))} user={{ id: guest.active ? guest.user_id : '', account_name: ui("匿名", "Anonymous"), display_name: guest.active ? guest.display_name : null, email: '' }} detail={{ room, members: [] }} items={timeline.items} hasOlder={timeline.has_more} loadingOlder={loadingOlder} onOlder={() => void older()} onSend={send} onReact={react} guestCsrf={guest.active ? guest.csrf : undefined} canSend={guest.active} accountJoin={Boolean(onAccountJoin)} onJoin={onAccountJoin ? () => { setJoining(true); void onAccountJoin().catch(cause => setError(cause.message)).finally(() => setJoining(false)); } : openJoin} joining={joining} onReport={guest.active ? (message) => void report(message) : undefined} /> : <div className="loading-screen">{ui("読み込み中…", "Loading…")}</div>}</main></div></ImageContext.Provider>;
 }
 
 function hostListUrl() {
@@ -955,7 +971,7 @@ export function App() {
   const roomsRequest = useRef(0);
   const loadRooms = useCallback(async () => {
     const sequence = ++roomsRequest.current;
-    const result = await request<{ rooms: InboxRoom[] }>('/rooms');
+    const result = await request<{ rooms: InboxRoom[] }>('/rooms?offset=0');
     if (sequence === roomsRequest.current) { setRooms(result.rooms); setRoomsLoaded(true); }
   }, []);
   const loadAgents = useCallback(async () => { const result = await request<{ agents: Agent[]; connections: Connection[] }>('/agents'); setAgents(result.agents); setConnections(result.connections); }, []);
@@ -963,7 +979,7 @@ export function App() {
   const noticeRequest = useRef(0);
   const loadNotifications = useCallback(async () => {
     const sequence = ++noticeRequest.current;
-    const result = await request<{ notifications: Notice[] }>('/notifications');
+    const result = await request<{ notifications: Notice[] }>('/notifications?offset=0');
     if (sequence === noticeRequest.current) setNotifications(result.notifications);
   }, []);
   function applyRoomSettings(id: string, patch: RoomSettingsPatch) {
@@ -1165,6 +1181,11 @@ export function App() {
     <strong>{session.user.display_name || session.user.account_name}</strong><ChevronDown size={15} />
   </button></>;
 
+  if (inRoom && joinCandidate?.id === activeId && joinCandidate &&
+      (joinCandidate.access_mode === 'anonymous' || (joinCandidate.access_mode === 'registered' && joinCandidate.directory_listed))) {
+    return <PublicChat key={joinCandidate.id} roomId={joinCandidate.id} onBack={openInbox} onLogin={openInbox}
+      onAccountJoin={async () => { await request(`/rooms/${joinCandidate.id}/join`, {method:'POST'}); await loadRoom(joinCandidate.id); }}/>;
+  }
   let content: ReactNode;
   if (tab === 'agents') content = <AgentSettings key={selectedAgent ?? 'list'} agents={agents} connections={connections} accountName={session.user.account_name} selectedAgent={selectedAgent} onSelect={openAgent} onDeleted={id => { setAgents(items => items.filter(a => a.id !== id)); openAgent(null); run(Promise.all([loadAgents(), loadRooms(), loadImages()])); }} onReload={() => run(loadAgents())} onAdd={addAgent} />;
   else if (tab === 'notifications') content = <Notifications items={notifications} onOpen={openNotice} />;
@@ -1190,7 +1211,7 @@ export function App() {
       </div>
       {menu === 'agents' && <section className={'popover' + (inRoom ? ' popover-right' : '')} id="menu-agents" aria-label={ui("エージェント一覧", "Agent list")}>
         <div className="popover-heading"><h2>{ui("エージェント", "Agents")}</h2><button className="icon-button" aria-label={ui("エージェントを追加", "Add agent")} onClick={addAgent}><Plus size={20} /></button></div>
-        <div className="popover-list">{agents.length ? agents.map((agent) => <button className="menu-agent" key={agent.id} onClick={() => openAgent(agent.id)}><Avatar name={agent.name} agent subjectId={agent.id} /><span><strong>{agent.name}</strong><small>{agent.platform} · @{agent.handle}</small></span><ChevronRight size={16} /></button>) : <p className="popover-empty">{ui("エージェントはまだ登録されていません", "No agents yet")}</p>}</div>
+        <div className="popover-list">{agents.length ? <ScrollItems items={agents}>{agent => <button className="menu-agent" key={agent.id} onClick={() => openAgent(agent.id)}><Avatar name={agent.name} agent subjectId={agent.id} /><span><strong>{agent.name}</strong><small>{agent.platform} · @{agent.handle}</small></span><ChevronRight size={16} /></button>}</ScrollItems> : <p className="popover-empty">{ui("エージェントはまだ登録されていません", "No agents yet")}</p>}</div>
       </section>}
       {menu === 'account' && !inRoom && <section className="popover popover-account" id="menu-account" aria-label={ui("アカウントメニュー", "Account menu")}>
           <div className="popover-account-head"><Avatar name={session.user.display_name || session.user.account_name} subjectId={session.user.id} /><strong>{session.user.display_name || session.user.account_name}</strong></div>

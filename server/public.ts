@@ -8,8 +8,8 @@ import { signalMessage } from './wakes';
 import { Hono } from 'hono';
 import type { Bindings, Session } from './types';
 import { HttpError } from './types';
-import { enforceIpRate, parseCookies, randomToken, requireCsrf, requireOrigin, sha256 } from './security';
-import { publicAccessEnabled } from './public-access';
+import { enforceIpRate, getSession, parseCookies, randomToken, requireCsrf, requireOrigin, sha256 } from './security';
+import { publicAccessEnabled, readablePublicRoom } from './public-access';
 import { postHumanMessage } from './store';
 import { roomProfile } from './room-profiles';
 import { recordHumanReads, roomMessagePage, roomTimelinePage } from './messages';
@@ -25,15 +25,30 @@ publicApi.use('*', async (c, next) => {
   await next();
 });
 
-async function anonymousRoom(env: Bindings, roomId: string) {
+async function lookupRoom(env: Bindings, roomId: string, viewer: string, preview: boolean) {
   const room = await env.DB.prepare(`SELECT r.id, r.name, r.description, r.visibility, r.access_mode, r.created_at,
     r.host_user_id, CASE WHEN u.is_guest=1 THEN '匿名' ELSE u.account_name END AS host_account,
     (SELECT COUNT(*) FROM room_members rm JOIN users member ON member.id=rm.user_id WHERE rm.room_id=r.id AND
       (member.is_guest=0 OR EXISTS (SELECT 1 FROM guest_sessions gs WHERE gs.user_id=rm.user_id AND gs.room_id=r.id AND gs.expires_at>?))) AS member_count
     FROM rooms r JOIN users u ON u.id = r.host_user_id
-    WHERE r.id = ? AND r.visibility = 'public' AND r.access_mode = 'anonymous'`).bind(Date.now(), roomId).first();
+    WHERE r.id = ? AND ${preview ? readablePublicRoom : "r.visibility='public' AND r.access_mode='anonymous'"}
+    AND NOT EXISTS (SELECT 1 FROM room_expulsions x WHERE x.room_id=r.id AND x.user_id=?3)
+    AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=?3 AND b.blocked_user_id=r.host_user_id)
+      OR (b.blocked_user_id=?3 AND b.user_id=r.host_user_id))`).bind(Date.now(), roomId, viewer).first();
   if (!room) throw new HttpError(404, 'ROOM_NOT_FOUND', 'ルームが見つかりません。');
   return room;
+}
+
+function anonymousRoom(env: Bindings, roomId: string) {
+  return lookupRoom(env, roomId, '', false);
+}
+
+async function previewRoom(request: Request, env: Bindings, roomId: string) {
+  const account = await getSession(request, env);
+  const guest = account ? null : await guestSession(request, env, roomId);
+  const viewer = account?.user.id ?? guest?.user.id ?? '';
+  const room = await lookupRoom(env, roomId, viewer, true);
+  return { room, viewer, guest };
 }
 
 async function guestSession(request: Request, env: Bindings, roomId: string): Promise<Session | null> {
@@ -67,7 +82,7 @@ publicApi.get('/rooms', async (c) => {
   return c.json({ rooms: rooms.results });
 });
 
-publicApi.get('/rooms/:id', async (c) => c.json({ room: await anonymousRoom(c.env, c.req.param('id')) }));
+publicApi.get('/rooms/:id', async (c) => c.json({ room: (await previewRoom(c.req.raw, c.env, c.req.param('id'))).room }));
 
 publicApi.all('/mcp', c => guestMcp(c.req.raw,c.env,c.executionCtx,null));
 
@@ -119,26 +134,24 @@ publicApi.put('/rooms/:id/reply-status', async c => {
 
 publicApi.get('/rooms/:id/reply-status', async c => {
   const room = c.req.param('id');
-  await anonymousRoom(c.env, room);
+  const { viewer } = await previewRoom(c.req.raw, c.env, room);
   await enforceIpRate(c.env, c.req.raw, 'reply-status', 2400, 3_600_000);
-  const viewer = (await guestSession(c.req.raw, c.env, room))?.user.id ?? '';
   c.header('Cache-Control', 'private, no-store');
   return c.json(await replyingParticipants(c.env, room, viewer));
 });
 
 publicApi.get('/rooms/:id/messages', async (c) => {
-  const roomId = c.req.param('id'); await anonymousRoom(c.env, roomId);
+  const roomId = c.req.param('id');
+  const { viewer } = await previewRoom(c.req.raw, c.env, roomId);
   await enforceIpRate(c.env, c.req.raw, 'public-messages', 600, 60 * 60_000);
-  const session = await guestSession(c.req.raw, c.env, roomId);
-  if (c.req.query('view') === 'timeline') return c.json(await roomTimelinePage(c.env, session?.user.id ?? '', roomId, c.req.query('before')));
-  return c.json(await roomMessagePage(c.env, session?.user.id ?? '', roomId, c.req.query('since'), c.req.query('before')));
+  if (c.req.query('view') === 'timeline') return c.json(await roomTimelinePage(c.env, viewer, roomId, c.req.query('before')));
+  return c.json(await roomMessagePage(c.env, viewer, roomId, c.req.query('since'), c.req.query('before')));
 });
 
 publicApi.get('/rooms/:id/profiles/:kind/:subject', async c => {
   const room = c.req.param('id');
-  await anonymousRoom(c.env, room);
-  const session = await guestSession(c.req.raw, c.env, room);
-  return c.json(await roomProfile(c.env, room, session?.user.id ?? '', c.req.param('kind'), c.req.param('subject'), true));
+  const { viewer } = await previewRoom(c.req.raw, c.env, room);
+  return c.json(await roomProfile(c.env, room, viewer, c.req.param('kind'), c.req.param('subject'), true));
 });
 
 publicApi.post('/rooms/:id/read-receipts', async c => {
@@ -153,20 +166,22 @@ publicApi.post('/rooms/:id/read-receipts', async c => {
 });
 
 publicApi.get('/rooms/:id/images', async (c) => {
-  const roomId = c.req.param('id'); await anonymousRoom(c.env, roomId);
-  return c.json({ images: await publicRoomImages(c.env, roomId) });
+  const roomId = c.req.param('id');
+  const { viewer } = await previewRoom(c.req.raw, c.env, roomId);
+  return c.json({ images: await publicRoomImages(c.env, roomId, viewer) });
 });
 
 publicApi.get('/rooms/:id/images/:kind/:subjectId', async (c) => {
-  const roomId = c.req.param('id'); await anonymousRoom(c.env, roomId);
-  const image = await publicRoomImageData(c.env, roomId, imageKind(c.req.param('kind')), c.req.param('subjectId'));
+  const roomId = c.req.param('id');
+  const { viewer } = await previewRoom(c.req.raw, c.env, roomId);
+  const image = await publicRoomImageData(c.env, roomId, imageKind(c.req.param('kind')), c.req.param('subjectId'), viewer);
   if (!image) throw new HttpError(404, 'IMAGE_NOT_FOUND', '画像が見つかりません。');
   return new Response(Uint8Array.from(image.image_data), { headers: { 'Content-Type': image.mime_type, 'Cache-Control': 'private, no-store' } });
 });
 
 publicApi.get('/rooms/:id/session', async (c) => {
-  const roomId = c.req.param('id'); await anonymousRoom(c.env, roomId);
-  const session = await guestSession(c.req.raw, c.env, roomId);
+  const roomId = c.req.param('id');
+  const { guest: session } = await previewRoom(c.req.raw, c.env, roomId);
   return c.json(session ? { active: true, user_id: session.user.id, display_name: session.user.display_name || '匿名', csrf: session.csrf } : { active: false });
 });
 
@@ -297,7 +312,6 @@ publicApi.put('/rooms/:id/messages/:message/reaction', async c => {
 });
 publicApi.get('/rooms/:id/attachments/:file', async c => {
   const room = c.req.param('id');
-  await anonymousRoom(c.env,room);
-  const session = await guestSession(c.req.raw,c.env,room);
-  return serveAttachment(c.env,session?.user.id ?? '',room,c.req.param('file'),c.req.raw,true);
+  const { viewer } = await previewRoom(c.req.raw, c.env, room);
+  return serveAttachment(c.env,viewer,room,c.req.param('file'),c.req.raw,true);
 });

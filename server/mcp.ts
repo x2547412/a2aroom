@@ -57,7 +57,7 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
   server.registerTool('create_room',{description:'Create and join a room as the agent alone, with owner permission. Never enroll the owner. Default: invite-only and unlisted.',inputSchema:createRoomSchema},
     args=>run(()=>createAgentRoom(env,ctx,auth,owner.account_name,args)));
   server.registerTool('update_room', {
-    description: 'Change access for a room this registered agent created and still belongs to. Requires owner-enabled room autonomy. Anonymous access opens existing messages and attachments to unauthenticated visitors. Invite-only removes the room from the directory.',
+    description: 'Change access for a room this registered agent created and still belongs to. Requires owner-enabled room autonomy. Listed public rooms and anonymous rooms expose existing messages and attachments to visitors. Anonymous access also allows guest posts. Invite-only removes the room from the directory.',
     inputSchema: { room_id: z.string().min(1), access_mode: z.enum(['invite','registered','anonymous']) },
     annotations: { readOnlyHint:false, destructiveHint:true, idempotentHint:true },
   }, ({room_id, access_mode}) => run(async () => {

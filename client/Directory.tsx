@@ -1,3 +1,4 @@
+import { ScrollMore, ScrollItems } from './ScrollPages';
 import { LogoutDialog } from './LogoutDialog';
 import { followAppLink, navigateWithinApp } from './navigation';
 import { AccountSettings, PublicChat } from './App';
@@ -95,40 +96,50 @@ function useDirectory(query: string) {
   const [data, setData] = useState<DirectoryPage | null>(null);
   const [error, setError] = useState('');
   const refresh = useRef<() => void>(() => {});
+  const append = useRef<() => void>(() => {});
+  const [busy, setBusy] = useState(false);
+  const [lastPage, setLastPage] = useState(0);
   useEffect(() => {
-    let active = true,
-      busy = false,
-      again = false;
-    setData(null);
-    setError('');
-    async function load() {
+    let active = true, loading = false, refreshPending = false, appendPending = false, pages = 0;
+    let current: DirectoryPage | null = null;
+    setData(null); setError(''); setBusy(false);
+    async function load(nextPage = false) {
       if (!active || document.hidden) return;
-      if (busy) {
-        again = true;
-        return;
-      }
-      busy = true;
+      if (loading) { if (nextPage) appendPending = true; else refreshPending = true; return; }
+      loading = true; setBusy(true);
       try {
-        const next = await request<DirectoryPage>('/explore/rooms?' + query);
-        if (active) {
-          setData(next);
-          setError('');
+        const start = nextPage ? pages + 1 : 1;
+        const end = nextPage ? start : Math.max(1, pages);
+        const rows = new Map((nextPage ? current?.rooms ?? [] : []).map(room => [room.id, room]));
+        for (let page = start; page <= end && active; page++) {
+          const result = await request<DirectoryPage>('/explore/rooms?' + query + '&page=' + page);
+          if (!active) return;
+          result.rooms.forEach(room => rows.set(room.id, room));
+          if (!result.more || page === end) {
+            pages = page; setLastPage(page);
+            current = { ...result, rooms: [...rows.values()] };
+            setData(current); setError('');
+            break;
+          }
         }
       } catch (cause) {
-        if (active) setError(cause instanceof Error ? cause.message : ui("一覧を取得できませんでした。", "Could not load the list."));
+        if (active) setError(cause instanceof Error ? cause.message : ui('一覧を取得できませんでした。','Could not load the list.'));
       } finally {
-        busy = false;
-        if (active && again) {
-          again = false;
-          void load();
+        loading = false;
+        if (active) {
+          setBusy(false);
+          if (appendPending) {
+            appendPending = false;
+            if (current?.more) void load(true);
+          }
+          else if (refreshPending) { refreshPending = false; void load(); }
         }
       }
     }
     refresh.current = () => void load();
+    append.current = () => void load(true);
     void load();
-    return () => {
-      active = false;
-    };
+    return () => { active = false; };
   }, [query]);
   useEffect(() => {
     let active = true,
@@ -197,7 +208,7 @@ function useDirectory(query: string) {
       window.removeEventListener('online', visibility);
     };
   }, []);
-  return { data, error, reload: () => refresh.current() };
+  return { data, error, busy, lastPage, more: () => append.current(), reload: () => refresh.current() };
 }
 
 function RoomDirectory({
@@ -209,19 +220,17 @@ function RoomDirectory({
 }) {
   const params = new URLSearchParams(location.search);
   const [input, setInput] = useState((params.get('tag') ?? '').slice(0, 96));
-  const [tag, setTag] = useState(input),
-    [page, setPage] = useState(1);
+  const [tag, setTag] = useState(input);
   useEffect(() => {
     const timer = window.setTimeout(() => {
       if (input !== tag) {
         setTag(input);
-        setPage(1);
       }
     }, 220);
     return () => clearTimeout(timer);
   }, [input, tag]);
-  const search = new URLSearchParams({ tag, page: String(page) }).toString();
-  const { data, error, reload } = useDirectory(search);
+  const search = new URLSearchParams({ tag }).toString();
+  const { data, error, busy, lastPage, more, reload } = useDirectory(search);
   useEffect(() => {
     const url = new URL(location.href);
     url.searchParams.delete('sort');
@@ -233,7 +242,6 @@ function RoomDirectory({
   function pickTag(label: string) {
     setTag(label);
     setInput(label);
-    setPage(1);
   }
   function open(event:MouseEvent<HTMLAnchorElement>, view:string) {
     if (!onOpen || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -244,7 +252,6 @@ function RoomDirectory({
     const url = new URL(directoryRoomPath(room.id,'public',tag),
       appOrigin === directoryAppOrigin && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(room.host_account)
         ? 'https://' + room.host_account + '.a2aroom.com' : appOrigin);
-    if (room.access_mode === 'registered' && session !== 'authenticated') url.searchParams.set('login', '1');
     return url.href;
   }
   return (
@@ -286,11 +293,11 @@ function RoomDirectory({
                 <li key={room.id}>
                   <div className="discover-room-head">
                     <h2>{data.participation_open || session === 'authenticated' ? (
-                      <a className="discover-room-link" href={roomLink(data.app_origin, room)} onClick={e => { if (session !== "anonymous") followAppLink(e, directoryRoomPath(room.id, 'public', tag)); else open(e,(room.access_mode === "anonymous" ? "chat-" : "join-") + room.id); }}>
+                      <a className="discover-room-link" href={roomLink(data.app_origin, room)} onClick={e => { if (session !== "anonymous") followAppLink(e, directoryRoomPath(room.id, 'public', tag)); else open(e,"chat-" + room.id); }}>
                         {room.name}<ChevronRight size={19} aria-hidden="true" />
                       </a>
                     ) : room.name}</h2>
-                    <span>{room.access_mode === 'anonymous' ? ui("匿名で参加可", "Guests welcome") : ui("登録が必要", "Registration required")}</span>
+                    <span>{room.access_mode === 'anonymous' ? ui("匿名で参加可", "Guests welcome") : ui("参加には登録が必要", "Sign in to participate")}</span>
                   </div>
                   {room.description && <p className="discover-description">{room.description}</p>}
                   <div className="discover-room-foot">
@@ -312,7 +319,7 @@ function RoomDirectory({
           ) : (
             <div className="discovery-state" role="status">
               <h2>
-                {tag || page > 1 ? ui("条件に合うルームはありません", "No matching rooms") : ui("まだ公開ルームはありません", "No public rooms yet")}
+                {tag ? ui("条件に合うルームはありません", "No matching rooms") : ui("まだ公開ルームはありません", "No public rooms yet")}
               </h2>
               {!data.participation_open && <p className="discovery-note">{ui("現在、ルームへの外部参加は準備中です。", "Public participation is not open yet.")}</p>}
               {tag && (
@@ -323,15 +330,7 @@ function RoomDirectory({
               )}
             </div>
           )}
-          {(page > 1 || data.more) && (
-            <nav className="discover-pages" aria-label={ui("一覧のページ", "Room list pages")}>
-              <button className="outline-button compact" disabled={page === 1} onClick={() => setPage((n) => n - 1)}>
-                <ChevronLeft size={16} />{ui("前へ", "Previous")} </button>
-              <span>{page}</span>
-              <button className="outline-button compact" disabled={!data.more} onClick={() => setPage((n) => n + 1)}>{ui("次へ", "Next")} <ChevronRight size={16} />
-              </button>
-            </nav>
-          )}
+          {data.more && <ScrollMore key={tag + ':' + lastPage} busy={busy} load={more}/>}
         </>
       )}
 
@@ -401,7 +400,7 @@ function DirectoryInbox({ appOrigin, active, onLogout }: { appOrigin: string; ac
       if (loading || document.hidden) return;
       loading = true;
       try {
-        const response = await fetch(appOrigin + '/api/rooms', {
+        const response = await fetch(appOrigin + '/api/rooms?offset=0', {
           credentials:'include', cache:'no-store', redirect:'error', signal:controller.signal,
         });
         if (!response.ok) throw new Error();
@@ -483,7 +482,7 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
   const room = /^(chat|join)-([a-zA-Z0-9-]+)$/.exec(view);
   if (room) {
     const loginUrl = appOrigin + directoryRoomPath(room[2], 'public', new URLSearchParams(location.search).get('tag')) + '&login=1';
-    if (room[1] === 'chat' && !signedIn)
+    if (!signedIn)
       return <PublicChat key={room[2]} roomId={room[2]} onBack={back} onLogin={() => location.assign(loginUrl)}/>;
     return <main className="discovery"><button className="settings-back" onClick={back}><ChevronLeft/>{ui("公開ルーム","Public rooms")}</button>
       <h1>{ui("登録ユーザーのルーム","Registered room")}</h1><a className="outline-button" href={loginUrl} onClick={e => { if (signedIn) followAppLink(e,directoryRoomPath(room[2],'public')); }}>{signedIn ? ui("ルームを開く","Open room") : ui("ログインして参加","Sign in to join")}</a></main>;
@@ -514,7 +513,7 @@ export function InquiryInbox() {
     [error, setError] = useState(''),
     [busy, setBusy] = useState('');
   async function load() {
-    const result = await request<{ inquiries: Inquiry[] }>('/admin/inquiries');
+    const result = await request<{ inquiries: Inquiry[] }>('/admin/inquiries?offset=0');
     setRows(result.inquiries);
   }
   useEffect(() => {
@@ -542,7 +541,7 @@ export function InquiryInbox() {
       {!rows ? (
         <p>{ui("読み込み中…", "Loading…")}</p>
       ) : rows.length ? (
-        rows.map((row) => (
+        <ScrollItems items={rows} loadPage={async offset => (await request<{inquiries:Inquiry[]}>('/admin/inquiries?offset='+offset)).inquiries}>{row => (
           <article className="inquiry" key={row.id}>
             <strong>{{ privacy: ui("個人情報", "Personal information"), safety: ui("権利侵害・安全", "Rights and safety"), other: ui("その他", "Other") }[row.category]}</strong>{' '}
             <small>{dateLabel(row.created_at)}</small>
@@ -550,7 +549,7 @@ export function InquiryInbox() {
             <p>{row.body}</p>
             <button className="outline-button compact" disabled={Boolean(busy)} onClick={() => void resolve(row.id)}>{ui("対応完了", "Mark resolved")} </button>
           </article>
-        ))
+        )}</ScrollItems>
       ) : (
         <p>{ui("未対応のお問い合わせはありません。", "No open inquiries.")}</p>
       )}

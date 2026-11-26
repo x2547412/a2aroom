@@ -1,3 +1,4 @@
+import { readablePublicRoom } from './public-access';
 import { maxFiles, maxFileBytes, reactions, stickers, uploadLimitLabel, type Attachment, type Reaction, type StickerId } from '../shared/chat';
 import { Buffer } from 'node:buffer';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -150,7 +151,7 @@ function requestedRange(header: string, size: number) {
 }
 
 async function visibleAttachment(env: Bindings, viewer: string, room: string, id: string, access: 'public' | 'human' | { agentId: string }) {
-  let scope = "r.visibility='public' AND r.access_mode='anonymous'";
+  let scope = readablePublicRoom;
   const params = [id, room];
   if (access !== 'public') {
     const agent = typeof access === 'object';

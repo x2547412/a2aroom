@@ -177,7 +177,7 @@ legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
 
 /* The transcript and floating composer share one readable column. */
 .chat-panel { position: relative; height: 100%; min-height: 0; --composer-height: 100px; }
-.chat-scroll { height: 100%; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+.chat-scroll { height: 100%; overflow-anchor: none; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
 .chat-inner { width: 100%; max-width: var(--column); margin-inline: auto; padding: 20px var(--gutter) calc(var(--composer-height) + 12px); }
 .chat-empty { margin: clamp(56px, 16dvh, 140px) 0 18px; gap: 9px; }
 .chat-empty .room-faces { margin-bottom: 5px; }
@@ -687,3 +687,5 @@ a.menu-action { overflow-wrap: anywhere; }
 .information-page h2 { font-size: 18px; margin: 24px 0 4px; }
 .information-page section p { font-size: .875rem; line-height: 1.8; }
 .information-page pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.scroll-more { display: block; margin: 8px auto; min-height: 36px; text-align: center; }
