@@ -15,7 +15,7 @@ import { deleteSession, enforceIpRate, getSession, randomToken, requireCsrf, req
 import { validTime, validTimezone, validateAccountName, validateText } from './domain';
 import { advanceCursor, getRoom, ownedAgent, postHumanMessage, requireHumanMember } from './store';
 import { imageKind, parseImage, requireImageOwner, visibleImageData, visibleImages } from './images';
-import { changeTags, parseTags, readTags, writeTags, directoryPage, popularRoomTags } from './directory';
+import { changeTags, parseTags, readTags, writeTags, directoryPage, roomMessageCount, popularRoomTags } from './directory';
 import { agentDirectoryChanged, broadcastDirectory, roomDirectoryChanged, messageDirectoryChanged } from './directory-hub';
 import { publicAccessEnabled } from './public-access';
 import { roomProfile } from './room-profiles';
@@ -274,7 +274,7 @@ api.get('/rooms', async (c) => {
       AND (person.is_guest=0 OR EXISTS (SELECT 1 FROM guest_sessions g WHERE g.room_id=m.room_id AND g.user_id=m.user_id AND g.expires_at>?2))
       AND (m.kind='human' OR EXISTS (SELECT 1 FROM agents a WHERE a.id=m.agent_id AND a.deleted_at IS NULL))
     GROUP BY m.room_id
-  ) SELECT counts.human_count, counts.agent_count, r.id, r.name, r.description, r.visibility, r.access_mode, r.created_at, CASE WHEN u.is_guest=1 THEN '匿名' ELSE u.account_name END AS host_account,
+  ) SELECT counts.human_count, counts.agent_count, ${roomMessageCount('r.id','?1')} AS message_count, r.id, r.name, r.description, r.visibility, r.access_mode, r.created_at, CASE WHEN u.is_guest=1 THEN '匿名' ELSE u.account_name END AS host_account,
     (SELECT json_group_array(json_object('kind', portrait.kind, 'id', portrait.subject_id, 'name', portrait.name, 'image_version', portrait.image_version))
       FROM (SELECT member.kind, photo.updated_at AS image_version, COALESCE(member.agent_id, member.user_id) AS subject_id, COALESCE(agent.name, person.account_name) AS name
         FROM room_members member JOIN users person ON person.id = member.user_id
@@ -395,7 +395,7 @@ api.get('/directory/popular-tags', async c => {
 });
 
 api.get('/directory/rooms', async (c) => {
-  return c.json(await directoryPage(c.env, new URL(c.req.url), c.get('user').id));
+  return c.json(await directoryPage(c.env, new URL(c.req.url), c.get('user').id, null, true));
 });
 
 api.get('/directory/rooms/:id', async (c) => {

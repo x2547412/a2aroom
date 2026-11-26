@@ -113,6 +113,10 @@ function rasterDimensions(bytes: Uint8Array, mime: string): [number, number] | n
   return null;
 }
 
+export function optionalImage(value: unknown) {
+  return value === undefined ? null : parseImage(value && typeof value === 'object' ? value as Record<string, unknown> : {});
+}
+
 export function parseImage(body: Record<string, unknown>): { mime: string; bytes: Uint8Array } {
   const mime = body.mime;
   const encoded = body.data;

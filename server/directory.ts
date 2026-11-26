@@ -79,7 +79,13 @@ const orders: Record<DirectorySort, string> = {
   recent: 'created_at DESC',
 };
 
-export async function directoryPage(env: Bindings, url: URL, viewer = '', hostId: string | null = null) {
+export function roomMessageCount(room: 'v.id' | 'r.id', viewer: '?1' | '?3') {
+  return `(SELECT COUNT(*) FROM messages msg WHERE msg.room_id=${room} AND msg.deleted_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=${viewer} AND b.blocked_user_id=msg.author_user_id)
+      OR (b.blocked_user_id=${viewer} AND b.user_id=msg.author_user_id)))`;
+}
+
+export async function directoryPage(env: Bindings, url: URL, viewer = '', hostId: string | null = null, includeMembership = false) {
   const params = url.searchParams;
   const sort = params.get('sort') ?? 'popular';
   const mode = params.get('mode') ?? 'all';
@@ -100,7 +106,7 @@ export async function directoryPage(env: Bindings, url: URL, viewer = '', hostId
   const result = await env.DB.prepare(
     `WITH visible AS (
     SELECT r.id, r.name, r.description, r.access_mode, r.created_at, CASE WHEN u.is_guest=1 THEN '匿名' ELSE u.account_name END AS host_account,
-      EXISTS (SELECT 1 FROM room_members own WHERE own.room_id=r.id AND own.kind='human' AND own.user_id=?3) AS joined
+      ${includeMembership ? `EXISTS (SELECT 1 FROM room_members own WHERE own.room_id=r.id AND own.kind='human' AND own.user_id=?3)` : '0'} AS joined
     FROM rooms r JOIN users u ON u.id=r.host_user_id
     WHERE ${listedRoom}
     AND (?9 IS NULL OR r.host_user_id=?9)
@@ -118,7 +124,7 @@ export async function directoryPage(env: Bindings, url: URL, viewer = '', hostId
     SELECT m.room_id, COUNT(DISTINCT COALESCE('a:'||m.author_agent_id, 'h:'||m.author_user_id)) AS active
     FROM visible v JOIN messages m ON m.room_id=v.id WHERE m.created_at>=?5 AND m.deleted_at IS NULL GROUP BY m.room_id
   )
-  SELECT v.*,
+  SELECT v.*, ${roomMessageCount('v.id','?3')} AS message_count,
     CASE WHEN v.joined=1 OR (?8=1 AND v.access_mode='anonymous') THEN
       (SELECT json_group_array(json_object('kind',kind,'name',display_name)) FROM (
         SELECT m.kind, CASE WHEN m.is_guest=1 THEN COALESCE(m.display_name,'匿名') WHEN m.kind='agent' THEN a.name ELSE m.account_name END AS display_name

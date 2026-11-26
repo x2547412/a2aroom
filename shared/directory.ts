@@ -41,6 +41,7 @@ export type DirectoryRoom = {
   tags: string[];
   joined: number;
   participants: { kind: 'human' | 'agent'; name: string }[] | null;
+  message_count: number;
   human_count: number;
   agent_count: number;
   active_count: number;

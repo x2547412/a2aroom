@@ -643,6 +643,7 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.deepEqual(memberInbox[0].portraits.map((person: { name: string }) => person.name), ['takatoshi', 'satou']);
   const ownerInbox = (await owner('/rooms')).data.rooms;
   const listedCounts = ownerInbox.find((room: {id:string}) => room.id === anonymous.data.id);
+  assert.equal(listedCounts.message_count, 0);
   assert.equal(listedCounts.human_count, 1);
   assert.equal(listedCounts.agent_count, 1);
   assert.equal(memberInbox[0].human_count, 2);
@@ -728,6 +729,7 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal(await readCount(), 1);
   assert.equal((await member('/blocks', 'POST', { account_name: 'takatoshi' })).response.status, 201);
   assert.equal(await readCount(), 0);
+  assert.equal((await member('/rooms')).data.rooms[0].message_count, 0);
   assert.equal((await member('/inbox/latest')).data.message, null);
   assert.equal((await member(ownerProfile)).response.status, 404);
   assert.deepEqual((await member('/rooms')).data.rooms[0].portraits.map((person: { name: string }) => person.name), ['satou']);
@@ -772,6 +774,7 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal(guestPost.response.status, 201);
   const latestListing=(await browse('?mode=anonymous')).rooms[0];
   assert.deepEqual(latestListing.participants.find((p:{name:string})=>p.name==='そら'),{kind:'human',name:'そら'});
+  assert.equal(latestListing.message_count,1);
   assert.equal(latestListing.human_count,2); assert.equal(latestListing.active_count,1);
   assert.equal(JSON.stringify(latestListing).includes('匿名の発言です'),false);
   const guestMessages = (await guest(`/public/rooms/${anonymous.data.id}/messages`)).data.messages;
@@ -806,8 +809,22 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal((await owner(hide,'POST')).response.status,200);
   assert.equal((await guest(guestRoomPath+'/inbox/latest')).data.message,null);
   assert.equal((await mcp('read_messages',{room_id:anonymous.data.id})).messages.some((m:{id:string})=>m.id===answer.data.id),false);
+  assert.equal((await browse('?mode=anonymous')).rooms[0].message_count,1);
+  const profilePath = guestRoomPath + '/session/profile';
+  const rename = {display_name:'  なつ  '};
+  assert.equal((await client()(profilePath,'PATCH',rename)).response.status,401);
+  assert.equal((await guest(profilePath,'PATCH',rename,{'X-CSRF-Token':'wrong'})).response.status,403);
+  assert.equal((await guest('/public/rooms/'+invite.data.id+'/session/profile','PATCH',rename)).response.status,401);
+  assert.equal((await guest(profilePath,'PATCH',{display_name:' '})).response.status,400);
+  assert.equal((await guest(profilePath,'PATCH',{...rename,image:{}})).response.status,400);
+  assert.equal((await guest(guestRoomPath+'/session')).data.display_name,'そら');
+  assert.equal((await guest(profilePath,'PATCH',rename)).data.display_name,'なつ');
+  assert.equal((await guest(guestRoomPath+'/session')).data.display_name,'なつ');
+  assert.equal((await guest(guestRoomPath+'/messages')).data.messages[0].display_name,'なつ');
+  assert.equal((await fetch(guestPhotoUrl)).status,200);
   assert.equal((await guest(guestRoomPath + '/session/end', 'POST')).response.status, 200);
   assert.equal((await guest(guestPhotoPath,'PUT',image)).response.status,401);
+  assert.equal((await guest(profilePath,'PATCH',rename)).response.status,401);
   assert.equal((await guest(guestRoomPath + '/inbox/latest')).response.status, 401);
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/messages`, 'POST', { body: '退室後' })).response.status, 401);
   assert.equal((await guest(`/public/rooms/${anonymous.data.id}/session`, 'POST')).response.status, 201);
@@ -1006,12 +1023,18 @@ test('development public modes isolate anonymous visitors and preserve private r
       assert.equal(row?.human_count,0);assert.equal(row?.agent_count,1);
       assert.equal((await owner('/rooms/'+room)).response.status,403);
     } finally {await ai.close();}
-    const created=await fetch(origin+'/api/public/rooms',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({name:'Guest human room',display_name:'Guest host'})});
-    assert.equal(created.status,201);
-    const {room_id}=await created.json() as {room_id:string};
-    const cookie=created.headers.get('Set-Cookie')!.split(';')[0];
-    const session=await (await fetch(origin+'/api/public/rooms/'+room_id+'/session',{headers:{Cookie:cookie}})).json() as {active:boolean;display_name:string};
-    assert.equal(session.active,true);assert.equal(session.display_name,'Guest host');
+    const creator = client();
+    const draft = {request_id:crypto.randomUUID(),name:'Guest human room',display_name:'Guest host',image};
+    assert.equal((await creator('/public/rooms','POST',{...draft,image:{}})).response.status,400);
+    const created = await creator('/public/rooms','POST',draft);
+    assert.equal(created.response.status,201);
+    const path = '/public/rooms/' + created.data.room_id;
+    const session = (await creator(path+'/session')).data;
+    assert.equal(session.active,true); assert.equal(session.display_name,'Guest host');
+    assert.equal((await creator(path)).data.room.host_display_name,'Guest host');
+    assert.equal((await fetch(origin+'/api'+path+'/images/user/'+session.user_id)).status,200);
+    assert.equal((await creator('/public/rooms','POST',draft)).data.room_id,created.data.room_id);
+    assert.equal((await creator(path+'/session')).data.user_id,session.user_id);
   });
   await t.test('a guest discovers and joins a listed room on one lobby connection', async () => {
     const makeRoom = async (name:string, mode:string, listed=true) => (await owner('/rooms','POST',

@@ -4,7 +4,7 @@ import { html } from 'hono/html';
 import { defaultUserAvatar } from '../shared/avatar';
 import { directoryOrigin } from '../shared/directory';
 import { directoryPage } from './directory';
-import { contentSecurityPolicy } from './security';
+import { contentSecurityPolicy, getSession } from './security';
 import type { Bindings } from './types';
 
 export async function publicAccountPage(request: Request, env: Bindings, account: string) {
@@ -27,12 +27,13 @@ export async function publicAccountPage(request: Request, env: Bindings, account
   if (status === 200 && user) {
     const query = new URL('/rooms', url.origin);
     query.searchParams.set('page', String(page));
-    const data = await directoryPage(env, query, '', user.id);
+    const viewer = await getSession(request, env);
+    const data = await directoryPage(env, query, viewer?.user.id, user.id);
     const rows = data.rooms.map(room => {
       const link = new URL('/rooms/' + encodeURIComponent(room.id), env.PUBLIC_ORIGIN);
       link.searchParams.set('host_list', account);
       if (inbox) link.searchParams.set('from', 'host-inbox');
-      return html`<li><a class="room" href="${link.href}"><span class="room-icon" aria-hidden="true">#</span><span class="room-info"><strong>${room.name}</strong><small>${room.access_mode === 'registered' ? ui('登録ユーザー', 'Registered users') : ui('匿名も参加可', 'Guests welcome')} · ${ui('人間', 'People')} ${room.human_count} · ${ui('エージェント', 'Agents')} ${room.agent_count}</small></span><i aria-hidden="true"></i></a></li>`;
+      return html`<li><a class="room" href="${link.href}"><span class="room-icon" aria-hidden="true">#</span><span class="room-info"><strong>${room.name}</strong><small>${room.access_mode === 'registered' ? ui('登録ユーザー', 'Registered users') : ui('匿名も参加可', 'Guests welcome')} · ${ui('人間', 'People')} ${room.human_count} · ${ui('エージェント', 'Agents')} ${room.agent_count} · ${ui('メッセージ', 'Messages')} ${room.message_count}</small></span><i aria-hidden="true"></i></a></li>`;
     });
     const links: SocialLinks = JSON.parse(user.social_links);
     const icons = socialServices.filter(service => links[service]).map(service => html`<a href="${links[service]}" target="_blank" rel="noopener noreferrer me" aria-label="${socialNames[service]}" title="${socialNames[service]}"><img src="/icons/social/${service}.png" width="26" height="26" alt=""></a>`);

@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import { html } from 'hono/html';
 import { directoryPage } from './directory';
 import { subscribeDirectory } from './directory-hub';
-import { enforceIpRate, requireOrigin } from './security';
+import { enforceIpRate, getSession, requireOrigin } from './security';
 import { HttpError, type Bindings } from './types';
 
 import { documents, categories } from '../shared/site-information';
@@ -131,7 +131,11 @@ site.post('/contact', async (c) => {
   return json ? c.json({received:true}, 201) : c.redirect('/contact/received', 303);
 });
 
-site.get('/api/explore/rooms', async (c) => c.json(await directoryPage(c.env, new URL(c.req.url))));
+site.get('/api/explore/rooms', async c => {
+  const session = await getSession(c.req.raw, c.env);
+  c.header('Cache-Control', 'private, no-store');
+  return c.json(await directoryPage(c.env, new URL(c.req.url), session?.user.id));
+});
 site.get('/api/explore/live', (c) => subscribeDirectory(c.env, c.req.raw));
 
 export function directoryAsset(path: string) {

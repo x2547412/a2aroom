@@ -13,7 +13,7 @@ import { publicAccessEnabled, readablePublicRoom } from './public-access';
 import { postHumanMessage } from './store';
 import { roomProfile } from './room-profiles';
 import { recordHumanReads, roomMessagePage, roomTimelinePage } from './messages';
-import { parseImage, imageKind, publicRoomImageData, publicRoomImages } from './images';
+import { optionalImage, parseImage, imageKind, publicRoomImageData, publicRoomImages } from './images';
 import { validateText } from './domain';
 
 export const publicApi = new Hono<{ Bindings: Bindings }>();
@@ -27,7 +27,7 @@ publicApi.use('*', async (c, next) => {
 
 async function lookupRoom(env: Bindings, roomId: string, viewer: string, preview: boolean) {
   const room = await env.DB.prepare(`SELECT r.id, r.name, r.description, r.visibility, r.access_mode, r.created_at,
-    r.host_user_id, CASE WHEN u.is_guest=1 THEN '匿名' ELSE u.account_name END AS host_account,
+    r.host_user_id, CASE WHEN u.is_guest=1 THEN u.display_name END AS host_display_name, CASE WHEN u.is_guest=1 THEN '匿名' ELSE u.account_name END AS host_account,
     (SELECT COUNT(*) FROM room_members rm JOIN users member ON member.id=rm.user_id WHERE rm.room_id=r.id AND
       (member.is_guest=0 OR EXISTS (SELECT 1 FROM guest_sessions gs WHERE gs.user_id=rm.user_id AND gs.room_id=r.id AND gs.expires_at>?))) AS member_count
     FROM rooms r JOIN users u ON u.id = r.host_user_id
@@ -98,7 +98,7 @@ publicApi.post('/rooms', async c => {
   if (!await existing()) {
     await enforceIpRate(c.env,c.req.raw,'guest-create-room',5,86400_000);
     try {
-      await createGuestRoom(c.env,room,crypto.randomUUID(),'human',{name:input.name,display_name:input.display_name,description:input.description,tags:input.tags},hash,randomToken());
+      await createGuestRoom(c.env,room,crypto.randomUUID(),'human',{name:input.name,display_name:input.display_name,description:input.description,tags:input.tags,image:input.image},hash,randomToken());
     } catch (e) { if (!await existing()) throw e; }
     c.executionCtx.waitUntil(roomDirectoryChanged(c.env,room));
   }
@@ -185,24 +185,48 @@ publicApi.get('/rooms/:id/session', async (c) => {
   return c.json(session ? { active: true, user_id: session.user.id, display_name: session.user.display_name || '匿名', csrf: session.csrf } : { active: false });
 });
 
-publicApi.put('/rooms/:id/session/image', async c => {
-  requireOrigin(c.req.raw, c.env);
-  const room = c.req.param('id');
-  const session = await guestSession(c.req.raw, c.env, room);
-  if (!session) throw new HttpError(401, 'GUEST_REQUIRED', '匿名で参加してください。');
-  requireCsrf(c.req.raw, session);
-  await enforceIpRate(c.env, c.req.raw, 'guest-image', 30, 3_600_000);
-  const image = parseImage(await body(c.req.raw));
-  const id = session.user.id;
-  const row = await c.env.DB.prepare(`INSERT INTO profile_images (kind, subject_id, owner_id, mime_type, image_data, updated_at)
-    SELECT 'user', ?, ?, ?, ?, ? FROM guest_sessions s JOIN rooms r ON r.id=s.room_id
-    JOIN room_members m ON m.room_id=r.id AND m.user_id=s.user_id AND m.kind='human'
-    WHERE s.token_hash=? AND s.user_id=? AND s.room_id=? AND s.expires_at>? AND r.visibility='public' AND r.access_mode='anonymous'
+const activeGuestMembership = `FROM guest_sessions s JOIN rooms r ON r.id=s.room_id
+  JOIN room_members m ON m.room_id=r.id AND m.user_id=s.user_id AND m.kind='human'
+  WHERE s.token_hash=? AND s.user_id=? AND s.room_id=? AND s.expires_at>? AND r.visibility='public' AND r.access_mode='anonymous'`;
+
+function updateGuestImage(env: Bindings, session: Session, room: string, image: ReturnType<typeof parseImage>, now: number) {
+  return env.DB.prepare(`INSERT INTO profile_images (kind, subject_id, owner_id, mime_type, image_data, updated_at)
+    SELECT 'user', s.user_id, s.user_id, ?, ?, ? ${activeGuestMembership}
     ON CONFLICT(kind,subject_id) DO UPDATE SET mime_type=excluded.mime_type,image_data=excluded.image_data,
     updated_at=MAX(profile_images.updated_at+1,excluded.updated_at) RETURNING updated_at`)
-    .bind(id,id,image.mime,image.bytes.buffer,Date.now(),session.tokenHash,id,room,Date.now()).first<{updated_at:number}>();
+    .bind(image.mime,image.bytes.buffer,now,session.tokenHash,session.user.id,room,now);
+}
+
+async function editableGuest(request: Request, env: Bindings, room: string) {
+  requireOrigin(request, env);
+  const session = await guestSession(request, env, room);
+  if (!session) throw new HttpError(401, 'GUEST_REQUIRED', '匿名で参加してください。');
+  requireCsrf(request, session);
+  await enforceIpRate(env, request, 'guest-image', 30, 3_600_000);
+  return session;
+}
+
+publicApi.put('/rooms/:id/session/image', async c => {
+  const room = c.req.param('id');
+  const session = await editableGuest(c.req.raw, c.env, room);
+  const row = await updateGuestImage(c.env, session, room, parseImage(await body(c.req.raw)), Date.now()).first();
   if (!row) throw new HttpError(401, 'GUEST_REQUIRED', '匿名で参加してください。');
   return c.json(row);
+});
+
+publicApi.patch('/rooms/:id/session/profile', async c => {
+  const room = c.req.param('id');
+  const session = await editableGuest(c.req.raw, c.env, room);
+  const input = await body(c.req.raw), name = validateText(input.display_name,40,'表示名');
+  const photo = optionalImage(input.image), now = Date.now();
+  const [updated, image] = await c.env.DB.batch<{updated_at:number}>([
+    c.env.DB.prepare(`UPDATE users SET display_name=? WHERE is_guest=1 AND id IN (SELECT s.user_id ${activeGuestMembership})`)
+      .bind(name,session.tokenHash,session.user.id,room,now),
+    ...(photo ? [updateGuestImage(c.env, session, room, photo, now)] : []),
+  ]);
+  if (!updated.meta.changes) throw new HttpError(401, 'GUEST_REQUIRED', '匿名で参加してください。');
+  c.executionCtx.waitUntil(roomDirectoryChanged(c.env, room));
+  return c.json({ display_name:name, image_version:image?.results[0]?.updated_at ?? null });
 });
 
 publicApi.post('/rooms/:id/session', async (c) => {
@@ -214,8 +238,7 @@ publicApi.post('/rooms/:id/session', async (c) => {
   const id = crypto.randomUUID(); const token = randomToken(); const csrf = randomToken(); const now = Date.now();
   const input = await body(c.req.raw, true);
   const name = input.display_name === undefined ? '匿名' : validateText(input.display_name, 40, '表示名');
-  const photo = input.image === undefined ? null : parseImage(
-    input.image && typeof input.image === 'object' ? input.image as Record<string,unknown> : {});
+  const photo = optionalImage(input.image);
   const identifier = crypto.randomUUID().replaceAll('-', '').slice(0, 20);
   const results = await c.env.DB.batch([
     c.env.DB.prepare(`INSERT INTO users (id, account_name, email, display_name, created_at, is_guest)
