@@ -1,5 +1,5 @@
 import { pageSize } from '../shared/directory';
-import { changeRoomAccess } from './room-access';
+import { updateRoomSettings } from './room-access';
 import { socialNames, socialServices, socialUrl, type SocialLinks } from '../shared/social-links';
 import { configuredOwnerId } from './account-names';
 import { replyingParticipants, setHumanReplyStatus } from './reply-status';
@@ -384,9 +384,7 @@ api.patch('/rooms/:id/access', async (c) => {
   const body = await jsonBody(c.req.raw); const mode = body.access_mode;
   if (mode !== 'invite' && mode !== 'registered' && mode !== 'anonymous') throw new HttpError(400, 'INVALID_ACCESS_MODE', '公開範囲を確認してください。');
   const listed = listingChoice(mode, body.directory_listed, room.directory_listed === 1 || (room.access_mode === 'invite' && publicAccessEnabled(c.env)));
-  await changeRoomAccess(c.env, c.executionCtx, room, mode, {
-    listed, tags: body.tags === undefined ? undefined : parseTags(body.tags),
-  });
+  await updateRoomSettings(c.env, c.executionCtx, room, {access_mode:mode, tags:body.tags}, {listed});
   return c.json({ ok: true });
 });
 

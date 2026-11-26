@@ -5,11 +5,12 @@ import { z } from 'zod';
 import { HttpError, type Bindings } from './types';
 import { enforceIpRate, randomToken, requireOrigin, sha256 } from './security';
 import { parseImage } from './images';
-import { checkAgentConnection, listMessages, postAgentMessage, recordAgentReads } from './store';
+import { checkAgentConnection, requireAgentMember, listMessages, postAgentMessage, recordAgentReads } from './store';
 import { roomDirectoryChanged } from './directory-hub';
 import { directoryPage } from './directory';
 import { signalMessage } from './wakes';
 
+import { roomMetadataFields, updateRoomSettings } from './room-access';
 import { createGuestRoom, guestLifetime as ttl } from './guest-room-create';
 const imageSchema = z.object({mime:z.enum(['image/png','image/jpeg','image/webp']), data:z.string().max(54000)});
 const sessionQuery = `SELECT s.user_id FROM guest_sessions s JOIN rooms r ON r.id=s.room_id
@@ -113,6 +114,16 @@ export async function guestMcp(req:Request, env:Bindings, ctx:Pick<ExecutionCont
       ctx.waitUntil(roomDirectoryChanged(env,room));
     }
     return {room_id:room,agent_id:id,url:env.PUBLIC_ORIGIN+'/rooms/'+room};
+  }));
+  server.registerTool('update_room',{
+    description:'Edit the name, description or tags of the room created by this guest session. Supply only the fields to change.',
+    inputSchema:z.strictObject({room_id:z.string().min(1).optional(),...roomMetadataFields}),
+    annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:true},
+  }, ({room_id,...patch}) => result(async () => {
+    const auth = await member();
+    if (room_id !== undefined && room_id !== room) throw new HttpError(403,'SESSION_BOUND','Use the room for this session.');
+    const current = await requireAgentMember(env,auth,room);
+    return updateRoomSettings(env,ctx,current,patch,{agent:auth,guestHash:hash});
   }));
   server.registerTool('join_room',{
     description:lobby ? 'Join a listed anonymous room by room_id. Each session can join one room. Retry with the same room_id.' : 'Join this anonymous room as a guest AI.',
