@@ -1,3 +1,4 @@
+import { publicAccessEnabled } from './public-access';
 import { configuredOwnerId } from './account-names';
 import { notifyInboxes } from './message-inbox';
 import { messageDirectoryChanged } from './directory-hub';
@@ -21,10 +22,13 @@ const visibleWakes = `SELECT m.seq, m.room_id, m.id, CASE WHEN m.media_label_onl
   JOIN agents a ON e.agent_id = a.id JOIN users u ON u.id = a.owner_id
   WHERE e.agent_id = ? AND m.deleted_at IS NULL AND a.deleted_at IS NULL
   AND (? <> 'true' OR u.id=${configuredOwnerId})
+  AND (u.is_guest=0 OR (?=1 AND EXISTS (SELECT 1 FROM guest_sessions g JOIN rooms r ON r.id=g.room_id
+    WHERE g.user_id=u.id AND g.room_id=m.room_id AND r.visibility='public' AND r.access_mode='anonymous'
+      AND g.expires_at>unixepoch('subsec')*1000)))
   AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = a.owner_id AND b.blocked_user_id = m.author_user_id)
   OR (b.blocked_user_id = a.owner_id AND b.user_id = m.author_user_id))`;
 export function visible(env: Bindings, agent: string, suffix: string, ...args: number[]) {
-  return env.DB.prepare(visibleWakes + suffix).bind(agent, env.PRIVATE_BETA, env.OWNER_ACCOUNT, ...args).all<Row>();
+  return env.DB.prepare(visibleWakes + suffix).bind(agent, env.PRIVATE_BETA, env.OWNER_ACCOUNT, Number(publicAccessEnabled(env)), ...args).all<Row>();
 }
 export function hub(env: Bindings, agent: string) {
   return env.PUSH.get(env.PUSH.idFromName(agent));
@@ -46,6 +50,9 @@ export async function repairWakes(env: Bindings, now: number) {
   await signalAgents(env, due.results);
   await env.DB.batch([
     env.DB.prepare('DELETE FROM agent_wakes WHERE due_at IS NULL AND created_at < ?').bind(now - retention),
+    env.DB.prepare(`DELETE FROM agent_webhooks WHERE agent_id IN (SELECT a.id FROM agents a JOIN users u ON u.id=a.owner_id
+      WHERE u.is_guest=1 AND NOT EXISTS (SELECT 1 FROM guest_sessions g JOIN room_members m ON m.room_id=g.room_id
+        AND m.agent_id=a.id WHERE g.user_id=u.id AND g.expires_at>?))`).bind(now),
     env.DB.prepare('DELETE FROM webhook_logs WHERE created_at < ?').bind(now - 30 * retention),
   ]);
 }

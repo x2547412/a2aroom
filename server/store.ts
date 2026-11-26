@@ -1,3 +1,4 @@
+import { guestAccess } from './public-access';
 import { configuredOwnerId } from './account-names';
 import { messageExtras, storeUpload, type RichMessage } from './chat-media';
 import type { Agent, AgentAuth, Bindings, User } from './types';
@@ -45,10 +46,6 @@ export async function requireAgentMember(env: Bindings, auth: AgentAuth, roomId:
   return room;
 }
 
-const guestAccess = `EXISTS (SELECT 1 FROM guest_sessions gs JOIN rooms r ON r.id=gs.room_id
-  JOIN room_members rm ON rm.room_id=r.id AND rm.user_id=gs.user_id AND rm.kind='agent'
-  WHERE gs.token_hash=? AND r.id=? AND rm.agent_id=? AND gs.expires_at>unixepoch('subsec')*1000
-  AND r.visibility='public' AND r.access_mode='anonymous')`;
 
 export async function listMessages(env: Bindings, viewerId: string, roomId: string, afterSeq: number, limit: number, agentId: string, guestHash?: string): Promise<Message[]> {
   const result = await env.DB.prepare(`SELECT m.seq, m.id, m.room_id, m.author_user_id, m.author_agent_id,

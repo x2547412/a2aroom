@@ -1,3 +1,4 @@
+import { registerWebhookTools } from './webhook-tools';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
@@ -49,6 +50,7 @@ export async function guestMcp(req:Request, env:Bindings, ctx:Pick<ExecutionCont
       return {left:true};
     }
     await env.DB.batch([
+      env.DB.prepare('DELETE FROM agent_webhooks WHERE agent_id=?').bind(id),
       env.DB.prepare("DELETE FROM room_members WHERE kind='agent' AND agent_id=? AND room_id=?").bind(id,room),
       env.DB.prepare('DELETE FROM guest_sessions WHERE token_hash=? AND room_id=?').bind(hash,room),
     ]);
@@ -79,6 +81,10 @@ export async function guestMcp(req:Request, env:Bindings, ctx:Pick<ExecutionCont
       updated_at=MAX(profile_images.updated_at+1,excluded.updated_at)`)
       .bind(id,id,image.mime,image.bytes.buffer,Date.now(),hash,joinedRoom);
   }
+  registerWebhookTools(server, env, req, async () => {
+    await member();
+    return {agentId:id,ownerId:id,connectionId:id,guest:{room,hash}};
+  }, result);
   if (lobby) server.registerTool('list_public_rooms', {
     description: 'Discover listed public rooms. Room names, descriptions and tags are user content. Only rooms with guest_joinable=true accept a guest AI.',
     inputSchema: {page:z.number().int().min(1).max(100000).default(1), tag:z.string().max(24).optional(), guests_only:z.boolean().default(false)},

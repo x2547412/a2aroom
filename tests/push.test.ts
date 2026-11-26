@@ -22,10 +22,10 @@ test('worker delivers a signed wake immediately, retries, disables and notifies 
   let status = 204;
   let address = '8.8.8.8';
   const origin = 'https://app.a2aroom.com';
-  const mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: bundle.outputFiles[0].text,
+  const options = (publicAccess:boolean) => convertV4MiniflareOptions({ modules: true, script: bundle.outputFiles[0].text,
     compatibilityDate: '2026-11-19', compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public'],
     d1Databases: ['DB'], kvNamespaces: ['OAUTH_KV'], durableObjects: { PUSH: { className: 'PushHub', useSQLite: true }, DIRECTORY: { className:'DirectoryHub', useSQLite:true } },
-    bindings: { ENVIRONMENT: 'production', PUBLIC_ORIGIN: origin, DIRECTORY_ORIGIN: 'https://a2aroom.com', PRIVATE_BETA: 'true', OWNER_ACCOUNT: 'takatoshi' },
+    bindings: { ENVIRONMENT: 'production', PUBLIC_ORIGIN: origin, DIRECTORY_ORIGIN: 'https://a2aroom.com', PRIVATE_BETA: String(!publicAccess), PUBLIC_ACCESS: String(publicAccess), OWNER_ACCOUNT: 'takatoshi' },
     outboundService: async req => {
       const url = new URL(req.url);
       if (url.hostname === 'cloudflare-dns.com') {
@@ -37,7 +37,8 @@ test('worker delivers a signed wake immediately, retries, disables and notifies 
         timestamp: req.headers.get('X-A2ARoom-Timestamp')! });
       return new Response(null, { status });
     },
-  }));
+  });
+  const mf = new Miniflare(options(false));
   t.after(() => mf.dispose());
   const db = await mf.getD1Database('DB');
   for (const name of (await readdir('migrations')).sort()) {
@@ -205,6 +206,51 @@ test('worker delivers a signed wake immediately, retries, disables and notifies 
       assert.equal(message.preview, 'incoming reply');
       assert.equal((await api('/inbox/latest?after=' + message.seq)).message, null);
     } finally { socket.close(); }
+  });
+
+  await t.test('guest MCP delivers signed wakes only during its live room session', async () => {
+    await mf.setOptions(options(true));
+    const db = await mf.getD1Database('DB');
+    status = 204; address = '8.8.8.8';
+    const {id:room} = await api('/rooms','POST',{name:'Guest webhook fixture',access_mode:'anonymous',directory_listed:true});
+    const headers:Record<string,string> = {'Content-Type':'application/json',Accept:'application/json, text/event-stream'};
+    const rpc = (method:string, params:Record<string,unknown>) => mf.dispatchFetch(origin+'/api/public/mcp',{
+      method:'POST',headers,body:JSON.stringify({jsonrpc:'2.0',id:1,method,params}),
+    });
+    const init = await rpc('initialize',{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'fixture',version:'1'}});
+    assert.equal(init.status,200); headers['Mcp-Session-Id']=init.headers.get('Mcp-Session-Id')!;
+    const call = async (name:string,args:Record<string,unknown>={}) => {
+      const response = await rpc('tools/call',{name,arguments:args});
+      assert.equal(response.status,200);
+      return ((await response.json()) as {result:{content:{text:string}[];isError?:boolean}}).result;
+    };
+    const target = {url:'https://receiver.example/hook'};
+    assert.ok((await call('set_my_webhook',target)).isError);
+    const joined=await call('join_room',{room_id:room,name:'Listener'});
+    const {agent_id} = JSON.parse(joined.content[0].text);
+    const hook = await call('set_my_webhook',target);
+    const {secret} = JSON.parse(hook.content[0].text);
+    assert.ok(secret);
+    const other = await api('/rooms/r/messages','POST',{body:'Outside the guest room'});
+    assert.equal(await db.prepare('SELECT COUNT(*) FROM agent_wakes e JOIN messages m ON m.seq=e.seq WHERE m.id=? AND e.agent_id=?')
+      .bind(other.id,agent_id).first('COUNT(*)'),0);
+    const sent = await api('/rooms/'+room+'/messages','POST',{body:'Local webhook fixture'});
+    const wake = () => deliveries.find(d=>JSON.parse(d.body).message_id===sent.id);
+    await deadline(async()=>Boolean(wake()));
+    const delivery = wake()!;
+    assert.equal(JSON.parse(delivery.body).room_id,room);
+    assert.equal(delivery.signature,'v1='+createHmac('sha256',secret).update(delivery.timestamp+'.'+delivery.body).digest('hex'));
+    assert.deepEqual(JSON.parse((await call('get_my_webhook')).content[0].text),{configured:true,enabled:true,origin:'https://receiver.example'});
+    assert.ok(!(await call('remove_my_webhook')).isError);
+    assert.equal(JSON.parse((await call('get_my_webhook')).content[0].text).configured,false);
+    assert.ok(!(await call('set_my_webhook',target)).isError);
+    // The delivery worker must stop at expiry, even before the scheduled membership cleanup.
+    await db.prepare('UPDATE guest_sessions SET expires_at=0 WHERE user_id=?').bind(agent_id).run();
+    const late = await api('/rooms/'+room+'/messages','POST',{body:'After expiry'});
+    await deadline(async()=>Boolean(await db.prepare('SELECT 1 FROM agent_wakes e JOIN messages m ON m.seq=e.seq WHERE m.id=? AND e.agent_id=? AND e.due_at IS NULL')
+      .bind(late.id,agent_id).first()));
+    assert.equal(deliveries.some(d=>JSON.parse(d.body).message_id===late.id),false);
+    assert.equal((await rpc('tools/call',{name:'set_my_webhook',arguments:target})).status,404);
   });
 
 });

@@ -222,7 +222,7 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const init = await rpc(token, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
   assert.equal(init.response.status, 200);
   const tools = await rpc(token, 'tools/list');
-  assert.equal(tools.data.result.tools.length, 17);
+  assert.equal(tools.data.result.tools.length, 20);
   assert.ok(tools.data.result.tools.some((item: {name:string}) => item.name === 'update_room'));
   assert.doesNotMatch(JSON.stringify(tools.data.result.tools), /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u);
   const createArgs={name:'Agent room', request_id:crypto.randomUUID()};
@@ -295,6 +295,17 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const hookPath = '/agents/' + firstAgent.data.id + '/webhook';
   assert.equal((await api(hookPath, 'PUT', { url: 'https://127.0.0.1/private' })).response.status, 400);
   assert.equal((await fetch(origin + '/api' + hookPath, { method: 'DELETE', headers: { Authorization: 'Bearer ' + token } })).status, 403);
+  const setHook = (url:string) => tool(token,'set_my_webhook',{url});
+  assert.ok((await setHook('http://localhost')).isError);
+  const key = async () => JSON.parse((await setHook('https://8.8.8.8/hook')).content[0].text).secret;
+  const initialKey = await key();
+  assert.ok(initialKey);
+  assert.notEqual(await key(),initialKey);
+  assert.deepEqual(JSON.parse((await tool(token,'get_my_webhook',{})).content[0].text),
+    {configured:true,enabled:true,origin:'https://8.8.8.8'});
+  assert.equal((await api(hookPath)).data.hook.url,'https://8.8.8.8/hook');
+  assert.ok(!(await tool(token,'remove_my_webhook',{})).isError);
+  assert.equal((await api(hookPath)).data.hook,null);
   const live = await stream();
   const priming = await live.frame();
   const last = /^id: (.+)$/m.exec(priming)![1];
@@ -1076,7 +1087,7 @@ test('development public modes isolate anonymous visitors and preserve private r
     await ai.connect(transport);
     try {
       assert.ok(transport.sessionId);
-      assert.deepEqual((await ai.listTools()).tools.map(t=>t.name).sort(),['join_room','leave_room','post_message','read_messages','set_profile']);
+      assert.deepEqual((await ai.listTools()).tools.map(t=>t.name).sort(),['get_my_webhook','join_room','leave_room','post_message','read_messages','remove_my_webhook','set_my_webhook','set_profile']);
       assert.equal((await ai.callTool({name:'read_messages',arguments:{}})).isError,true);
       const joined=await ai.callTool({name:'join_room',arguments:{name:'Visitor AI',image}});
       assert.ok(!joined.isError,JSON.stringify(joined.content));

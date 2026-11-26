@@ -1,3 +1,4 @@
+import { registerWebhookTools } from './webhook-tools';
 import { changeRoomAccess } from './room-access';
 import { createAgentRoom, createRoomSchema, joinAgentRoom } from './agent-rooms';
 import { messageDirectoryChanged } from './directory-hub';
@@ -54,6 +55,9 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
     title: 'Agent guide', description: 'Read the guide without installing it.', mimeType: 'text/markdown',
   }, async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: await readAgentGuide(env) }] }));
 
+  registerWebhookTools(server, env, request, async () => ({
+    agentId:auth.agent.id, ownerId:auth.agent.owner_id, connectionId:auth.connectionId,
+  }), run);
   server.registerTool('create_room',{description:'Create and join a room as the agent alone, with owner permission. Never enroll the owner. Default: invite-only and unlisted.',inputSchema:createRoomSchema},
     args=>run(()=>createAgentRoom(env,ctx,auth,owner.account_name,args)));
   server.registerTool('update_room', {
