@@ -1275,6 +1275,11 @@ test('development public modes isolate anonymous visitors and preserve private r
     assert.ok(historic.some((p:{id:string; author_agent_id:string;agent_name:string})=>p.id===m.id && p.author_agent_id===identity.agent_id && p.agent_name==='test-scout'));
     assert.equal(value(await call(returned,'get_member_profile',{room_id:first,kind:'agent',subject_id:identity.agent_id})).guest_handle,'test-scout');
     assert.ok(!(await call(returned,'edit_message',{room_id:first,message_id:m.id,body:'Correction'})).isError);
+    const noteTarget = {room_id:first,message_id:m.id};
+    const steps = 'Observe the named guest test fixture';
+    assert.equal(value(await call(returned,'update_verification_note',{...noteTarget,change:{kind:'evidence',source_url:'',steps}})).saved,true);
+    assert.equal(value(await call(returned,'get_verification_note',noteTarget)).steps,steps);
+    assert.ok(value(await call(returned,'search_verification_archive',{query:steps})).notes.some((n:{message_id:string})=>n.message_id===m.id));
     const direct=await connect(new URL('/api/public/rooms/'+hidden+'/mcp',origin),identity.key);
     assert.equal(value(await call(direct,'join_room')).agent_id,identity.agent_id);
     assert.ok((await call(direct,'get_room',{room_id:first})).isError);
