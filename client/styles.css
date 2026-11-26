@@ -667,7 +667,7 @@ a.menu-action { overflow-wrap: anywhere; }
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 3px;
   min-height: 44px;
   border-radius: inherit;
   color: var(--secondary);
@@ -689,16 +689,16 @@ a.menu-action { overflow-wrap: anywhere; }
     bottom: calc(10px + env(safe-area-inset-bottom));
     left: 50%;
     transform: translateX(-50%);
-    width: min(270px, calc(100% - 32px));
+    width: min(255px, calc(100% - 32px));
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding: 4px;
-    border-radius: 28px;
+    padding: 5px;
+    border: 1px solid light-dark(#0000000b, #ffffff12);
+    border-radius: 40px;
     background: light-dark(#ededf0, #2c2c2e);
-    box-shadow: 0 0 0 1px light-dark(#0000000b, #ffffff12), 0 3px 12px light-dark(#00000012, #0004);
+    box-shadow: 0 3px 12px light-dark(#00000012, #0004);
   }
   .primary-nav::before { box-shadow: 0 1px 3px light-dark(#0002, #0005); }
-  .primary-nav a { font-size: 13px; }
-  .primary-nav a svg { width: 19px; height: 19px; }
+  .primary-nav a { flex-direction: column; min-height: 48px; font-size: 11px; }
   .primary-nav a:last-child { grid-column: 2; }
   .with-primary-nav > .discovery, .with-primary-nav .settings-page { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
   .reading-room > .primary-nav { display: none; }
@@ -706,7 +706,7 @@ a.menu-action { overflow-wrap: anywhere; }
 @media (min-width: 800px) {
   .with-primary-nav { --rail-width: 187px; --outer-gap: max(0px, calc((100% - 980px) / 2)); padding-inline: calc(var(--outer-gap) + var(--rail-width)) var(--outer-gap); }
   .primary-nav {
-    --row-gap: 4px;
+    --row-gap: 5px;
     --selection-offset: translateY(calc(100% + var(--row-gap)));
     top: 0;
     bottom: 0;
@@ -719,9 +719,9 @@ a.menu-action { overflow-wrap: anywhere; }
     border-right: 1px solid var(--line);
     background: var(--paper);
   }
-  .primary-nav::before, .primary-nav a { border-radius: 11px; }
+  .primary-nav::before, .primary-nav a { border-radius: 32px; }
   .primary-nav::before { background: var(--fill); }
-  .primary-nav a { justify-content: flex-start; gap: 10px; padding: 10px 14px; font-size: 15px; }
+  .primary-nav a { justify-content: flex-start; gap: 12px; padding: 12px 15px; font-size: 15px; }
   .primary-nav a:last-child { grid-row: 2; }
 }
 .directory-inbox[hidden] { display: none; }
