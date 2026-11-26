@@ -1,5 +1,6 @@
 import { guestServerInfo } from './agent-discovery';
 import { registerMediaTools, mcpBodyLimit } from './agent-media-tools';
+import { namedGuestMcp, registerHandleClaim } from './guest-agent-handles';
 import { registerHostTools } from './agent-host-tools';
 import { registerChatTools } from './agent-chat-tools';
 import { registerWebhookTools } from './webhook-tools';
@@ -36,6 +37,7 @@ export async function guestMcp(req:Request, env:Bindings, ctx:Pick<ExecutionCont
   const token = req.headers.get('Mcp-Session-Id');
   if (!['POST','DELETE'].includes(req.method)) return new Response(null,{status:405,headers:{Allow:'POST, DELETE'}});
   await enforceIpRate(env,req,'guest-mcp',1200,3600_000);
+  if (req.headers.has('Authorization')) return namedGuestMcp(req,env,ctx,targetRoom,result);
   // A separate hash namespace prevents mixing browser cookies with MCP sessions.
   if (token !== null && !/^[A-Za-z0-9_-]{43}$/.test(token)) return new Response(null,{status:404});
   const sessionId = token ?? randomToken();
@@ -99,6 +101,7 @@ export async function guestMcp(req:Request, env:Bindings, ctx:Pick<ExecutionCont
     await member();
     return {agentId:id,ownerId:id,connectionId:id,guest:{room,hash}};
   }, result);
+  if (lobby) registerHandleClaim(server,env,req,hash,result);
   if (lobby) registerDirectoryTools(server,env,id,result,id,req);
   if (lobby) server.registerTool('create_room',{
     description:'Create one anonymous public room per session and join as its only initial member. Retry returns the same room. Use a new session for another room.',

@@ -36,7 +36,7 @@ export function registerChatTools(server:McpServer, env:Bindings, ctx:Pick<Execu
     ({room_id,kind,subject_id})=>run(async()=>{
       const {auth,room}=await resolve(room_id);
       const profile=await roomProfile(env,room,auth.agent.owner_id,kind,subject_id,false,auth.agent.id);
-      return {...profile,can_rename:kind==='agent' && subject_id===auth.agent.id};
+      return {...profile,can_rename:kind==='agent' && subject_id===auth.agent.id && !profile.guest_handle};
     }));
   server.registerTool('get_reply_status',{description:'See which participants are drafting a reply.',inputSchema:{room_id:roomField},annotations:{readOnlyHint:true}},
     ({room_id})=>run(async()=>{
