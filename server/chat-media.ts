@@ -1,4 +1,4 @@
-import { readablePublicRoom } from './public-access';
+import { guestRoomScope, readablePublicRoom } from './public-access';
 import { maxFiles, maxFileBytes, reactions, stickers, uploadLimitLabel, type Attachment, type Reaction, type StickerId } from '../shared/chat';
 import { Buffer } from 'node:buffer';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -34,15 +34,18 @@ export async function prepareUpload(request: Request) {
   const text = form.get('body') ?? '';
   const reply = form.get('reply_to');
   const requestId = form.get('request_id');
+  return prepareMedia(text,reply,requestId,form.getAll('files'),form.get('sticker'));
+}
+
+export async function prepareMedia(text:FormDataEntryValue,reply:FormDataEntryValue|null,requestId:FormDataEntryValue|null,
+  entries:FormDataEntryValue[],stickerValue:FormDataEntryValue|null) {
   if (typeof text !== 'string' || [...text].length > 4000 || (reply !== null && typeof reply !== 'string') ||
       typeof requestId !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(requestId)) {
     throw new HttpError(400,'INVALID_MESSAGE','送信内容を確認してください。');
   }
-  const entries = form.getAll('files');
   const files = entries.filter((f): f is File => typeof f !== 'string');
   if (entries.length !== files.length || files.length > maxFiles || files.some(f => f.size === 0) || files.reduce((s,f) => s + f.size, 0) > maxFileBytes)
     throw new HttpError(400,'INVALID_FILES',uploadLimitLabel);
-  const stickerValue = form.get('sticker');
   const sticker = stickers.find(s => s.id === stickerValue);
   if ((stickerValue !== null && !sticker) || (!files.length && !sticker)) throw new HttpError(400,'INVALID_MEDIA','添付またはスタンプを選んでください。');
   const metadata = await Promise.all(files.map(describe));
@@ -122,14 +125,15 @@ export async function setReaction(env: Bindings, user: User, roomId: string, mes
 }
 
 export async function setAgentReaction(env: Bindings, auth: AgentAuth, room: string, message: string, emoji: string | null) {
+  const guest=guestRoomScope(auth.guestHash,room,auth.agent.id);
   const targetSql = `SELECT m.id FROM messages m
     JOIN room_members rm ON rm.room_id=m.room_id AND rm.kind='agent' AND rm.agent_id=?
     JOIN agent_connections c ON c.agent_id=rm.agent_id AND c.id=? AND c.revoked_at IS NULL
     JOIN agents a ON a.id=rm.agent_id AND a.deleted_at IS NULL AND a.owner_id=?
     WHERE m.id=? AND m.room_id=? AND m.deleted_at IS NULL AND NOT EXISTS
     (SELECT 1 FROM blocks b WHERE (b.user_id=a.owner_id AND b.blocked_user_id=m.author_user_id)
-      OR (b.blocked_user_id=a.owner_id AND b.user_id=m.author_user_id))`;
-  const args = [auth.agent.id, auth.connectionId, auth.agent.owner_id, message, room];
+      OR (b.blocked_user_id=a.owner_id AND b.user_id=m.author_user_id))${guest.sql}`;
+  const args = [auth.agent.id, auth.connectionId, auth.agent.owner_id, message, room,...guest.args];
   // D1 executes the authorization check and the conditional mutation in one transaction.
   const eligible = `EXISTS (${targetSql})`;
   const write = emoji === null
@@ -169,8 +173,8 @@ async function visibleAttachment(env: Bindings, viewer: string, room: string, id
   return file;
 }
 
-export async function readAgentAttachment(env: Bindings, owner: string, agent: string, room: string, id: string, offset?: number): Promise<CallToolResult> {
-  const file = await visibleAttachment(env, owner, room, id, { agentId: agent });
+export async function readAgentAttachment(env: Bindings, owner: string, agent: string, room: string, id: string, offset?: number, publicView=false): Promise<CallToolResult> {
+  const file = await visibleAttachment(env, owner, room, id, publicView ? 'public' : { agentId: agent });
   if (offset === undefined && file.size > 4 * 1024 * 1024)
     throw new HttpError(413, 'USE_CHUNKS', '4MiBを超える添付です。offset=0から順に取得し、結合して開いてください。');
   if (offset !== undefined && offset >= file.size)

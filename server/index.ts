@@ -1,3 +1,4 @@
+import { mcpBodyLimit } from './agent-media-tools';
 import { issueWorkspaceTicket, workspacePage, enterWorkspace, acceptWorkspace, moveTo } from './workspace';
 import { publicAccountPage } from './account-pages';
 import { configuredOwnerId } from './account-names';
@@ -31,14 +32,15 @@ const handleError: ErrorHandler<{Bindings: Bindings}> = (error,c) => {
   return c.json({ error: 'INTERNAL_ERROR', message: '処理できませんでした。時間をおいてお試しください。' }, 500);
 };
 app.onError(handleError);
-function isMediaUpload(path: string, method: string) {
-  return method === 'POST' && /^\/api\/(?:public\/)?rooms\/[^/]+\/media-messages$/.test(path);
+function requestLimit(path:string,method:string) {
+  if (method === 'POST' && /^\/(?:mcp|api\/public\/(?:rooms\/[^/]+\/)?mcp)\/?$/.test(path)) return mcpBodyLimit;
+  return method === 'POST' && /^\/api\/(?:public\/)?rooms\/[^/]+\/media-messages$/.test(path) ? maxUploadBody : 65_536;
 }
 const rootSite = new Hono<{ Bindings: Bindings }>();
 rootSite.onError(handleError);
 for (const router of [app, rootSite]) {
   router.use('/api/*', (c,next) => bodyLimit({
-    maxSize: isMediaUpload(c.req.path,c.req.method) ? maxUploadBody : 65_536,
+    maxSize: requestLimit(c.req.path,c.req.method),
     onError: ctx => ctx.json({ error: 'BODY_TOO_LARGE', message: '送信サイズの上限を超えています。' }, 413),
   })(c,next));
 }
@@ -248,7 +250,7 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     const length = Number(request.headers.get('content-length') ?? 0);
-    if (length > (isMediaUpload(path,request.method) ? maxUploadBody : 65_536)) return Response.json({ error: 'BODY_TOO_LARGE' }, { status: 413 });
+    if (length > (requestLimit(path,request.method))) return Response.json({ error: 'BODY_TOO_LARGE' }, { status: 413 });
     if (request.method === 'POST' && (path === '/oauth/register' || path === '/oauth/token')) {
       try { await enforceIpRate(env, request, path, path === '/oauth/register' ? 20 : 120, 60 * 60_000); }
       catch (error) {

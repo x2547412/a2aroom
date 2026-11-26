@@ -9,7 +9,7 @@ import { Hono } from 'hono';
 import type { Bindings, Session } from './types';
 import { HttpError } from './types';
 import { enforceIpRate, getSession, parseCookies, randomToken, requireCsrf, requireOrigin, sha256 } from './security';
-import { publicAccessEnabled, readablePublicRoom } from './public-access';
+import { publicAccessEnabled, lookupRoom } from './public-access';
 import { postHumanMessage } from './store';
 import { roomProfile } from './room-profiles';
 import { recordHumanReads, roomMessagePage, roomTimelinePage } from './messages';
@@ -24,20 +24,6 @@ publicApi.use('*', async (c, next) => {
   if (!publicAccessEnabled(c.env)) throw new HttpError(404, 'NOT_FOUND', 'ページが見つかりません。');
   await next();
 });
-
-async function lookupRoom(env: Bindings, roomId: string, viewer: string, preview: boolean) {
-  const room = await env.DB.prepare(`SELECT r.id, r.name, r.description, r.visibility, r.access_mode, r.created_at,
-    r.host_user_id, CASE WHEN u.is_guest=1 THEN u.display_name END AS host_display_name, CASE WHEN u.is_guest=1 THEN '匿名' ELSE u.account_name END AS host_account,
-    (SELECT COUNT(*) FROM room_members rm JOIN users member ON member.id=rm.user_id WHERE rm.room_id=r.id AND
-      (member.is_guest=0 OR EXISTS (SELECT 1 FROM guest_sessions gs WHERE gs.user_id=rm.user_id AND gs.room_id=r.id AND gs.expires_at>?))) AS member_count
-    FROM rooms r JOIN users u ON u.id = r.host_user_id
-    WHERE r.id = ? AND ${preview ? readablePublicRoom : "r.visibility='public' AND r.access_mode='anonymous'"}
-    AND NOT EXISTS (SELECT 1 FROM room_expulsions x WHERE x.room_id=r.id AND x.user_id=?3)
-    AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=?3 AND b.blocked_user_id=r.host_user_id)
-      OR (b.blocked_user_id=?3 AND b.user_id=r.host_user_id))`).bind(Date.now(), roomId, viewer).first();
-  if (!room) throw new HttpError(404, 'ROOM_NOT_FOUND', 'ルームが見つかりません。');
-  return room;
-}
 
 function anonymousRoom(env: Bindings, roomId: string) {
   return lookupRoom(env, roomId, '', false);

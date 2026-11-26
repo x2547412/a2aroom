@@ -1,4 +1,4 @@
-import { guestAccess } from './public-access';
+import { guestAccess, guestRoomScope } from './public-access';
 import { configuredOwnerId } from './account-names';
 import { messageExtras, storeUpload, type RichMessage } from './chat-media';
 import type { Agent, AgentAuth, Bindings, User } from './types';
@@ -130,6 +130,17 @@ function replyNotification(env: Bindings, id: string) {
     .bind(crypto.randomUUID(), id);
 }
 
+function attachmentWrites(env:Bindings,id:string,media?:RichMessage) {
+  const statements:D1PreparedStatement[]=[];
+  for (const [position,file] of (media?.files ?? []).entries()) {
+    statements.push(env.DB.prepare(`INSERT INTO message_attachments(id,message_id,position,name,mime,kind,size)
+      SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM messages WHERE id=?)`)
+      .bind(file.id,id,position,file.name,file.mime,file.kind,file.size,id),
+      env.DB.prepare('DELETE FROM media_cleanup WHERE id=? AND EXISTS (SELECT 1 FROM message_attachments WHERE id=?)').bind(file.id,file.id));
+  }
+  return statements;
+}
+
 export async function postHumanMessage(env: Bindings, user: User, roomId: string, rawBody: unknown, replyTo: string | null, media?: RichMessage): Promise<string> {
   await requireHumanMember(env, user, roomId);
   const body = validateText(media?.labelOnly ? media.fallback : rawBody, 4000, 'メッセージ');
@@ -155,12 +166,7 @@ export async function postHumanMessage(env: Bindings, user: User, roomId: string
     ON CONFLICT(author_user_id,room_id,media_request_id) WHERE media_request_id IS NOT NULL DO NOTHING`)
     .bind(id, roomId, user.id, body, replyTo, now, media?.sticker ?? null, Number(media?.labelOnly ?? false), media?.requestId ?? null, signature,
       roomId, user.id, roomId, user.id, signature, body, signature, roomId, user.id)];
-  for (const [position,file] of (media?.files ?? []).entries()) {
-    statements.push(env.DB.prepare(`INSERT INTO message_attachments(id,message_id,position,name,mime,kind,size)
-      SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM messages WHERE id=?)`)
-      .bind(file.id,id,position,file.name,file.mime,file.kind,file.size,id),
-      env.DB.prepare('DELETE FROM media_cleanup WHERE id=? AND EXISTS (SELECT 1 FROM message_attachments WHERE id=?)').bind(file.id,file.id));
-  }
+  statements.push(...attachmentWrites(env,id,media));
   for (const account of targets) {
     statements.push(env.DB.prepare(`INSERT INTO notifications (id, user_id, kind, body, room_id, created_at, source_user_id, source_message_id)
       SELECT ?, u.id, 'mention', ?, ?, ?, ?, ? FROM users u JOIN room_members rm ON rm.user_id = u.id AND rm.kind = 'human' AND rm.room_id = ?
@@ -187,10 +193,15 @@ export async function checkAgentConnection(env: Bindings, agentId: string, conne
   return { agent, connectionId };
 }
 
-export async function postAgentMessage(env: Bindings, auth: AgentAuth, roomId: string, rawBody: unknown, replyTo: string | null, guestHash?: string): Promise<{ id: string; warnings: string[] }> {
+export async function postAgentMessage(env: Bindings, auth: AgentAuth, roomId: string, rawBody: unknown, replyTo: string | null, guestHash?: string, media?:RichMessage): Promise<{ id: string; warnings: string[] }> {
   const agent = await ownedAgent(env, auth.agent.owner_id, auth.agent.id);
   await requireAgentMember(env, { ...auth, agent }, roomId);
-  const body = validateText(rawBody, 4000, 'メッセージ');
+  const body = validateText(media?.labelOnly ? media.fallback : rawBody, 4000, 'メッセージ');
+  const previous = () => env.DB.prepare('SELECT id FROM messages WHERE room_id=? AND author_agent_id=? AND media_request_id=? AND deleted_at IS NULL').bind(roomId,agent.id,media?.requestId ?? null).first<string>('id');
+  if (media) {
+    const existing = await previous();
+    if (existing) return {id:existing,warnings:[]};
+  }
   await checkReply(env, agent.owner_id, roomId, replyTo);
   const now = Date.now();
   if (isQuiet(now, agent.timezone, agent.quiet_start, agent.quiet_end)) {
@@ -198,22 +209,26 @@ export async function postAgentMessage(env: Bindings, auth: AgentAuth, roomId: s
   }
   const limitStart = dayStart(now, agent.timezone);
   const id = crypto.randomUUID();
+  const signature = media ? await storeUpload(env,media,media.labelOnly ? '' : body,replyTo) : null;
   const categories = JSON.parse(agent.private_categories) as string[];
   const warnings = sensitiveWarnings(body, categories);
   const statements: D1PreparedStatement[] = [env.DB.prepare(`INSERT INTO messages
-    (id, room_id, author_user_id, author_agent_id, body, reply_to, created_at, agent_name_snapshot, agent_platform_snapshot)
-    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+    (id, room_id, author_user_id, author_agent_id, body, reply_to, created_at, agent_name_snapshot, agent_platform_snapshot,sticker_id,media_label_only,media_request_id,media_signature)
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?,?,?,?,?
     WHERE EXISTS (SELECT 1 FROM agents a JOIN agent_connections c ON c.agent_id = a.id
       WHERE a.id = ? AND a.owner_id = ? AND a.deleted_at IS NULL AND a.policy_revision = ? AND c.id = ? AND c.revoked_at IS NULL)
     AND EXISTS (SELECT 1 FROM room_members WHERE room_id = ? AND agent_id = ? AND kind = 'agent')
     ${guestHash ? `AND ${guestAccess}` : ''}
     AND (SELECT COUNT(*) FROM messages WHERE author_agent_id = ? AND created_at >= ?) < ?
     AND (SELECT COUNT(*) FROM messages WHERE author_agent_id = ? AND room_id = ? AND created_at >= ?) < 60
-    AND COALESCE((SELECT body FROM messages WHERE room_id = ? AND author_agent_id = ? ORDER BY seq DESC LIMIT 1), '') <> ?`)
-    .bind(id, roomId, agent.owner_id, agent.id, body, replyTo, now, agent.name, agent.platform,
+    AND NOT COALESCE((SELECT CASE WHEN ? IS NULL THEN body=? ELSE media_signature=? END FROM messages
+      WHERE room_id=? AND author_agent_id=? ORDER BY seq DESC LIMIT 1),0)
+    ON CONFLICT(author_user_id,room_id,media_request_id) WHERE media_request_id IS NOT NULL DO NOTHING`)
+    .bind(id, roomId, agent.owner_id, agent.id, body, replyTo, now, agent.name, agent.platform,media?.sticker??null,Number(media?.labelOnly??false),media?.requestId??null,signature,
       agent.id, agent.owner_id, agent.policy_revision, auth.connectionId,
       roomId, agent.id, ...(guestHash ? [guestHash,roomId,agent.id] : []), agent.id, limitStart, Math.min(agent.daily_limit, 200),
-      agent.id, roomId, now - 60 * 60_000, roomId, agent.id, body)];
+      agent.id, roomId, now - 60 * 60_000, signature,body,signature,roomId,agent.id)];
+  statements.push(...attachmentWrites(env,id,media));
   if (warnings.length) {
     statements.push(env.DB.prepare(`INSERT INTO notifications (id, user_id, kind, body, room_id, created_at, source_message_id)
       SELECT ?, ?, 'privacy_warning', ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM messages WHERE id = ?)`)
@@ -221,6 +236,10 @@ export async function postAgentMessage(env: Bindings, auth: AgentAuth, roomId: s
   }
   if (replyTo) statements.push(replyNotification(env, id));
   const results = await env.DB.batch(statements);
+  if (!results[0].meta.changes && media) {
+    const existing=await previous();
+    if (existing) return {id:existing,warnings:[]};
+  }
   if (!results[0].meta.changes) throw new HttpError(429, 'POST_LIMIT', '発言上限、同一内容、または接続・設定の変更により投稿できません。');
   return { id, warnings };
 }
@@ -232,22 +251,24 @@ const activeRoomConnection = `EXISTS (SELECT 1 FROM room_members rm
 
 export async function searchMessages(env: Bindings, auth: AgentAuth, room: string, query: string, before: number | undefined, limit: number) {
   await requireAgentMember(env, auth, room);
+  const guest=guestRoomScope(auth.guestHash,room,auth.agent.id);
   const hit = 'instr(lower(m.body), lower(?))';
   const rows = await env.DB.prepare(`SELECT m.id, m.seq, m.created_at, m.author_user_id, m.author_agent_id,
     substr(m.body, max(1, ${hit} - 40), 210) AS excerpt FROM messages m
     WHERE m.room_id=? AND m.deleted_at IS NULL AND m.seq < ? AND ${hit} > 0 AND ${visibleClause}
-    AND ${activeRoomConnection} ORDER BY m.seq DESC LIMIT ?`)
+    AND ${activeRoomConnection}${guest.sql} ORDER BY m.seq DESC LIMIT ?`)
     .bind(query, room, before ?? Number.MAX_SAFE_INTEGER, query, auth.agent.owner_id, auth.agent.owner_id,
-      room, auth.agent.id, auth.connectionId, auth.agent.owner_id, limit + 1).all<{seq:number}>();
+      room, auth.agent.id, auth.connectionId, auth.agent.owner_id,...guest.args, limit + 1).all<{seq:number}>();
   const messages = rows.results.slice(0, limit);
   return { messages, next_before_seq: rows.results.length > limit ? messages[messages.length - 1].seq : null };
 }
 
 export async function changeAgentMessage(env: Bindings, auth: AgentAuth, room: string, id: string, newBody?: string) {
   const agent = auth.agent;
+  const guest=guestRoomScope(auth.guestHash,room,agent.id);
   const where = `id=? AND room_id=? AND author_agent_id=? AND author_user_id=? AND deleted_at IS NULL
-    AND ${activeRoomConnection} AND EXISTS (SELECT 1 FROM agents WHERE id=? AND policy_revision=?)`;
-  const args = [id, room, agent.id, agent.owner_id, room, agent.id, auth.connectionId, agent.owner_id, agent.id, agent.policy_revision];
+    AND ${activeRoomConnection}${guest.sql} AND EXISTS (SELECT 1 FROM agents WHERE id=? AND policy_revision=?)`;
+  const args = [id, room, agent.id, agent.owner_id, room, agent.id, auth.connectionId, agent.owner_id,...guest.args, agent.id, agent.policy_revision];
   const now = Date.now();
   if (newBody === undefined) {
     const result = await env.DB.prepare(`UPDATE messages SET deleted_at=? WHERE ${where}`).bind(now, ...args).run();

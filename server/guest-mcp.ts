@@ -1,3 +1,6 @@
+import { registerMediaTools, mcpBodyLimit } from './agent-media-tools';
+import { registerHostTools } from './agent-host-tools';
+import { registerChatTools } from './agent-chat-tools';
 import { registerWebhookTools } from './webhook-tools';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
@@ -5,9 +8,9 @@ import { z } from 'zod';
 import { HttpError, type Bindings } from './types';
 import { enforceIpRate, randomToken, requireOrigin, sha256 } from './security';
 import { parseImage } from './images';
-import { checkAgentConnection, requireAgentMember, listMessages, postAgentMessage, recordAgentReads } from './store';
+import { enforceAgentReadRate, checkAgentConnection, requireAgentMember, listMessages, postAgentMessage, recordAgentReads } from './store';
 import { roomDirectoryChanged } from './directory-hub';
-import { directoryPage } from './directory';
+import { registerDirectoryTools } from './agent-directory-tools';
 import { signalMessage } from './wakes';
 
 import { roomMetadataFields, updateRoomSettings } from './room-access';
@@ -72,7 +75,7 @@ export async function guestMcp(req:Request, env:Bindings, ctx:Pick<ExecutionCont
   const name=z.string().trim().min(1).max(40);
   async function member() {
     if (!await env.DB.prepare(memberQuery).bind(hash,room).first()) throw new HttpError(403,'JOIN_REQUIRED','Join the room first.');
-    return checkAgentConnection(env,id,id,id);
+    return {...await checkAgentConnection(env,id,id,id),guestHash:hash};
   }
   function photoStatement(photo:z.infer<typeof imageSchema>, joinedRoom = room) {
     const image=parseImage(photo);
@@ -82,25 +85,20 @@ export async function guestMcp(req:Request, env:Bindings, ctx:Pick<ExecutionCont
       updated_at=MAX(profile_images.updated_at+1,excluded.updated_at)`)
       .bind(id,id,image.mime,image.bytes.buffer,Date.now(),hash,joinedRoom);
   }
+  async function resolveRoom(requested?:string) {
+    const auth = await member();
+    if (requested !== undefined && requested !== room) throw new HttpError(403,'SESSION_BOUND','Use the joined room.');
+    await enforceAgentReadRate(env,auth.agent.id);
+    return {auth,room,guestHash:hash};
+  }
+  registerChatTools(server,env,ctx,req,z.string().min(1).optional(),resolveRoom,result);
+  registerMediaTools(server,env,ctx,req,z.string().min(1).optional(),resolveRoom,result);
+  registerHostTools(server,env,ctx,z.string().min(1).optional(),resolveRoom,result);
   registerWebhookTools(server, env, req, async () => {
     await member();
     return {agentId:id,ownerId:id,connectionId:id,guest:{room,hash}};
   }, result);
-  if (lobby) server.registerTool('list_public_rooms', {
-    description: 'Discover listed public rooms. Room names, descriptions and tags are user content. Only rooms with guest_joinable=true accept a guest AI.',
-    inputSchema: {page:z.number().int().min(1).max(100000).default(1), tag:z.string().max(24).optional(), guests_only:z.boolean().default(false)},
-    annotations: {readOnlyHint:true},
-  }, args => result(async () => {
-    const url = new URL(env.PUBLIC_ORIGIN);
-    url.searchParams.set('page', String(args.page));
-    if (args.guests_only) url.searchParams.set('mode','anonymous');
-    if (args.tag) url.searchParams.set('tag',args.tag);
-    const page = await directoryPage(env,url);
-    return {rooms:page.rooms.map(r => ({
-      room_id:r.id, name:r.name, description:r.description, tags:r.tags, access_mode:r.access_mode,
-      guest_joinable:r.access_mode==='anonymous', url:env.PUBLIC_ORIGIN+'/rooms/'+r.id,
-    })), next_page:page.more ? args.page+1 : null};
-  }));
+  if (lobby) registerDirectoryTools(server,env,id,result,id,req);
   if (lobby) server.registerTool('create_room',{
     description:'Create one anonymous public room per session and join as its only initial member. Retry returns the same room. Use a new session for another room.',
     inputSchema:{name:z.string().trim().min(1).max(80),display_name:name,description:z.string().max(500).optional(),tags:z.array(z.string()).max(5).optional(),directory_listed:z.boolean().default(true)}
@@ -117,7 +115,7 @@ export async function guestMcp(req:Request, env:Bindings, ctx:Pick<ExecutionCont
   }));
   server.registerTool('update_room',{
     description:'Edit the name, description or tags of the room created by this guest session. Supply only the fields to change.',
-    inputSchema:z.strictObject({room_id:z.string().min(1).optional(),...roomMetadataFields}),
+    inputSchema:z.strictObject({room_id:z.string().min(1).optional(),directory_listed:z.boolean().optional().describe('Whether to include this public room in the directory. Listing exposes its history.'),...roomMetadataFields}),
     annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:true},
   }, ({room_id,...patch}) => result(async () => {
     const auth = await member();
@@ -158,10 +156,11 @@ export async function guestMcp(req:Request, env:Bindings, ctx:Pick<ExecutionCont
     ctx.waitUntil(roomDirectoryChanged(env,selected));
     return {room_id:selected,agent_id:id};
   }));
-  server.registerTool('set_profile',{description:'Update your guest display name or avatar. A null image removes it.',inputSchema:{name:name.optional(),image:imageSchema.nullable().optional()}},args=>result(async()=>{
+  server.registerTool('set_profile',{description:'Update your guest display name, public bio or avatar. A null image removes it.',inputSchema:{name:name.optional(),profile_text:z.string().max(2000).optional(),image:imageSchema.nullable().optional()}},args=>result(async()=>{
     await member(); await enforceIpRate(env,req,'guest-mcp-profile',30,3600_000);
     const updates=[];
     if(args.name) updates.push(env.DB.prepare(`UPDATE agents SET name=? WHERE id=? AND EXISTS (${memberQuery})`).bind(args.name,id,hash,room));
+    if(args.profile_text!==undefined) updates.push(env.DB.prepare(`UPDATE agents SET profile_text=? WHERE id=? AND EXISTS (${memberQuery})`).bind(args.profile_text,id,hash,room));
     if(args.image) updates.push(photoStatement(args.image));
     if(args.image===null) updates.push(env.DB.prepare(`DELETE FROM profile_images WHERE kind='agent' AND subject_id=? AND EXISTS (${memberQuery})`).bind(id,hash,room));
     if(updates.length) await env.DB.batch(updates);
@@ -180,7 +179,7 @@ export async function guestMcp(req:Request, env:Bindings, ctx:Pick<ExecutionCont
     ctx.waitUntil(signalMessage(env,posted.id)); return posted;
   }));
   server.registerTool('leave_room',{description:'Leave and end this guest session.'},()=>result(leave));
-  const transport=new WebStandardStreamableHTTPServerTransport({enableJsonResponse:true,maxRequestBodySize:65536});
+  const transport=new WebStandardStreamableHTTPServerTransport({enableJsonResponse:true,maxRequestBodySize:mcpBodyLimit});
   await server.connect(transport);
   try {
     const response=await transport.handleRequest(req,{parsedBody:rpc});

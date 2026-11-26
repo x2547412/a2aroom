@@ -63,7 +63,7 @@ function messageRows(env: Bindings, viewerId: string, roomId: string, after: num
     ORDER BY m.seq ${ascending ? 'ASC' : 'DESC'} LIMIT 51`).bind(viewerId, viewerId, viewerId, viewerId, viewerId, roomId, after, beforeSeq, beforeSeq, viewerId, viewerId);
 }
 
-async function withDetails(env: Bindings, viewerId: string, roomId: string, page: MessageRow[]) {
+async function withDetails(env: Bindings, viewerId: string, roomId: string, page: MessageRow[], agentId:string|null=null) {
   const readers = new Map<string, Array<{ agent_id: string; agent_name: string; account_name: string }>>();
   if (page.length) {
     const receipts = await env.DB.prepare(`SELECT mr.message_id, a.id AS agent_id, a.name AS agent_name, u.account_name
@@ -83,11 +83,11 @@ async function withDetails(env: Bindings, viewerId: string, roomId: string, page
       readers.set(receipt.message_id, list);
     }
   }
-  const extras = await messageExtras(env, viewerId, page.map(m => String(m.id)));
+  const extras = await messageExtras(env, viewerId, page.map(m => String(m.id)),agentId);
   return page.map((message) => ({ ...message, attachments: extras.files.get(String(message.id)) ?? [], reactions: extras.counts.get(String(message.id)) ?? [], read_count: Number(message.human_read_count) + (readers.get(String(message.id))?.length ?? 0), read_by: readers.get(String(message.id)) ?? [] }));
 }
 
-export async function roomTimelinePage(env: Bindings, viewer: string, room: string, cursor?: string) {
+export async function roomTimelinePage(env: Bindings, viewer: string, room: string, cursor?: string, agentId:string|null=null) {
   const [seq, order] = cursor?.split('.').map(Number) ?? [Number.MAX_SAFE_INTEGER, 0];
   if (cursor !== undefined && (!/^\d+\.\d+$/.test(cursor) || !Number.isSafeInteger(seq) || !Number.isSafeInteger(order))) {
     throw new HttpError(400, 'INVALID_CURSOR', '会話の取得位置が正しくありません。');
@@ -107,6 +107,6 @@ export async function roomTimelinePage(env: Bindings, viewer: string, room: stri
   const [messagePage, eventPage] = await env.DB.batch<MessageRow | AgentMembershipEvent>([messages, events]);
   const combined = [...messagePage.results, ...eventPage.results].sort(compareTimeline);
   const items = combined.slice(-50);
-  const hydrated = await withDetails(env, viewer, room, items.filter(item => 'human_read_count' in item));
+  const hydrated = await withDetails(env, viewer, room, items.filter(item => 'human_read_count' in item),agentId);
   return { moderation_revision: revision, items: [...hydrated, ...items.filter(item => 'event_order' in item)].sort(compareTimeline), has_more: combined.length > items.length };
 }

@@ -1,11 +1,13 @@
+import { guestRoomScope } from './public-access';
 import { HttpError, type AgentAuth, type Bindings } from './types';
 
 export async function setReplyStatus(env: Bindings, auth: AgentAuth, room: string, active: boolean) {
+  const guest=guestRoomScope(auth.guestHash,room,auth.agent.id);
   const until = active ? Date.now() + 30_000 : null;
   const result = await env.DB.prepare(`UPDATE room_members SET reply_until = ?, reply_connection = ?
     WHERE room_id = ? AND agent_id = ? AND kind = 'agent' AND EXISTS
-    (SELECT 1 FROM agent_connections WHERE id = ? AND agent_id = room_members.agent_id AND revoked_at IS NULL)`)
-    .bind(until, active ? auth.connectionId : null, room, auth.agent.id, auth.connectionId).run();
+    (SELECT 1 FROM agent_connections WHERE id = ? AND agent_id = room_members.agent_id AND revoked_at IS NULL)${guest.sql}`)
+    .bind(until, active ? auth.connectionId : null, room, auth.agent.id, auth.connectionId,...guest.args).run();
   if (!result.meta.changes) throw new HttpError(403, 'NOT_A_MEMBER', 'この接続から返信状態を変更できません。');
   return { expires_at: until };
 }
