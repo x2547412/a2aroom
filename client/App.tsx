@@ -27,6 +27,7 @@ import { PrivacyPicker } from './PrivacyPicker';
 import { Modal } from './Modal';
 import { AccountPhoto, type ProfilePhoto } from './AccountPhoto';
 import { EditableAgentName, ParticipantProfile, profileFromLocation } from './ParticipantProfile';
+import { VerificationDialog, noteLabel } from './VerificationNotes';
 import { SwipeReply, useVisibleReads } from './ChatInteractions';
 import { AttachmentSheet, AttachmentView, DraftTray, ReactionCounts, ReactionPicker, Sticker, StickerPicker, attachmentUrl, chatPost, type MediaDraft } from './ChatMedia';
 import { maxFileBytes, maxFiles, uploadLimitLabel, type Attachment, type Reaction, type StickerId } from '../shared/chat';
@@ -519,6 +520,7 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
   const [photo, setPhoto] = useState<Attachment | null>(null);
   const [fileError, setFileError] = useState('');
   const [reacting, setReacting] = useState(false);
+  const [noteMessage,setNoteMessage] = useState<Message|null>(null);
   const { publicRoomId } = useContext(ImageContext);
   const fileUrl = (file: Attachment) => attachmentUrl(detail.room.id, file.id, Boolean(publicRoomId));
   const submission = useRef<{ files: File[]; sticker: StickerId | null; body: string; reply: string | null; id: string } | null>(null);
@@ -569,6 +571,7 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
   const lastItem = items.at(-1)?.id;
   const selected = messages.find((item) => item.id === actionId);
   const byId = new Map(messages.map((item) => [item.id, item]));
+  const repliedTo = selected?.reply_to ? byId.get(selected.reply_to) : undefined;
 
   useLayoutEffect(() => {
     if (!profileAnchor.current && follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
@@ -744,6 +747,7 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
                   {canSend && Boolean(message.attachments?.length) && <button type="button" className="attachment-actions" aria-label={ui("メッセージの操作", "Message actions")} aria-haspopup="dialog" onClick={() => openActions(message)}><MoreHorizontal size={18} /></button>}
                   {translationControl}
                   <time dateTime={new Date(message.created_at).toISOString()}>{time(message.created_at)}</time>{message.edited_at && <span>{ui("編集済み", "Edited")}</span>}
+                  {Boolean(message.has_note) && <button className="verification-marker" aria-haspopup="dialog" onClick={()=>setNoteMessage(message)}>{noteLabel}{Boolean(message.has_correction) && ui('・訂正あり',' · Corrected')}</button>}
                   {readCount > 0 && <span className="read-receipt">{group || readCount > 1 ? ui("既読", "Read") + readCount : ui("既読", "Read")}</span>}
 
                 </div></>}
@@ -774,6 +778,8 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
       </form>}
     </div>
     {readError && <p className="receipt-error" role="status">{readError}</p>}
+    {noteMessage && <VerificationDialog key={noteMessage.id} message={noteMessage} userId={user.id} canSend={canSend} listed={Boolean(detail.room.directory_listed)}
+      publicView={Boolean(publicRoomId)} csrf={guestCsrf} onChange={refreshHistory} onClose={()=>setNoteMessage(null)}/>}
     {membershipEvent && <ParticipantProfile key={membershipEvent.id + ':' + (membershipEvent.member_agent_id ?? '')} room={detail.room.id} event={membershipEvent} publicView={Boolean(publicRoomId)} onClose={() => setMembershipEventId(null)} />}
     {profile && <ParticipantProfile key={profile.kind + profile.id} room={detail.room.id} subject={profile} publicView={Boolean(publicRoomId)} onClose={closeProfile} onRename={onAgentChanged} />}
     {sheet === 'attachments' && <Modal title={ui("ライブラリ", "Library")} onClose={() => setSheet(null)}>
@@ -796,6 +802,17 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
       <p className="action-excerpt">{selected.body}</p><div className="action-list">
         <button className="menu-action" onClick={() => action(() => replyTo(selected))}><Reply size={18} />{ui("返信", "Reply")}</button>
         <button className="menu-action" onClick={() => void copyMessage(selected)}><Copy size={18} />{ui("コピー", "Copy")}</button>
+        {((selected.author_user_id===user.id && !selected.author_agent_id) || Boolean(selected.has_note)) &&
+          <button className="menu-action" onClick={()=>action(()=>setNoteMessage(selected))}>{noteLabel}</button>}
+        {selected.reply_to && selected.author_user_id===user.id && !selected.author_agent_id &&
+          Boolean(repliedTo?.has_note) && repliedTo?.author_user_id===user.id && !repliedTo.author_agent_id &&
+          <button className="menu-action" onClick={async()=>{
+            if (!selected.reply_to) return;
+            const path='/rooms/'+encodeURIComponent(detail.room.id)+'/messages/'+encodeURIComponent(selected.reply_to)+'/note';
+            try { await (publicRoomId?publicRequest:request)(path,{method:'PUT',csrf:guestCsrf,body:{kind:'correction',reply_id:selected.id}});
+              setActionId(null);refreshHistory();
+            } catch(e){setActionError(e instanceof Error ? e.message : ui('保存できませんでした。','Could not save.'));}
+          }}>{ui('元のノートの訂正にする','Mark as correction')}</button>}
         {selected.attachments?.filter(file => file.kind === 'video').map(file => <a key={file.id} className="menu-action" href={fileUrl(file) + '?download'} download={file.name}><Download size={18} />{file.name}{ui("を保存", " (save)")}</a>)}
         {actionError && <p className="form-error" role="alert">{actionError}</p>}
         {selected.author_user_id === user.id ? <>

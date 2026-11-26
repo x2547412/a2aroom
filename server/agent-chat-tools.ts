@@ -1,3 +1,4 @@
+import { registerVerificationTools } from './verification-tools';
 import { guestRoomScope } from './public-access';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
@@ -19,6 +20,7 @@ export type ToolRunner = (operation:()=>Promise<unknown>)=>Promise<Reply>;
 export function registerChatTools(server:McpServer, env:Bindings, ctx:Pick<ExecutionContext,'waitUntil'>, request:Request,
   roomField:z.ZodString | z.ZodOptional<z.ZodString>,
   resolve:(room?:string)=>Promise<{auth:AgentAuth;room:string}>, run:ToolRunner) {
+  registerVerificationTools(server,env,roomField,resolve,run);
   server.registerTool('read_room_timeline',{description:'Read the latest messages, receipts and membership events. Page backward with the oldest item’s seq.event_order (0 for a message).',
     inputSchema:{room_id:roomField,before:z.string().max(48).optional()},annotations:{readOnlyHint:true}},
     ({room_id,before})=>run(async()=>{

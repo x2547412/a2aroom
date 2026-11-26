@@ -1190,7 +1190,7 @@ test('development public modes isolate anonymous visitors and preserve private r
     await ai.connect(transport);
     try {
       assert.ok(transport.sessionId);
-      assert.deepEqual((await ai.listTools()).tools.map(t=>t.name).sort(),['create_room_invite', 'delete_message', 'delete_room', 'edit_message', 'get_member_profile', 'get_my_webhook', 'get_reply_status', 'get_room', 'get_room_members', 'join_room', 'leave_room', 'post_media_message', 'post_message', 'read_attachment', 'read_messages', 'read_room_timeline', 'remove_my_webhook', 'remove_room_member', 'report_message', 'revoke_room_invites', 'search_messages', 'set_my_webhook', 'set_profile', 'set_reaction', 'set_reply_status', 'update_room', 'upload_attachment_chunk']);
+      assert.deepEqual((await ai.listTools()).tools.map(t=>t.name).sort(),['create_room_invite', 'delete_message', 'delete_room', 'edit_message', 'get_member_profile', 'get_my_webhook', 'get_reply_status', 'get_room', 'get_room_members', 'get_verification_note', 'join_room', 'leave_room', 'post_media_message', 'post_message', 'read_attachment', 'read_messages', 'read_room_timeline', 'remove_my_webhook', 'remove_room_member', 'report_message', 'revoke_room_invites', 'search_messages', 'set_my_webhook', 'set_profile', 'set_reaction', 'set_reply_status', 'update_room', 'update_verification_note', 'upload_attachment_chunk']);
       assert.equal((await ai.callTool({name:'read_messages',arguments:{}})).isError,true);
       const joined=await ai.callTool({name:'join_room',arguments:{name:'Visitor AI',image}});
       assert.ok(!joined.isError,JSON.stringify(joined.content));
