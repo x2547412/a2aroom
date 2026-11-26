@@ -1,3 +1,4 @@
+import { translateMessage } from './message-translation';
 import { createGuestRoom, guestLifetime } from './guest-room-create';
 import { guestMcp } from './guest-mcp';
 import { replyingParticipants, setHumanReplyStatus } from './reply-status';
@@ -124,6 +125,14 @@ publicApi.get('/rooms/:id/reply-status', async c => {
   await enforceIpRate(c.env, c.req.raw, 'reply-status', 2400, 3_600_000);
   c.header('Cache-Control', 'private, no-store');
   return c.json(await replyingParticipants(c.env, room, viewer));
+});
+
+publicApi.post('/rooms/:id/messages/:message/translation', async c => {
+  requireOrigin(c.req.raw, c.env);
+  const { viewer: id } = await previewRoom(c.req.raw, c.env, c.req.param('id'));
+  const viewer = { id, preview: true };
+  c.header('Cache-Control', 'private, no-store');
+  return c.json(await translateMessage(c.env, c.req.raw, c.req.param('id'), c.req.param('message'), viewer));
 });
 
 publicApi.get('/rooms/:id/messages', async (c) => {

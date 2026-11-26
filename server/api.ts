@@ -1,3 +1,4 @@
+import { translateMessage } from './message-translation';
 import { pageSize } from '../shared/directory';
 import { updateRoomSettings } from './room-access';
 import { socialNames, socialServices, socialUrl, type SocialLinks } from '../shared/social-links';
@@ -465,6 +466,12 @@ api.get('/rooms/:id/reply-status', async c => {
   const viewer = user.id;
   c.header('Cache-Control', 'private, no-store');
   return c.json(await replyingParticipants(c.env, room, viewer));
+});
+
+api.post('/rooms/:id/messages/:message/translation', async c => {
+  const viewer = { id: c.get('user').id, preview: false };
+  c.header('Cache-Control', 'private, no-store');
+  return c.json(await translateMessage(c.env, c.req.raw, c.req.param('id'), c.req.param('message'), viewer));
 });
 
 api.get('/rooms/:id/messages', async (c) => {

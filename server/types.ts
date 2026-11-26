@@ -5,6 +5,7 @@ export type Bindings = {
   DIRECTORY: DurableObjectNamespace;
   DIRECTORY_ORIGIN?: string;
   DB: D1Database;
+  AI?: Ai;
   CHAT_MEDIA: R2Bucket;
   OAUTH_KV: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;

@@ -1,3 +1,4 @@
+import { MessageTranslation } from './MessageTranslation';
 import { RoomListRefresh } from './RoomListRefresh';
 import { IntroAgentInvite, introRoomId } from './IntroAgentInvite';
 import { ScrollItems, ScrollMore } from './ScrollPages';
@@ -727,11 +728,12 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
                   {Boolean(message.is_guest) && sender !== '匿名' && <span className="platform-label">{ui("匿名参加", "Guest")}</span>}
                   {agent && <span className="platform-label" title={ui("利用者が設定した接続環境", "Self-reported platform")}><PlatformIcon agentId={message.author_agent_id} fallback={false} />{message.platform}</span>}
                 </div>}
-                <SwipeReply onReply={canSend ? () => { replyTo(message); composerInput.current?.focus({ preventScroll: true }); } : undefined}>
+                <MessageTranslation key={JSON.stringify([message.edited_at, message.body, detail.room.access_mode, detail.room.directory_listed, user.id])} message={message} preview={Boolean(publicRoomId)}>
+                {(displayBody, translationControl) => <><SwipeReply onReply={canSend ? () => { replyTo(message); composerInput.current?.focus({ preventScroll: true }); } : undefined}>
                 {(message.sticker_id || !message.media_label_only || target) && <MessageBubble stickerOnly={Boolean(message.sticker_id && message.media_label_only && !target)} onActions={canSend ? () => openActions(message) : undefined}>
                   {target && <span className="reply-context"><Reply size={13} aria-label={ui("返信先", "Replying to")} /><span>{target.body}</span></span>}
                   {message.sticker_id && <Sticker id={message.sticker_id} />}
-                  {!message.media_label_only && message.body.split(/(@[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9-]+)?)/gi).map((part, i) => part.startsWith('@') ? <span className="mention" key={i}>{part}</span> : part)}
+                  {!message.media_label_only && displayBody.split(/(@[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9-]+)?)/gi).map((part, i) => part.startsWith('@') ? <span className="mention" key={i}>{part}</span> : part)}
                 </MessageBubble>}
                 {Boolean(message.attachments?.length) && <div className="message-attachments">
                   {message.attachments?.map(file => <AttachmentView file={file} key={file.id} url={fileUrl(file)} onPhoto={() => setPhoto(file)} />)}
@@ -740,10 +742,12 @@ function Chat({ refreshHistory, user, detail, items, focus, hasOlder, loadingOld
                 </SwipeReply>
                 <div className="message-meta">
                   {canSend && Boolean(message.attachments?.length) && <button type="button" className="attachment-actions" aria-label={ui("メッセージの操作", "Message actions")} aria-haspopup="dialog" onClick={() => openActions(message)}><MoreHorizontal size={18} /></button>}
+                  {translationControl}
                   <time dateTime={new Date(message.created_at).toISOString()}>{time(message.created_at)}</time>{message.edited_at && <span>{ui("編集済み", "Edited")}</span>}
                   {readCount > 0 && <span className="read-receipt">{group || readCount > 1 ? ui("既読", "Read") + readCount : ui("既読", "Read")}</span>}
 
-                </div>
+                </div></>}
+                </MessageTranslation>
               </div>
             </article>
           </div>;
