@@ -698,3 +698,13 @@ a.menu-action { overflow-wrap: anywhere; }
 @media (max-width: 440px) {
   .toolbar-actions:has(.agent-invite-trigger):has(button:nth-of-type(3)) .agent-invite-trigger span { display: none; }
 }
+
+
+html.room-list-scroll { overscroll-behavior-y: contain; }
+.app-shell.room-list-page { min-height: 100dvh; height: auto; overflow: visible; }
+.room-list-page .main-panel > .inbox { height: auto; overflow: visible; }
+.room-list-refresh {
+  position: fixed; z-index: 6; top: calc(env(safe-area-inset-top) + 12px); left: 50%; transform: translateX(-50%);
+  padding: 6px 14px; border: 1px solid var(--line); border-radius: 20px; background: var(--paper); color: var(--ink);
+  font-size: 13px; pointer-events: none;
+}
