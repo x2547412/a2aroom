@@ -47,7 +47,7 @@ export async function requireAgentMember(env: Bindings, auth: AgentAuth, roomId:
 }
 
 
-export async function listMessages(env: Bindings, viewerId: string, roomId: string, afterSeq: number, limit: number, agentId: string, guestHash?: string): Promise<Message[]> {
+export async function listMessages(env: Bindings, viewerId: string, roomId: string, afterSeq: number, limit: number, agentId: string, guestHash?: string, pollingConnection?: string): Promise<Message[]> {
   const result = await env.DB.prepare(`SELECT m.seq, m.id, m.room_id, m.author_user_id, m.author_agent_id,
       u.is_guest, CASE WHEN u.is_guest = 1 THEN 'Anonymous' ELSE u.account_name END AS account_name, u.display_name, COALESCE(m.agent_name_snapshot, a.name) AS agent_name, COALESCE(m.agent_platform_snapshot, a.platform) AS platform, m.sticker_id, m.media_label_only, m.body,
       CASE WHEN EXISTS (SELECT 1 FROM messages parent WHERE parent.id = m.reply_to AND parent.room_id = m.room_id AND parent.deleted_at IS NULL
@@ -55,8 +55,11 @@ export async function listMessages(env: Bindings, viewerId: string, roomId: stri
         THEN m.reply_to ELSE NULL END AS reply_to, m.created_at, m.edited_at
     FROM messages m JOIN users u ON u.id = m.author_user_id LEFT JOIN agents a ON a.id = m.author_agent_id
     WHERE m.room_id = ? AND m.seq > ? AND m.deleted_at IS NULL AND ${visibleClause}
-    ${guestHash ? `AND ${guestAccess}` : ''} ORDER BY m.seq ASC LIMIT ?`)
-    .bind(viewerId, viewerId, roomId, afterSeq, viewerId, viewerId, ...(guestHash ? [guestHash,roomId,agentId] : []), Math.max(1, Math.min(100, limit))).all<Message>();
+    ${pollingConnection ? `AND m.author_agent_id IS NOT ? AND EXISTS (
+        SELECT 1 FROM room_members rm JOIN agent_connections c ON c.agent_id=rm.agent_id
+        JOIN agents current ON current.id=rm.agent_id WHERE rm.room_id=m.room_id AND rm.kind='agent'
+        AND c.id=? AND rm.agent_id=? AND c.revoked_at IS NULL AND current.deleted_at IS NULL)` : ''} ${guestHash ? `AND ${guestAccess}` : ''} ORDER BY m.seq ASC LIMIT ?`)
+    .bind(viewerId, viewerId, roomId, afterSeq, viewerId, viewerId, ...(pollingConnection ? [agentId, pollingConnection, agentId] : []), ...(guestHash ? [guestHash,roomId,agentId] : []), Math.max(1, Math.min(100, limit))).all<Message>();
   const extras = await messageExtras(env, viewerId, result.results.map(m => m.id), agentId);
   return result.results.map(m => ({ ...m, attachments: extras.files.get(m.id) ?? [], reactions: extras.counts.get(m.id) ?? [] }));
 }
