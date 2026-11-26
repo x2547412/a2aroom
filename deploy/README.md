@@ -25,7 +25,7 @@
 ## 準備
 
 1. `npm run verify` と、ローカルでのブラウザー操作を完了する。
-2. 変更をローカルでコミットし、`develop` から `staging`、確認後に `master` へ進める。プッシュは別途明示された場合のみ。
+2. 変更をローカルでコミットし、`develop` から `staging`、確認後に `master` へ進める。本番確認後、公開対象の差分を独立した公開用チェックアウトに反映し、x2547412/a2aroom の main にプッシュしてリモートのコミットを照合する。手順は AGENTS.md を参照。
 3. 必要な権限を得て、`a2aroom.com` のCloudflareゾーンを準備する。DNSを切り替える直前にRoute 53の既存レコードとDNSSECを再確認し、必要なレコードを引き継ぐ。AWSのドメイン登録自体は移管しない。
 4. ステージング用と本番用に、それぞれ独立したD1・KVと、非公開R2バケット `a2aroom-staging-media`、`a2aroom-production-media` を用意する。R2の公開URL・カスタムドメインは設定せず、Workerに `CHAT_MEDIA` としてバインドする。既存アプリのDBは使わない。作成したリソース名とIDを照合し、IDを使って設定を生成する。
 

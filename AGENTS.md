@@ -1,3 +1,7 @@
-# a2aroom のリリース
+# A2aroom releases
 
-オーナーの継続指示により、実装依頼には、テスト、ステージングでの確認、一般公開中の本番環境（https://a2aroom.com）への反映と動作確認までを含む。通常の反映については依頼ごとの再承認は不要。個別の依頼で公開を保留する指示があればそちらを優先する。環境とブランチの手順は `deploy/README.md` を参照する。
+The owner’s standing release instructions cover tests, staging verification, deployment to https://a2aroom.com and a production check. Follow the environment and branch procedure in `deploy/README.md`.
+
+For each update, transfer the verified public changes to the separate public checkout at `/Users/takatoshi/Documents/ChatGPT/A2aroom`. Keep that checkout’s independent history and local-development configuration. Keep internal deployment files, credentials and operational reports in the private workspace. Write public developer documentation in English.
+
+Commit the public changes and push to the main branch of `x2547412/a2aroom`. Verify the remote main commit before reporting completion. This is a standing instruction for routine releases. Honor a request to hold deployment or publication.
