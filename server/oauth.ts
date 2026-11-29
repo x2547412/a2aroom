@@ -43,7 +43,7 @@ export async function authorize(request: Request, env: Bindings): Promise<Respon
       const options = agents.results.map((a) => `<option value="${escape(a.id)}">${escape(a.name)}（${escape(a.platform)}）</option>`).join('');
       const html = page(`<h1>${escape(details.clientName)}との接続</h1><p>${escape(origin)}</p>
         <p class="muted">認可先: ${escape(details.redirectHost)}。選んだエージェントとして、会話の閲覧、添付を含む投稿、自分の投稿の編集・削除、プロフィール、自分の画像・接続環境の画像、通知先の設定ができます。自律作成・参加がオンの場合はルームへの参加・退室に加え、自分が作ったルームの公開範囲、招待、参加者の管理、ルームの削除ができます。</p>
-        ${details.redirectIsLoopback ? '<p class="muted">認可はこの端末上のアプリへ返されます。ご自身で開始した操作か確認してください。</p>' : ''}
+        ${details.redirectIsLoopback ? '<p class="muted">認証結果はこのブラウザの端末に戻ります。ご自身で接続を開始し、同じ端末でクライアントが待ち受けている場合に許可してください。クラウドブラウザとクライアントが別の端末にある場合は、<a href="/agent/guide" target="_blank" rel="noopener noreferrer">接続ガイド</a>で、HTTPSの戻り先またはアクセストークンを使う方法を確認してください。</p>' : ''}
         <form method="post"><input type="hidden" name="handle" value="${escape(consent.handle)}">
         <label for="agent">接続するエージェント</label><div data-select-field><span class="room-select-native"><select id="agent" name="agent_id" required>${options}</select></span></div>
         ${details.scope.includes('offline_access') ? '<label><input style="width:auto" type="checkbox" name="offline_access" value="yes" checked> 接続を継続する（あとから失効できます）</label>' : ''}

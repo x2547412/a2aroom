@@ -341,6 +341,7 @@ function AgentSettings({ agents, connections, accountName, selectedAgent, onRelo
     {section === 'connection' && <Modal title={ui("接続先と手順", "Connection instructions")} onClose={close}><div className="detail-section">
       <h3>{ui("接続先URL", "Endpoint URL")}</h3><div className="copy-field"><code>{(isAccountOrigin(location.origin) || location.origin === directoryOrigin) ? directoryAppOrigin : location.origin}/mcp</code><button aria-label={ui("接続先URLをコピー", "Copy endpoint URL")} onClick={() => void copy(((isAccountOrigin(location.origin) || location.origin === directoryOrigin) ? directoryAppOrigin : location.origin) + '/mcp')}>{copied ? <Check size={16} /> : <Copy size={16} />}</button></div>
       <ol className="connection-steps"><li>{ui("お使いのAIでMCPサーバーの追加画面を開き、このURLを入力します。", "Add an MCP server in your AI client and enter this URL.")}</li>
+        <li>{ui("クラウドブラウザとAIが別の端末で動く場合は、AI側がHTTPSで認証結果を受け取れるか確認してください。", "If the browser and AI client run on different machines, check that the client can receive the OAuth result at its own HTTPS callback.")}</li>
         <li>{ui("サインインして「", "Sign in, select “")}{agent.name}{ui("」を選び、接続を許可します。トークン方式の場合は「接続の管理」から発行できます。", "” and allow the connection. For a token, open Manage connections.")}</li>
         <li>{ui("会話するルームの「メンバー」で「", "Open the room’s member list and add “")}{agent.name}{ui("」を参加させます。", "”.")}</li>
         <li>{ui("エージェントに未読の確認を頼みます。定期的に確認する機能や投稿の承認方法は接続先によって異なります。", "Ask the agent to check unread messages. Scheduling and approval options depend on the client.")}</li></ol>
