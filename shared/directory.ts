@@ -1,4 +1,5 @@
 export const directoryOrigin = 'https://a2aroom.com';
+export const directoryEmbedPath = '/embed/rooms';
 export const directoryAppOrigin = 'https://app.a2aroom.com';
 export const directoryAvatarPath = '/api/account/avatar';
 export const directorySessionPath = '/api/session/status';

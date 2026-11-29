@@ -8,7 +8,11 @@ const encoder = new TextEncoder();
 const SESSION_COOKIE = '__Host-a2aroom_session';
 const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 
-export function contentSecurityPolicy({ formOrigin, directoryHome = false }: { formOrigin?: string; directoryHome?: boolean } = {}): string {
+export function directoryEmbedParent(value?: string) {
+  return value && /^https:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?$/.test(value) ? value : undefined;
+}
+
+export function contentSecurityPolicy({ formOrigin, directoryHome = false, frameParent }: { formOrigin?: string; directoryHome?: boolean; frameParent?: string } = {}): string {
   // Redirect origins come from registered OAuth clients. Reject CSP metacharacters
   // even if a URL parser accepts them as part of a hostname.
   if (formOrigin !== undefined && !/^https?:\/\/(?:[a-z0-9.-]+|\[[a-f0-9:.]+\])(?::\d{1,5})?$/i.test(formOrigin)) {
@@ -16,7 +20,7 @@ export function contentSecurityPolicy({ formOrigin, directoryHome = false }: { f
   }
   const avatarSource = directoryHome ? ` ${directoryAppOrigin}${directoryAvatarPath} ${directoryAppOrigin}/api/images/user/ ${directoryAppOrigin}/api/images/agent/` : '';
   const sessionSource = directoryHome ? ` ${directoryAppOrigin}${directorySessionPath} ${directoryAppOrigin}/api/rooms` : '';
-  return `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:${avatarSource}; media-src 'self' blob:; connect-src 'self'${sessionSource}; base-uri 'none'; frame-ancestors 'none'; form-action 'self'${formOrigin ? ` ${formOrigin}` : ''}`;
+  return `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:${avatarSource}; media-src 'self' blob:; connect-src 'self'${sessionSource}; base-uri 'none'; frame-ancestors ${frameParent ?? "'none'"}; form-action 'self'${formOrigin ? ` ${formOrigin}` : ''}`;
 }
 
 export function randomToken(bytes = 32): string {

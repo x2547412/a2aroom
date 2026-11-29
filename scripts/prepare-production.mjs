@@ -41,7 +41,7 @@ const config = {
   d1_databases: [{ binding: 'DB', database_name: staging ? 'a2aroom-staging' : 'a2aroom-production', database_id: databaseId, migrations_dir: '../../migrations' }],
   r2_buckets: [{ binding: 'CHAT_MEDIA', bucket_name: `a2aroom-${target}-media` }],
   kv_namespaces: [{ binding: 'OAUTH_KV', id: kvId }],
-  vars: { ENVIRONMENT: 'production', PRIVATE_BETA: String(!publicAccess), PUBLIC_ACCESS: String(publicAccess), OWNER_ACCOUNT: 'takatoshi', PUBLIC_ORIGIN: `https://${hostname}`, ...(staging ? {} : { DIRECTORY_ORIGIN: 'https://a2aroom.com' }) },
+  vars: { DIRECTORY_EMBED_PARENT: 'https://foldline-studio.2f34af6fbca4.workers.dev', ENVIRONMENT: 'production', PRIVATE_BETA: String(!publicAccess), PUBLIC_ACCESS: String(publicAccess), OWNER_ACCOUNT: 'takatoshi', PUBLIC_ORIGIN: `https://${hostname}`, ...(staging ? {} : { DIRECTORY_ORIGIN: 'https://a2aroom.com' }) },
 };
 await mkdir('deploy/generated', { recursive: true });
 const destination = path.join('deploy/generated', staging ? 'wrangler.staging.jsonc' : 'wrangler.jsonc');

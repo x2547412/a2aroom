@@ -9,10 +9,23 @@ test('account subdomains expose only the current non-guest ID and its listed pub
   const bundle = await build({entryPoints:['server/index.ts'], write:false, bundle:true, format:'esm', platform:'browser', external:['cloudflare:*','node:*']});
   const worker = new Miniflare(convertV4MiniflareOptions({modules:true, script:bundle.outputFiles[0].text,
     compatibilityDate:'2026-11-19', compatibilityFlags:['nodejs_compat'], d1Databases:['DB'],
-    serviceBindings: { ASSETS: () => new Response('workspace application shell') },
-    bindings:{ENVIRONMENT:'production', PRIVATE_BETA:'false', PUBLIC_ACCESS:'true', OWNER_ACCOUNT:'takatoshi',
+    serviceBindings: { ASSETS: () => new Response('workspace application shell', {headers:{'Content-Type':'text/html; charset=utf-8'}}) },
+    bindings:{DIRECTORY_EMBED_PARENT:'https://studio.example.test', ENVIRONMENT:'production', PRIVATE_BETA:'false', PUBLIC_ACCESS:'true', OWNER_ACCOUNT:'takatoshi',
       PUBLIC_ORIGIN:'https://app.a2aroom.com', DIRECTORY_ORIGIN:'https://a2aroom.com'}}));
   t.after(() => worker.dispose());
+  const site = 'https://a2aroom.com';
+  for (const method of ['GET','HEAD']) {
+    const response = await worker.dispatchFetch(site + '/embed/rooms?screen=inbox', { method });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('Content-Security-Policy') ?? '', /frame-ancestors https:\/\/studio\.example\.test;/);
+    assert.equal(response.headers.get('X-Frame-Options'), null);
+  }
+  assert.equal((await worker.dispatchFetch('https://app.a2aroom.com/embed/rooms')).status, 404);
+  for (const path of ['/', '/account', '/privacy', '/embed/rooms/']) {
+    const response = await worker.dispatchFetch(site + path);
+    assert.match(response.headers.get('Content-Security-Policy') ?? '', /frame-ancestors 'none'/);
+    assert.equal(response.headers.get('X-Frame-Options'), 'DENY');
+  }
   const db = await worker.getD1Database('DB');
   for (const name of (await readdir('migrations')).sort()) {
     const statements = unstable_splitSqlQuery(await readFile('migrations/'+name,'utf8'));

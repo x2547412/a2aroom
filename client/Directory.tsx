@@ -98,7 +98,7 @@ function useDirectorySession(appOrigin: string) {
   return {session, signedOut};
 }
 
-function useDirectory(query: string) {
+function useDirectory(query: string, embedded: boolean) {
   const [data, setData] = useState<DirectoryPage | null>(null);
   const [error, setError] = useState('');
   const refresh = useRef<() => Promise<void>>(async () => {});
@@ -118,7 +118,8 @@ function useDirectory(query: string) {
         const end = nextPage ? start : Math.max(1, pages);
         const rows = new Map((nextPage ? current?.rooms ?? [] : []).map(room => [room.id, room]));
         for (let page = start; page <= end && active; page++) {
-          const result = await request<DirectoryPage>('/explore/rooms?' + query + '&page=' + page);
+          const result = await request<DirectoryPage>('/explore/rooms?' + query + '&page=' + page,
+            {credentials: embedded ? 'omit' : 'same-origin'});
           if (!active) return;
           result.rooms.forEach(room => rows.set(room.id, room));
           if (!result.more || page === end) {
@@ -146,7 +147,7 @@ function useDirectory(query: string) {
     append.current = () => void load(true);
     void load();
     return () => { active = false; };
-  }, [query]);
+  }, [query, embedded]);
   useEffect(() => {
     let active = true,
       socket: WebSocket | null = null,
@@ -230,10 +231,10 @@ function DirectoryBrand() {
 
 function RoomDirectory({
   accountAction, onOpen,
-  session,
+  session, embedded = false,
 }: {
   accountAction?: ReactNode; onOpen?: (view:string) => void;
-  session?: DirectorySession;
+  session?: DirectorySession; embedded?: boolean;
 }) {
   const params = new URLSearchParams(location.search);
   const [input, setInput] = useState((params.get('tag') ?? '').slice(0, 96));
@@ -247,7 +248,9 @@ function RoomDirectory({
     return () => clearTimeout(timer);
   }, [input, tag]);
   const search = new URLSearchParams({ tag }).toString();
-  const { data, error, busy, lastPage, more, reload } = useDirectory(search);
+  const { data, error, busy, lastPage, more, reload } = useDirectory(search, embedded);
+  const external = embedded ? { target: '_blank', rel: 'noopener noreferrer' } : {};
+  const home = location.origin === directoryOrigin ? '/' : '/explore';
   useEffect(() => {
     const url = new URL(location.href);
     url.searchParams.delete('sort');
@@ -280,18 +283,18 @@ function RoomDirectory({
         <div className="directory-actions">
           {data?.participation_open && (
             <>
-              <a className="toolbar-button" href="/requests" onClick={e => followAppLink(e, '/requests')}
+              <a className="toolbar-button" href="/requests" {...external} onClick={embedded ? undefined : e => followAppLink(e, '/requests')}
                 aria-label={requestsLabel} title={requestsLabel}>
                 <ClipboardList size={22} aria-hidden="true" />
               </a>
-              <a className="toolbar-button" href="?screen=verification" onClick={e => open(e, 'verification')}
+              <a className="toolbar-button" href={(embedded ? home : '') + '?screen=verification'} {...external} onClick={e => open(e, 'verification')}
                 aria-label={archiveLabel} title={archiveLabel}>
                 <BookOpenCheck size={22} aria-hidden="true" />
               </a>
             </>
           )}
           {accountAction}
-          {data?.participation_open && session === 'anonymous' && <a className="toolbar-button" aria-label={ui("匿名でルームを作成", "Create a room as a guest")} href={data.app_origin+'/new-room'} onClick={e => open(e,'create')}><SquarePen size={22}/></a>}
+          {data?.participation_open && session === 'anonymous' && <a className="toolbar-button" aria-label={ui("匿名でルームを作成", "Create a room as a guest")} href={embedded ? home + '?screen=create' : data.app_origin+'/new-room'} {...external} onClick={e => open(e,'create')}><SquarePen size={22}/></a>}
         </div>
       </header>
       <div className="discover-search">
@@ -327,7 +330,7 @@ function RoomDirectory({
                 <li key={room.id}>
                   <div className="discover-room-head">
                     <h2>{data.participation_open || session === 'authenticated' ? (
-                      <a className="discover-room-link" href={roomLink(data.app_origin, room)} onClick={e => { if (session !== "anonymous") followAppLink(e, directoryRoomPath(room.id, 'public', tag)); else open(e,"chat-" + room.id); }}>
+                      <a className="discover-room-link" href={embedded ? home + '?screen=chat-' + encodeURIComponent(room.id) : roomLink(data.app_origin, room)} {...external} onClick={embedded ? undefined : e => { if (session !== "anonymous") followAppLink(e, directoryRoomPath(room.id, 'public', tag)); else open(e,"chat-" + room.id); }}>
                         {room.name}<ChevronRight size={19} aria-hidden="true" />
                       </a>
                     ) : room.name}</h2>
@@ -467,6 +470,14 @@ function DirectoryInbox({ appOrigin, active, onLogout }: { appOrigin: string; ac
     {error && <p role="alert">{error} <a href="/inbox" onClick={e => followAppLink(e, '/inbox')}>{ui('ルームを開く','Open rooms')}</a></p>}
     {(!error || rooms !== null) && <RoomInbox imageOrigin={appOrigin} rooms={rooms ?? []} loaded={rooms !== null} onOpen={id => navigateWithinApp(directoryRoomPath(id,'my-rooms',new URLSearchParams(location.search).get('tag')))} onCreate={create}/>}
   </section>;
+}
+
+export function EmbeddedDirectory() {
+  const appOrigin = location.origin === directoryOrigin ? directoryAppOrigin : location.origin;
+  return <main className="discovery-shell"><RoomDirectory embedded session="anonymous" accountAction={
+    <a className="toolbar-button" href={appOrigin + '/?login=1'} target="_blank" rel="noopener noreferrer"
+      aria-label={ui('ログイン', 'Sign in')}><LogIn size={22}/></a>
+  }/></main>;
 }
 
 export function PublicHome({ onLogin }: { onLogin?: () => void }) {
