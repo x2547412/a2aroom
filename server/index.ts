@@ -6,7 +6,7 @@ import { cleanupMedia } from './chat-media';
 import { cleanupRateLimits } from './rate-limit-cleanup';
 import { cleanupExpiredHumanGuests } from './guest-cleanup';
 import { maxUploadBody } from '../shared/chat';
-import { directoryOrigin, directoryAppOrigin, directoryAvatarPath, directorySessionPath, publicRoomsUrl } from '../shared/directory';
+import { directoryEmbedPath, directoryOrigin, directoryAppOrigin, directoryAvatarPath, directorySessionPath, publicRoomsUrl } from '../shared/directory';
 export { DirectoryHub } from './directory-hub';
 import { directoryAsset, site } from './site-pages';
 import { isDirectoryHost, isDirectoryDeployment, publicAccessEnabled, stagingOrigin } from './public-access';
@@ -21,7 +21,7 @@ import { HttpError } from './types';
 import { externalLogin } from './external-login';
 import { api } from './api';
 import { authorize } from './oauth';
-import { contentSecurityPolicy, enforceIpRate, getSession, requireSecureTransport, sha256, validateHost } from './security';
+import { contentSecurityPolicy, directoryEmbedParent, enforceIpRate, getSession, requireSecureTransport, sha256, validateHost } from './security';
 import { handleMcp, mcpErrorMessage } from './mcp';
 import { checkAgentConnection } from './store';
 import { agentDiscovery } from './agent-discovery';
@@ -265,7 +265,15 @@ export default {
       }
     }
     const directory = isDirectoryHost(url, env);
-    const response = directory
+    const embedRequest = path === directoryEmbedPath;
+    const directoryEmbedHost = (directory && url.origin === directoryOrigin && publicMode) ||
+      (url.origin === env.PUBLIC_ORIGIN && (url.origin === stagingOrigin || env.ENVIRONMENT === 'development'));
+    const parent = directoryEmbedParent(env.DIRECTORY_EMBED_PARENT);
+    const serveEmbed = embedRequest && directoryEmbedHost && parent &&
+      (request.method === 'GET' || request.method === 'HEAD');
+    const response = embedRequest
+      ? (serveEmbed ? await env.ASSETS.fetch(new Request(new URL('/', url), {method: request.method})) : new Response('Not found', {status:404}))
+      : directory
       ? await rootSite.fetch(request,env,ctx)
       : personalApp ? await app.fetch(request, env, ctx) : await createProvider(env.PUBLIC_ORIGIN).fetch(request, env, ctx);
     if (response.webSocket) return response;
@@ -274,9 +282,16 @@ export default {
     const consentPage = path === '/authorize' && request.method === 'GET' && response.status === 200 && response.headers.get('Referrer-Policy') === 'same-origin';
     const directoryHome = directory && (path === '/' || path === '/explore' || workspacePage.test(path)) && (request.method === 'GET' || request.method === 'HEAD');
     headers.set('Referrer-Policy', consentPage || path === '/contact' ? 'same-origin' : 'no-referrer');
-    headers.set('X-Frame-Options', 'DENY');
+    const frameParent = serveEmbed && response.status === 200 && /^text\/html(?:;|$)/i.test(headers.get('Content-Type') ?? '')
+      ? parent : undefined;
+    if (frameParent) headers.delete('X-Frame-Options');
+    else headers.set('X-Frame-Options', 'DENY');
+    if (embedRequest) {
+      headers.set('Cache-Control', 'no-store');
+      headers.set('X-Robots-Tag', 'noindex');
+    }
     if (env.ENVIRONMENT === 'production') headers.set('Strict-Transport-Security', 'max-age=31536000');
-    headers.set('Content-Security-Policy', consentPage ? response.headers.get('Content-Security-Policy') ?? contentSecurityPolicy() : contentSecurityPolicy({ directoryHome }));
+    headers.set('Content-Security-Policy', consentPage ? response.headers.get('Content-Security-Policy') ?? contentSecurityPolicy() : contentSecurityPolicy({ directoryHome, frameParent }));
     if (pageRequest || inboxPage || loginFlow || path.startsWith('/api/') || path.startsWith('/oauth/')) headers.set('Cache-Control', 'no-store');
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   },

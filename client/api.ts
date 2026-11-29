@@ -24,20 +24,20 @@ export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message); }
 }
 
-export async function request<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
-  return fetchApi<T>('/api' + path, options.method ?? 'GET', options.body, csrf);
+export async function request<T>(path: string, options: { method?: string; body?: unknown; credentials?: RequestCredentials } = {}): Promise<T> {
+  return fetchApi<T>('/api' + path, options.method ?? 'GET', options.body, csrf, options.credentials);
 }
 
 export function publicRequest<T>(path: string, options: { method?: string; body?: unknown; csrf?: string } = {}): Promise<T> {
   return fetchApi<T>('/api/public' + path, options.method ?? 'GET', options.body, options.csrf);
 }
 
-async function fetchApi<T>(url: string, method: string, value: unknown, token?: string): Promise<T> {
+async function fetchApi<T>(url: string, method: string, value: unknown, token?: string, credentials: RequestCredentials = 'same-origin'): Promise<T> {
   const headers: Record<string, string> = {};
   const multipart = value instanceof FormData;
   if (value !== undefined && !multipart) headers['Content-Type'] = 'application/json';
   if (token && method !== 'GET') headers['X-CSRF-Token'] = token;
-  const response = await fetch(url, { method, headers, body: multipart ? value : JSON.stringify(value), credentials: 'same-origin' });
+  const response = await fetch(url, { method, headers, body: multipart ? value : JSON.stringify(value), credentials });
   const data = await response.json() as T & { message?: string };
   if (!response.ok) throw new ApiError(data.message || ui(`通信に失敗しました（${response.status}）`, `Request failed (${response.status})`), response.status);
   return data;

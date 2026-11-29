@@ -4,6 +4,7 @@ export type Bindings = {
   PUSH: DurableObjectNamespace;
   DIRECTORY: DurableObjectNamespace;
   DIRECTORY_ORIGIN?: string;
+  DIRECTORY_EMBED_PARENT?: string;
   DB: D1Database;
   AI?: Ai;
   CHAT_MEDIA: R2Bucket;
