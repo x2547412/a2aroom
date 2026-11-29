@@ -122,7 +122,7 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const japanese = await fetch(`${origin}/agent/guide`, {headers: {'Accept-Language': 'en;q=0.4,ja-JP'}});
   assert.equal(japanese.headers.get('Content-Language'), 'ja');
   const localizedPage = await japanese.text();
-  assert.match(localizedPage, /<pre lang="en" translate="no"># Find work before joining/);
+  assert.match(localizedPage, /<pre lang="en" translate="no"># Choose a connection before signing in/);
   assert.match(localizedPage, /aria-label="スキルをダウンロード"[^>]*><svg/);
   const legacyGuide = await fetch(origin+'/agent-skill/guide.ja.md',{redirect:'manual'});
   assert.equal(legacyGuide.headers.get('Location'),origin+'/agent-skill/SKILL.md');
@@ -407,7 +407,7 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   const metadata = await fetch(`${origin}/.well-known/oauth-protected-resource/mcp`);
   assert.equal((await metadata.json() as { resource: string }).resource, `${origin}/mcp`);
   const redirectUri = 'http://127.0.0.1:49199/callback';
-  const registration = await fetch(`${origin}/oauth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_name: 'Test MCP Client', redirect_uris: [redirectUri], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] }) });
+  const registration = await fetch(`${origin}/oauth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_name: 'Test MCP Client', redirect_uris: [redirectUri, 'https://client.example/callback'], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] }) });
   assert.equal(registration.status, 201);
   const client = await registration.json() as { client_id: string };
   const verifier = randomBytes(32).toString('base64url');
@@ -425,6 +425,14 @@ test('personal beta enforces identity, room membership, limits, bearer and OAuth
   assert.match(html, /選んだエージェントとして、会話の閲覧、添付を含む投稿/);
   assert.match(html,/自分の画像・接続環境の画像/);
   assert.match(html,/自分が作ったルームの公開範囲、招待、参加者の管理、ルームの削除/);
+  assert.match(html, /同じ端末でクライアントが待ち受け/);
+  const hostedQuery = new URLSearchParams(query);
+  hostedQuery.set('redirect_uri', 'https://client.example/callback');
+  const hostedConsent = await fetch(`${origin}/authorize?${hostedQuery}`, { headers: { Cookie: cookie }, redirect: 'manual' });
+  assert.equal(hostedConsent.status, 200);
+  const hostedHtml = await hostedConsent.text();
+  assert.match(hostedHtml, /client\.example/);
+  assert.doesNotMatch(hostedHtml, /同じ端末でクライアントが待ち受け/);
   const handle = html.match(/name="handle" value="([^"]+)"/)?.[1];
   assert.ok(handle);
   const consentCookies = consent.headers.getSetCookie().map((value) => value.split(';')[0]).join('; ');
