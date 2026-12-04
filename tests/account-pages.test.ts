@@ -137,7 +137,16 @@ test('account subdomains expose only the current non-guest ID and its listed pub
   assert.equal((await privateSession(root,cookie)).authenticated,false);
   assert.equal((await worker.dispatchFetch(root+'/api/account/profile',{method:'PATCH',
     headers:{Cookie:rootCookie,Origin:root,'Content-Type':'application/json'},body:'{}'})).status,403);
-  for (const path of ['/rooms/1','/account/profile','/account']) {
+  await t.test('directory inbox shell supports owner API access and keeps visitor room data private', async () => {
+    await db.prepare("INSERT INTO room_members(id,room_id,user_id,kind,joined_at) VALUES('member','3','1','human',1)").run();
+    const list = root + '/api/rooms?offset=0';
+    assert.equal((await worker.dispatchFetch(list)).status,401);
+    const rooms = await (await worker.dispatchFetch(list,{headers:{Cookie:rootCookie}})).json() as {rooms:{id:string}[]};
+    assert.ok(rooms.rooms.some(room => room.id === '3'));
+    assert.doesNotMatch(await (await worker.dispatchFetch(base+'/inbox')).text(),/Secret|workspace application shell/);
+    assert.doesNotMatch(listed,/Secret|workspace application shell/);
+  });
+  for (const path of ['/rooms/1','/account/profile','/account','/inbox','/inbox?compose=1']) {
     assert.equal(await (await worker.dispatchFetch(root+path)).text(), 'workspace application shell');
   }
   const logout=await worker.dispatchFetch(base+'/api/logout',{method:'POST',headers:{Cookie:cookie,Origin:base,'X-CSRF-Token':'csrf'}});

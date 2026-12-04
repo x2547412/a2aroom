@@ -525,7 +525,7 @@ a.menu-action { overflow-wrap: anywhere; }
 .discovery > footer .site-links { padding-bottom:0; }
 .discovery-head,.discover-room-head,.discover-room-foot,.discover-pages { display:flex; align-items:center; justify-content:space-between; gap:10px; }
 .discovery-head { margin:0 0 12px; }
-.discovery-head .directory-brand { display:flex; align-items:center; gap:9px; margin:0; font-size:24px; line-height:1.22; letter-spacing:-.045em; }
+.directory-brand { display:flex; align-items:center; gap:9px; margin:0; font-size:24px; line-height:1.22; letter-spacing:-.045em; }
 .brand-play { position: relative; display: grid; place-items: center; width: 44px; height: 44px; margin: -4px; padding: 0; border-radius: 10px; }
 .brand-play img { display: block; }
 .brand-frames { position: absolute; inset: 4px; background: url('/icons/brand-motion.webp') 0 0 / 800% 100% no-repeat; opacity: 0; pointer-events: none; }
@@ -769,7 +769,6 @@ a.menu-action { overflow-wrap: anywhere; }
   .primary-nav a { justify-content: flex-start; gap: 12px; padding: 12px 15px; font-size: 15px; }
   .primary-nav a:last-child { grid-row: 2; }
 }
-.directory-inbox[hidden] { display: none; }
 .directory-actions,.profile-summary { display:flex; align-items:center; gap:10px; }
 .directory-actions a { color:var(--ink); text-decoration:none; }
 @media (max-width: 399px) {
@@ -778,7 +777,7 @@ a.menu-action { overflow-wrap: anywhere; }
 @media (max-width: 374px) {
   .discovery-head { gap: 2px; }
   .discovery-head .directory-actions { gap: 0; }
-  .discovery-head .directory-brand { gap: 3px; font-size: 17px; }
+  .directory-brand { gap: 3px; font-size: 17px; }
 }
 .profile-summary { gap:18px; }
 .profile-summary strong,.profile-summary small { display:block; }
@@ -787,7 +786,6 @@ a.menu-action { overflow-wrap: anywhere; }
 
 .settings-links { margin-top:24px; }
 .settings-links a { color:var(--ink); text-decoration:none; }
-.directory-inbox > .inbox { height:auto; overflow:visible; padding:8px 0; }
 
 .directory-account-menu { position: relative; }
 .directory-account-menu .popover { z-index: 8; right: 0; left: auto; width: min(208px, 70vw); }

@@ -1,3 +1,5 @@
+import { DirectoryBrand } from './DirectoryBrand';
+import { forgetListPositions } from './list-position';
 import { newAgentPolicy } from '../shared/agent-policy';
 import { MessageTranslation } from './MessageTranslation';
 import { RoomListRefresh } from './RoomListRefresh';
@@ -12,7 +14,7 @@ import { GuestProfileForm, rememberedGuestName, rememberGuestName } from './Gues
 import { GuestRoomForm } from './GuestRoomForm';
 import { LanguageField } from './LanguageField';
 import { languageOptions, setting, locale, ui } from './language';
-import { isAccountOrigin, directoryOrigin, directoryAppOrigin, directoryRoomPath, roomDirectoryReturn, publicRoomsUrl } from '../shared/directory';
+import { isAccountOrigin, directoryOrigin, directoryAppOrigin, directoryRoomPath, hostListUrl, roomDirectoryReturn, publicRoomsUrl } from '../shared/directory';
 import { emptyTimeline, isMessage, prependTimeline, timelinePath, updateTimeline, type TimelineItem, type TimelinePage } from './timeline';
 import { MessageToast } from './MessageToast';
 import { RoomRoster } from './RoomRoster';
@@ -530,9 +532,11 @@ function MessageBubble({ children, onActions, stickerOnly = false }: { children:
 function linkedMessage(): MessageFocus | null {
   const room=location.pathname.match(/^\/rooms\/([\w-]+)$/)?.[1];
   const query=new URLSearchParams(location.search), message=query.get('message'), seq=Number(query.get('seq'));
-  return room && message && /^[\w-]{1,128}$/.test(message) && Number.isSafeInteger(seq) && seq>0 ? {room,message,replySeq:seq} : null;
+  if (!room || !message || !/^[\w-]{1,128}$/.test(message)) return null;
+  if (!query.has('seq')) return {room, message, seekById: true};
+  return Number.isSafeInteger(seq) && seq > 0 ? {room, message, replySeq:seq} : null;
 }
-type MessageFocus = { room: string; message: string; replySeq?: number };
+type MessageFocus = { room: string; message: string; replySeq?: number; seekById?: boolean };
 
 function Chat({ refreshHistory, user, detail, items, focus, onFocus, hasOlder, loadingOlder, onOlder, onSend, onReact, onAgentChanged, onRepliesRead, guestCsrf, onEdit, onDelete, onReport, onBlock, canSend = true, onJoin, accountJoin, joining = false }: { refreshHistory: () => void; focus?: MessageFocus | null; onFocus: (focus: MessageFocus) => void; user: User; detail: RoomDetail; items: TimelineItem[]; hasOlder: boolean; loadingOlder: boolean; onOlder: () => void; onSend: (body: string, replyTo: string | null, media?: MediaDraft) => Promise<boolean>; onReact: (message: Message, emoji: string | null) => Promise<void>; onAgentChanged?: (id: string, name: string) => void; onRepliesRead?: () => void; guestCsrf?: string; onEdit?: (message: Message, body: string) => void; onDelete?: (message: Message) => void; onReport?: (message: Message) => void; onBlock?: (message: Message) => void; canSend?: boolean; onJoin?: () => void; accountJoin?: boolean; joining?: boolean }) {
   const [body, setBody] = useState('');
@@ -641,8 +645,9 @@ function Chat({ refreshHistory, user, detail, items, focus, onFocus, hasOlder, l
   const first = items[0];
   const replyPage = useRef<{ focus: MessageFocus; cursor: string } | null>(null);
   const reachedFocus = useRef<MessageFocus | null>(null);
-  const needsReplyPage = focus !== reachedFocus.current && focus?.replySeq !== undefined && !targetLoaded && hasOlder && first &&
-    (first.seq > focus.replySeq || (first.seq === focus.replySeq && !isMessage(first)));
+  const seeking = focus && focus.room === detail.room.id && (focus.seekById || focus.replySeq !== undefined);
+  const needsReplyPage = seeking && focus !== reachedFocus.current && !targetLoaded && hasOlder && first &&
+    (focus.seekById || (focus.replySeq !== undefined && (first.seq > focus.replySeq || (first.seq === focus.replySeq && !isMessage(first)))));
   useEffect(() => {
     if (!needsReplyPage || loadingOlder || !focus) return;
     if (replyPage.current?.focus === focus && replyPage.current.cursor === first.id) return;
@@ -821,7 +826,7 @@ function Chat({ refreshHistory, user, detail, items, focus, onFocus, hasOlder, l
         }} /><button className="send-button" disabled={busy || !hasContent} aria-label={busy ? ui("送信中", "Sending") : ui("送信", "Send")} aria-busy={busy}><Send size={20} strokeWidth={1.9} /></button></div>
       </form>}
     </div>
-    {focus !== reachedFocus.current && focus?.replySeq !== undefined && !targetLoaded && <p className="receipt-error" role="status">{needsReplyPage && (loadingOlder || replyPage.current?.focus !== focus || replyPage.current.cursor !== first.id) ? ui("返信先を読み込み中…", "Loading original message…") : ui("返信先を表示できません。", "Original message unavailable.")}</p>}
+    {seeking && focus !== reachedFocus.current && !targetLoaded && <p className="receipt-error" role="status">{needsReplyPage && (loadingOlder || replyPage.current?.focus !== focus || replyPage.current.cursor !== first.id) ? ui("返信先を読み込み中…", "Loading original message…") : ui("返信先を表示できません。", "Original message unavailable.")}</p>}
     {readError && <p className="receipt-error" role="status">{readError}</p>}
     {requestMessage && <RequestEditor message={requestMessage} guest={Boolean(publicRoomId)} csrf={guestCsrf} onSaved={refreshHistory} onClose={()=>setRequestMessage(null)}/>}
     {noteMessage && <VerificationDialog key={noteMessage.id} message={noteMessage} userId={user.id} canSend={canSend} listed={Boolean(detail.room.directory_listed)}
@@ -1005,12 +1010,6 @@ export function PublicChat({ roomId, onBack, onLogin, onAccountJoin }: { roomId:
     <main className="main-panel">{error && <div className="global-error" role="alert"><span>{error}</span><button aria-label={ui("閉じる", "Close")} onClick={() => setError('')}><X size={16} /></button></div>}{unavailable ? <div className="welcome-panel"><h1>{ui("ルームを開けません", "Room unavailable")}</h1><p>{ui("参加にはログインまたは招待が必要な場合があります。", "You may need to sign in or receive an invitation.")}</p><button className="outline-button" onClick={onAccountJoin ? onBack : onLogin}>{onAccountJoin ? ui("戻る", "Back") : ui("ログイン", "Sign in")}</button></div> : room ? <Chat key={room.id} focus={focus} onFocus={setFocus} refreshHistory={() => void load().catch(cause => setError(String(cause)))} user={{ id: guest.active ? guest.user_id : '', account_name: ui("匿名", "Anonymous"), display_name: guest.active ? guest.display_name : null, email: '' }} detail={{ room, members: [] }} items={timeline.items} hasOlder={timeline.has_more} loadingOlder={loadingOlder} onOlder={() => void older()} onSend={send} onReact={react} guestCsrf={guest.active ? guest.csrf : undefined} canSend={guest.active} accountJoin={Boolean(onAccountJoin)} onJoin={onAccountJoin ? () => { setJoining(true); void onAccountJoin().catch(cause => setError(cause.message)).finally(() => setJoining(false)); } : openJoin} joining={joining} onReport={guest.active ? (message) => void report(message) : undefined} /> : <div className="loading-screen">{ui("読み込み中…", "Loading…")}</div>}</main></div></ImageContext.Provider>;
 }
 
-function hostListUrl() {
-  const host = new URLSearchParams(location.search).get('host_list');
-  return isAccountOrigin(location.origin) && host && /^[a-z0-9-]{3,32}$/.test(host)
-    ? 'https://' + host + '.a2aroom.com/' + (new URLSearchParams(location.search).get('from') === 'host-inbox' ? 'inbox' : '') : null;
-}
-
 function PublicApp({ initialRoom, onLogin }: { initialRoom: string | null; onLogin: () => void }) {
   const [roomId, setRoomId] = useState(initialRoom);
   useEffect(() => { const listener = () => setRoomId(location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null); window.addEventListener('popstate', listener); return () => window.removeEventListener('popstate', listener); }, []);
@@ -1021,7 +1020,13 @@ function PublicApp({ initialRoom, onLogin }: { initialRoom: string | null; onLog
   }, [redirectHome, directoryUrl]);
   if (location.pathname === '/new-room') return <GuestRoomForm/>;
   if (redirectHome) return null;
-  function back() { if (history.state?.fromAppPage) history.back(); else navigateWithinApp(hostListUrl() ?? roomDirectoryReturn(location.origin, location.search) ?? directoryUrl, true); }
+  function back() {
+    if (history.state?.fromAppPage) { history.back(); return; }
+    const hostList = hostListUrl(location.origin, location.search);
+    // The Worker renders the public host list for visitors, including on the current host.
+    if (hostList) { location.replace(hostList); return; }
+    navigateWithinApp(roomDirectoryReturn(location.origin, location.search) ?? directoryUrl, true);
+  }
   if (roomId) return <PublicChat key={roomId} roomId={roomId} onBack={back} onLogin={onLogin} />;
   return <PublicHome onLogin={onLogin}/>;
 }
@@ -1119,7 +1124,7 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [user?.id, tab, activeId, loadRooms, run]);
   useEffect(() => { if (!user || !activeId || tab !== 'rooms' || joinCandidate?.id === activeId) return; run(loadRoom(activeId)); const timer = window.setInterval(() => run(loadRoom(activeId)), 20_000); return () => window.clearInterval(timer); }, [user?.id, activeId, tab, joinCandidate?.id, loadRoom, run]);
-  useEffect(() => { const listener = () => { cancelJump(); const nextId = location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null; if (activeRoomRef.current !== nextId) setTimeline(emptyTimeline); activeRoomRef.current = nextId; setActiveId(nextId); setInviteCode(location.pathname.match(/^\/invite\/([^/]+)/)?.[1] ?? null); setAccountSection(accountSectionFromPath(location.pathname)); setSelectedAgent(agentIdFromPath(location.pathname)); setMembersOpen(null); setNewRoom(false); setAddingAgent(false); setError(''); setTab(tabFromPath(location.pathname)); setMenu(null); }; window.addEventListener('popstate', listener); return () => window.removeEventListener('popstate', listener); }, []);
+  useEffect(() => { const listener = () => { cancelJump(); const nextId = location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null; if (activeRoomRef.current !== nextId) setTimeline(emptyTimeline); activeRoomRef.current = nextId; setActiveId(nextId); setInviteCode(location.pathname.match(/^\/invite\/([^/]+)/)?.[1] ?? null); setAccountSection(accountSectionFromPath(location.pathname)); setSelectedAgent(agentIdFromPath(location.pathname)); setMembersOpen(null); setNewRoom(location.pathname === '/inbox' && new URLSearchParams(location.search).get('compose') === '1'); setFocus(linkedMessage()); setAddingAgent(false); setError(''); setTab(tabFromPath(location.pathname)); setMenu(null); }; window.addEventListener('popstate', listener); return () => window.removeEventListener('popstate', listener); }, []);
   useEffect(() => {
     if (!menu) return;
     toolbarRef.current?.querySelector<HTMLButtonElement>(`#menu-${menu} button`)?.focus({ preventScroll: true });
@@ -1136,23 +1141,24 @@ export function App() {
     return () => { document.removeEventListener('pointerdown', onPointerDown); document.removeEventListener('keydown', onKeyDown); };
   }, [menu]);
   function openRoom(id: string) { cancelJump();
+    const fromInbox = location.pathname.replace(/\/$/, '') === '/inbox';
+    const path = fromInbox ? directoryRoomPath(id, 'my-rooms') : '/rooms/' + encodeURIComponent(id);
     setMenu(null); setError(''); setInviteCode(null);
     if (id === activeId && tab === 'rooms') {
-      if (location.pathname !== `/rooms/${id}`) history.pushState({ fromInbox: location.pathname === '/inbox' }, '', `/rooms/${id}`);
+      if (location.pathname !== `/rooms/${id}`) history.pushState({ fromInbox }, '', path);
       if (detail?.room.id !== id) run(loadRoom(id));
       return;
     }
-    activeRoomRef.current = id; setTab('rooms'); setActiveId(id); setJoinCandidate(null); setDetail(null); setTimeline(emptyTimeline); history.pushState({ fromInbox: location.pathname === '/inbox' }, '', `/rooms/${id}`);
+    activeRoomRef.current = id; setTab('rooms'); setActiveId(id); setJoinCandidate(null); setDetail(null); setTimeline(emptyTimeline); history.pushState({ fromInbox }, '', path);
   }
   function navigatePage(path: string) {
     navigateWithinApp(path);
   }
   function openInbox() { cancelJump();
     setMenu(null); setError(''); setMembersOpen(null);
-    const returnUrl = hostListUrl() ?? roomDirectoryReturn(location.origin, location.search);
-    if (history.state?.fromAppPage) { history.back(); return; }
+    const returnUrl = hostListUrl(location.origin, location.search) ?? roomDirectoryReturn(location.origin, location.search);
+    if (history.state?.fromAppPage || history.state?.fromInbox) { history.back(); return; }
     if (returnUrl) { navigateWithinApp(returnUrl, true); return; }
-    if (history.state?.fromInbox) { history.back(); return; }
     activeRoomRef.current = null;
     setActiveId(null); setInviteCode(null); setDetail(null); setJoinCandidate(null); setTab('rooms');
     if (location.pathname !== '/inbox') history.pushState(null, '', '/inbox');
@@ -1197,6 +1203,7 @@ export function App() {
     cancelJump();
     await request('/logout', { method: 'POST' });
     setCsrf('');
+    forgetListPositions();
     if (location.origin === directoryOrigin) { navigateWithinApp('/', true); return; }
     if (isAccountOrigin(location.origin)) { location.replace(publicRoomsUrl(location.origin)); return; }
     setConfirmLogout(false);
@@ -1283,28 +1290,32 @@ export function App() {
   else if (joinCandidate && activeId === joinCandidate.id) content = <div className="welcome-panel"><RoomFaces room={joinCandidate} /><h1>{joinCandidate.name}</h1><p>{joinCandidate.host_account} · {accessLabel(joinCandidate.access_mode)}</p><button className="primary-button" onClick={() => void joinPublicRoom(joinCandidate.id)}>{ui("ルームに参加", "Join room")}</button></div>;
   else if (activeId) content = <div className="welcome-panel" role="status"><p>{error ? ui("会話を開けませんでした。", "Could not open the chat.") : ui("会話を読み込み中…", "Loading chat…")}</p></div>;
   else content = <><RoomListRefresh reload={() => loadRooms().catch(cause => setError(cause instanceof Error ? cause.message : ui("ルームを取得できませんでした。","Could not load rooms.")))}/>
-    <RoomInbox rooms={rooms} loaded={roomsLoaded} onOpen={openRoom} onCreate={createRoom} /></>;
+    <RoomInbox key={session.user.id} owner={session.user.id} rooms={rooms} loaded={roomsLoaded} onOpen={openRoom} onCreate={createRoom} /></>;
 
   return <ImageContext.Provider value={{ images, refresh: loadImages }}><div className={'app-shell with-primary-nav' + (atInbox ? ' room-list-page' : '') + (inRoom ? ' reading-room' : '')}>
     <PrimaryNavigation current={tab === 'rooms' ? 'rooms' : undefined} onNavigate={navigatePage}/>
     <header className={tab === 'account' ? 'app-bar settings-bar' : 'app-bar'} ref={toolbarRef}><div className="app-bar-inner">
       {!atInbox && <button type="button" className="toolbar-button back-to-rooms" aria-label={tab === 'account' && history.state?.fromAppPage ? ui("戻る", "Back") : (tab === 'account' && accountSection) || (tab === 'agents' && history.state?.fromSettings) ? ui("設定に戻る", "Back to settings") : tab === 'agents' && history.state?.fromAgentList ? ui("エージェント一覧に戻る", "Back to agents") : ui("ルームに戻る", "Back to rooms")} onClick={tab === 'account' && accountSection ? closeAccountSection : tab === 'agents' && (history.state?.fromSettings || history.state?.fromAgentList) ? () => history.back() : openInbox}><ChevronLeft size={24} /></button>}
-      {inRoom ? <button type="button" className="room-switch" aria-label={ui("メンバー", "Members")} disabled={!currentDetail} aria-haspopup="dialog" onClick={() => { setMenu(null); setMembersOpen('メンバー'); }}>
+      {atInbox ? <DirectoryBrand/> : inRoom ? <button type="button" className="room-switch" aria-label={ui("メンバー", "Members")} disabled={!currentDetail} aria-haspopup="dialog" onClick={() => { setMenu(null); setMembersOpen('メンバー'); }}>
         {currentRoom && <RoomFaces room={currentRoom} />}
         <span className="room-switch-copy"><strong>{currentRoom?.name || joinCandidate?.name || ui("ルーム", "Rooms")}</strong>
           {currentDetail && <small>{ui("メンバー", "Members")} {currentDetail.members.length}</small>}</span>
       </button> : tab === 'account' ? <h1 className="account-bar-title">{accountSection ? accountTitles[accountSection] : ui('設定', 'Settings')}</h1> : accountButton}
       <div className="toolbar-actions">
+        {atInbox && <button type="button" className="toolbar-button" aria-label={ui("アカウントメニュー","Account menu")} aria-expanded={menu === 'account'} aria-controls="menu-account" onClick={() => toggleMenu('account')}>
+          <Avatar name={session.user.display_name || session.user.account_name} subjectId={session.user.id} size="small"/>
+        </button>}
         {inRoom && publicAccess && currentDetail?.room.access_mode === 'anonymous' && currentDetail.room.id === introRoomId && <IntroAgentInvite/>}
         {inRoom ? <button type="button" className="toolbar-button" aria-label={ui("トーク設定", "Chat settings")} title={ui("トーク設定", "Chat settings")} aria-haspopup="dialog" disabled={!currentDetail} onClick={() => { setMenu(null); setMembersOpen('トーク設定'); }}><Settings2 size={23} /></button>
           : atInbox && <button type="button" className="toolbar-button" aria-label={ui("ルームを作成", "Create room")} title={ui("ルームを作成", "Create room")} onClick={createRoom}><SquarePen size={23} /></button>}
       </div>
-      {menu === 'agents' && <section className={'popover' + (inRoom ? ' popover-right' : '')} id="menu-agents" aria-label={ui("エージェント一覧", "Agent list")}>
+      {menu === 'agents' && <section className={'popover' + (inRoom || atInbox ? ' popover-right' : '')} id="menu-agents" aria-label={ui("エージェント一覧", "Agent list")}>
         <div className="popover-heading"><h2>{ui("エージェント", "Agents")}</h2><button className="icon-button" aria-label={ui("エージェントを追加", "Add agent")} onClick={addAgent}><Plus size={20} /></button></div>
         <div className="popover-list">{agents.length ? <ScrollItems items={agents}>{agent => <button className="menu-agent" key={agent.id} onClick={() => openAgent(agent.id)}><Avatar name={agent.name} agent subjectId={agent.id} /><span><strong>{agent.name}</strong><small>{agent.platform} · @{agent.handle}</small></span><ChevronRight size={16} /></button>}</ScrollItems> : <p className="popover-empty">{ui("エージェントはまだ登録されていません", "No agents yet")}</p>}</div>
       </section>}
-      {menu === 'account' && !inRoom && <section className="popover popover-account" id="menu-account" aria-label={ui("アカウントメニュー", "Account menu")}>
+      {menu === 'account' && !inRoom && <section className={'popover popover-account' + (atInbox ? ' popover-right' : '')} id="menu-account" aria-label={ui("アカウントメニュー", "Account menu")}>
           <div className="popover-account-head"><Avatar name={session.user.display_name || session.user.account_name} subjectId={session.user.id} /><strong>{session.user.display_name || session.user.account_name}</strong></div>
+          {atInbox && <button className="menu-action" onClick={() => navigatePage('/account/profile')}><UserRound size={18}/>{ui("プロフィール", "Profile")}</button>}
           <button className="menu-action" aria-controls="menu-agents" onClick={() => setMenu('agents')}><ContactRound size={18} />{ui("エージェント", "Agents")}</button>
           <button className="menu-action" onClick={() => { setMenu(null); navigatePage('/notifications'); }}><Bell size={18}/>{ui("通知", "Notifications")}{unreadNotices && <span className="inline-dot" role="img" aria-label={ui("未読", "Unread")}/>}</button>
           <button className="menu-action" onClick={() => selectTab('account')}><Settings2 size={18} />{ui("設定", "Settings")}</button>

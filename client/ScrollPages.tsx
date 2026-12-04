@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { ListPosition } from './list-position';
 import { pageSize } from '../shared/directory';
 import { ui } from './language';
 
@@ -25,10 +26,10 @@ export function ScrollMore({ load, busy = false, label = ui('続きを表示', '
   </button>;
 }
 
-export function ScrollItems<T extends {id?: string | number; blocked_user_id?: string}>({ items, children, loadPage, list = false }: {
-  items: T[]; children: (item: T) => ReactNode; loadPage?: (offset: number) => Promise<T[]>; list?: boolean;
+export function ScrollItems<T extends {id?: string | number; blocked_user_id?: string}>({ items, children, loadPage, position, list = false }: {
+  position?: ListPosition; items: T[]; children: (item: T) => ReactNode; loadPage?: (offset: number) => Promise<T[]>; list?: boolean;
 }) {
-  const [pages, setPages] = useState(1);
+  const [pages, setPages] = useState(position?.pages ?? 1);
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -74,6 +75,6 @@ export function ScrollItems<T extends {id?: string | number; blocked_user_id?: s
   let control: ReactNode;
   if (error) control = <><span role="alert">{error}</span><button type="button" className="scroll-more text-button" onClick={() => setAttempt(value => value + 1)}>{ui('再読み込み','Retry')}</button></>;
   else if (busy || (remote && more && combined.length < limit)) control = <span className="scroll-more" role="status">{ui('読み込み中…','Loading…')}</span>;
-  else if (more) control = <ScrollMore key={pages} load={() => setPages(pages + 1)}/>;
+  else if (more) control = <ScrollMore key={pages} load={() => { if (position) position.pages = pages + 1; setPages(pages + 1); }}/>;
   return <>{rows.slice(0, limit).map(children)}{control && (list ? <li>{control}</li> : control)}</>;
 }

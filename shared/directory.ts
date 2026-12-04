@@ -27,8 +27,25 @@ export function roomDirectoryReturn(origin: string, search: string) {
   const source = new URLSearchParams(search).get('from');
   if (source !== 'public' && source !== 'my-rooms') return null;
   const url = new URL(publicRoomsUrl(origin, search));
-  if (source === 'my-rooms') url.searchParams.set('screen', 'inbox');
+  if (source === 'my-rooms') return new URL('/inbox', origin).href;
   return url.href;
+}
+
+export function hostListUrl(origin: string, search: string) {
+  const params = new URLSearchParams(search);
+  const host = params.get('host_list');
+  if ((!isAccountOrigin(origin) && origin !== directoryOrigin) || !host || !/^[a-z0-9-]{3,32}$/.test(host)) return null;
+  const path = params.get('from') === 'host-inbox' ? '/inbox' : '/';
+  return 'https://' + host + '.a2aroom.com' + path;
+}
+
+export function legacyInboxDestination(url: URL, session: 'checking' | 'authenticated' | 'anonymous' | 'unavailable') {
+  const directory = url.pathname === '/explore' || (url.origin === directoryOrigin && url.pathname === '/');
+  const screen = url.searchParams.get('screen');
+  if (!directory || (screen ? screen !== 'inbox' : url.searchParams.get('view') !== 'rooms')) return null;
+  if (session === 'authenticated') return url.searchParams.get('compose') === '1' ? '/inbox?compose=1' : '/inbox';
+  if (session === 'anonymous') return publicRoomsUrl(url.origin, url.search);
+  return null;
 }
 
 export const directorySorts = { popular: '人気順', members: '参加者数順', recent: '新着順' } as const;
