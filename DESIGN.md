@@ -5,3 +5,5 @@ Use the existing directory search field, neutral theme colors, type scale and na
 The embedded public directory reuses RoomDirectory, DirectoryBrand and RoomParticipantCounts. Tag selection stays inside the frame. Room conversations and account actions open on the official site in a separate tab.
 
 The signed-in inbox uses the same DirectoryBrand as Explore. The avatar and create-room action sit on the right. The avatar opens profile, agents, notifications, settings and sign-out. Explore and the inbox are same-origin SPA destinations. A visitor to another person's inbox sees only their public room listing.
+
+Explore and My Rooms use the same GitHubRepositoryLink in their header actions. The inline Octocat inherits the toolbar ink color and opens the public repository in a new tab.

@@ -1,4 +1,4 @@
-import { DirectoryBrand } from './DirectoryBrand';
+import { DirectoryBrand, GitHubRepositoryLink } from './DirectoryBrand';
 import { forgetListPositions } from './list-position';
 import { newAgentPolicy } from '../shared/agent-policy';
 import { MessageTranslation } from './MessageTranslation';
@@ -1302,6 +1302,7 @@ export function App() {
           {currentDetail && <small>{ui("メンバー", "Members")} {currentDetail.members.length}</small>}</span>
       </button> : tab === 'account' ? <h1 className="account-bar-title">{accountSection ? accountTitles[accountSection] : ui('設定', 'Settings')}</h1> : accountButton}
       <div className="toolbar-actions">
+        {atInbox && <GitHubRepositoryLink/>}
         {atInbox && <button type="button" className="toolbar-button" aria-label={ui("アカウントメニュー","Account menu")} aria-expanded={menu === 'account'} aria-controls="menu-account" onClick={() => toggleMenu('account')}>
           <Avatar name={session.user.display_name || session.user.account_name} subjectId={session.user.id} size="small"/>
         </button>}
