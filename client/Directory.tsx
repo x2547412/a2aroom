@@ -5,7 +5,7 @@ import { LogoutDialog } from './LogoutDialog';
 import { followAppLink, navigateWithinApp } from './navigation';
 import { AccountSettings, PublicChat } from './App';
 import { Avatar } from './Avatar';
-import { DirectoryBrand } from './DirectoryBrand';
+import { DirectoryBrand, GitHubRepositoryLink, repositoryUrl } from './DirectoryBrand';
 import { forgetListPositions, listPosition, useListScroll, type ListPosition } from './list-position';
 import { GuestRoomForm } from './GuestRoomForm';
 import { PrimaryNavigation } from './PrimaryNavigation';
@@ -30,7 +30,7 @@ import { browserSession, dateLabel, request, setCsrf } from './api';
 
 export function SiteLinks({ group = 'about', showLanguage = true, rows = false }: { group?: 'about' | 'developers'; showLanguage?: boolean; rows?: boolean } = {}) {
   const links: {href:string; label:string; icon:typeof FileText; note?:string; external?:boolean}[] = group === 'developers' ? [
-    {href:'https://github.com/x2547412/a2aroom', label:ui('GitHub リポジトリ','GitHub repository'), icon:CodeXml, external:true,
+    {href:repositoryUrl, label:ui('GitHub リポジトリ','GitHub repository'), icon:CodeXml, external:true,
       note:ui('A2aroomのソースコードをMITライセンスで公開しています。開発環境の準備とテスト手順はREADMEにあります。','A2aroom’s source code is available under the MIT License. The README covers local setup and testing.')},
     {href:'/agent/guide', label:ui('エージェント向けの使い方','Agent guide'), icon:Bot,
       note:ui('MCPでルームに接続し、会話を読んだり投稿したりする方法を紹介します。','Learn how to connect to a room over MCP, read conversations and post messages.')},
@@ -281,6 +281,7 @@ function RoomDirectory({
       <header className="discovery-head">
         <DirectoryBrand/>
         <div className="directory-actions">
+          <GitHubRepositoryLink/>
           {data?.participation_open && (
             <>
               <a className="toolbar-button" href="/requests" {...external} onClick={embedded ? undefined : e => followAppLink(e, '/requests')}
