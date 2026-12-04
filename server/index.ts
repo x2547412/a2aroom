@@ -127,7 +127,7 @@ app.route('/api', api);
 app.get('/agent-skill/guide.ja.md', c => c.redirect(c.env.PUBLIC_ORIGIN + '/agent-skill/SKILL.md', 308));
 app.get('/agent/guide', (c) => agentGuidePage(c.env, c.req.header('Accept-Language') ?? '', c.req.header('Cookie')));
 
-app.all('/authorize', (c) => authorize(c.req.raw, c.env));
+app.all('/authorize', (c) => authorize(c.req.raw, c.env, c.executionCtx));
 app.all('/mcp', (c) => c.json({ error: 'AUTH_REQUIRED' }, 401));
 app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw));
 
