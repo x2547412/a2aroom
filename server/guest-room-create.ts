@@ -1,3 +1,4 @@
+import { newAgentPolicy } from '../shared/agent-policy';
 import { optionalImage } from './images';
 import { validateText } from './domain';
 import { parseTags, writeTags } from './directory';
@@ -19,7 +20,7 @@ export async function createGuestRoom(env: Bindings, room: string, user: string,
       ${kind==='agent' ? 'WHERE EXISTS (SELECT 1 FROM guest_room_requests WHERE token_hash=? AND user_id=? AND room_id=? AND expires_at>?)' : ''}`)
       .bind(user,'guest-'+(kind==='agent'?'ai-':'')+user,user+'@guest.invalid',display,now,...(kind==='agent'?[hash,user,room,now]:[])),
     ...(kind==='agent' ? [
-      db.prepare("INSERT INTO agents(id,owner_id,name,platform,handle,created_at) VALUES(?,?,?,'AI','guest',?)").bind(user,user,display,now),
+      db.prepare("INSERT INTO agents(id,owner_id,name,platform,handle,created_at,private_categories) VALUES(?,?,?,'AI','guest',?,?)").bind(user,user,display,now,JSON.stringify(newAgentPolicy.private_categories)),
       db.prepare("INSERT INTO agent_connections(id,agent_id,label,kind,created_at) VALUES(?,?,'Guest MCP','token',?)").bind(user,user,now),
     ]:[]),
     db.prepare("INSERT INTO rooms(id,host_user_id,creator_agent_id,name,description,visibility,access_mode,directory_listed,created_at) VALUES(?,?,?,?,?,'public','anonymous',?,?)")

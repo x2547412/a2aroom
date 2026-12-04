@@ -1508,3 +1508,120 @@ test('room media, stickers, ranges, reactions and deletion respect room visibili
   assert.equal((await fetch(origin + '/__scheduled')).status, 200);
   assert.equal(queue(), 0);
 });
+
+test('owner enrollment and policy consistency', {timeout:120_000}, async t => {
+  const fixture = await startFixture({publicAccess:true});
+  const { origin } = fixture;
+  t.after(async () => {
+    fixture.child.kill('SIGTERM');
+    if (fixture.child.exitCode === null) await new Promise(resolve => fixture.child.once('exit', resolve));
+    await rm(fixture.directory, {recursive:true,force:true});
+  });
+  const data = async (response: Response) => await response.json() as Record<string, any>;
+  const owner = seedSession(fixture,'owner');
+  const other = seedSession(fixture,'other');
+  async function dashboard(path: string, method='GET', body?: unknown, user=owner) {
+    return fetch(origin+'/api'+path, {method, headers:{Cookie:user.cookie,Origin:origin,'X-CSRF-Token':user.csrf,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  }
+  const mine = (await data(await dashboard('/rooms','POST',{name:'Private room',access_mode:'invite'}))).id;
+  const theirs = (await data(await dashboard('/rooms','POST',{name:'Other room',access_mode:'invite'},other))).id;
+  const local = 'http://127.0.0.1:41235/callback', hosted = 'https://client.example/callback';
+  const registration = await fetch(origin+'/oauth/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+    client_name:'Test client',redirect_uris:[local,hosted],token_endpoint_auth_method:'none',grant_types:['authorization_code','refresh_token'],response_types:['code'],
+  })});
+  assert.equal(registration.status,201);
+  const {client_id} = await data(registration);
+  async function consent(redirect_uri=local) {
+    const verifier = randomBytes(32).toString('base64url');
+    const query = new URLSearchParams({client_id,redirect_uri,response_type:'code',resource:origin+'/mcp',scope:'rooms offline_access',
+      code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',state:'fixture-state'});
+    const res = await fetch(origin+'/authorize?'+query,{headers:{Cookie:owner.cookie}});
+    assert.equal(res.status,200);
+    const html = await res.text();
+    const handle = html.match(/name="handle" value="([^"]+)"/)?.[1];
+    assert.ok(handle);
+    const cookies = [owner.cookie,...res.headers.getSetCookie().map(c=>c.split(';')[0])].join('; ');
+    const approve = (fields:Record<string,string>) => fetch(origin+'/authorize',{method:'POST',redirect:'manual',
+      headers:{Origin:origin,Cookie:cookies},body:new URLSearchParams({handle,decision:'approve',offline_access:'yes',...fields})});
+    async function exchange(code:string) {
+      const response = await fetch(origin+'/oauth/token',{method:'POST',body:new URLSearchParams({
+        grant_type:'authorization_code',code,code_verifier:verifier,redirect_uri,client_id,resource:origin+'/mcp',
+      })});
+      assert.equal(response.status,200);
+      return (await data(response)).access_token as string;
+    }
+    return {html,approve,exchange};
+  }
+  async function tool(token:string,name:string) {
+    const r = await fetch(origin+'/mcp',{method:'POST',headers:{...callHeaders,Authorization:'Bearer '+token},body:JSON.stringify({
+      jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:{}},
+    })});
+    assert.equal(r.status,200);
+    const {result}=await data(r); assert.ok(!result.isError);
+    return JSON.parse(result.content[0].text);
+  }
+  let token='', agentId='';
+  await t.test('#12 first agent can be created during consent; denial creates nothing',async()=>{
+    const denied=await consent();
+    assert.match(denied.html,/新規エージェントを作成/);
+    assert.equal((await denied.approve({agent_id:'new',new_name:'Cancelled',decision:'deny'})).status,302);
+    assert.equal((await data(await dashboard('/agents'))).agents.length,0);
+    const tx=await consent();
+    assert.match(tx.html,/data-policy="new"/);
+    const response=await tx.approve({agent_id:'new',new_name:'First',room_id:mine});
+    assert.equal(response.status,302);
+    const callback=new URL(response.headers.get('location')!);
+    assert.equal(callback.origin,new URL(local).origin);
+    token=await tx.exchange(callback.searchParams.get('code')!);
+    agentId=(await data(await dashboard('/agents'))).agents[0].id;
+    assert.equal((await tool(token,'get_my_policy')).name,'First');
+  });
+  await t.test('#13 manual delivery exchanges the same PKCE-bound grant and preserves state',async()=>{
+    const tx=await consent();const res=await tx.approve({agent_id:agentId,delivery:'manual'});
+    assert.equal(res.status,200);assert.equal(res.headers.get('location'),null);
+    assert.equal(res.headers.get('cache-control'),'no-store');assert.equal(res.headers.get('referrer-policy'),'no-referrer');
+    const html=await res.text();
+    assert.match(html,/id="state"[^>]+value="fixture-state"/);assert.match(html,/data-copy="code"/);
+    const code=html.match(/id="code"[^>]+value="([^"]+)"/)?.[1]; assert.ok(code);
+    assert.equal((await tool(await tx.exchange(code),'get_my_policy')).name,'First');
+    const https=await consent(hosted);
+    assert.doesNotMatch(https.html,/name="delivery"/);
+    assert.equal((await https.approve({agent_id:agentId,delivery:'manual'})).status,400);
+  });
+  await t.test('#14 new agents receive all predefined privacy categories',async()=>{
+    const {privacyLabels}=await import('../shared/agent-policy');
+    const cats=Object.keys(privacyLabels);
+    for(const key of ['school','credentials','payment','identity_documents']) assert.ok(cats.includes(key));
+    assert.deepEqual((await tool(token,'get_my_policy')).private_categories,cats);
+    const r=await dashboard('/agents','POST',{name:'Another',platform:'MCP',handle:'another',room_ids:[mine]});
+    assert.equal(r.status,201);const {id}=await data(r);
+    const a=(await data(await dashboard('/agents'))).agents.find((x:{id:string})=>x.id===id);
+    assert.deepEqual(a.private_categories,cats);assert.equal(a.daily_limit,20);
+    assert.match((await consent()).html,new RegExp('非公開カテゴリ'+cats.length+'件'));
+  });
+  await t.test('#15 scoped, idempotent enrollment in a hosted invite-only room',async()=>{
+    const options=await data(await dashboard('/agent-room-options'));
+    assert.deepEqual(options.rooms.map((r:{id:string})=>r.id),[mine]);
+    const rooms=await tool(token,'list_my_rooms'); assert.ok(JSON.stringify(rooms).includes(mine));
+    const tx=await consent(); assert.ok(!tx.html.includes(theirs));
+    assert.equal((await tx.approve({agent_id:'new',new_name:'Invalid',room_id:theirs})).status,403);
+    assert.equal((await tx.approve({agent_id:agentId,room_id:mine})).status,302);
+    const agents=(await data(await dashboard('/agents'))).agents;
+    assert.equal(agents.length,2);
+    const info=await data(await dashboard('/rooms/'+mine));
+    assert.equal(info.members.filter((m:{kind:string})=>m.kind==='agent').length,2);
+  });
+  await t.test('#16 stale editor cannot overwrite a later policy; dashboard and existing MCP connection agree',async()=>{
+    const read = async () => (await data(await dashboard('/agents'))).agents.find((a:{id:string})=>a.id===agentId);
+    const old=await read();
+    for (const mode of ['all','selective']) {
+      const previous=await read();
+      const desired={mode,daily_limit:200,private_categories:['school','custom']};
+      assert.equal((await dashboard('/agents/'+agentId,'PATCH',{...desired,policy_revision:previous.policy_revision})).status,200);
+      assert.equal((await dashboard('/agents/'+agentId,'PATCH',{mode:'selective',policy_revision:old.policy_revision})).status,409);
+      const api=await read(),mcp=await tool(token,'get_my_policy');
+      for(const field of ['mode','daily_limit','private_categories','policy_revision']) assert.deepEqual(mcp[field],api[field]);
+      assert.equal(mcp.mode,mode);
+    }
+  });
+});

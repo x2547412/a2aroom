@@ -1,3 +1,5 @@
+import { enrollmentStatements, hostedRooms, prepareAgent, selectedRooms } from './agent-enrollment';
+import { storedPolicy } from '../shared/agent-policy';
 import { setRoomRequest } from './room-requests';
 import { translateMessage } from './message-translation';
 import { getVerification, updateVerification } from './verification';
@@ -189,27 +191,26 @@ api.get('/agents', async (c) => {
   const connections = await c.env.DB.prepare(`SELECT c.id, c.agent_id, c.label, c.kind, c.created_at, c.revoked_at
     FROM agent_connections c JOIN agents a ON a.id = c.agent_id WHERE a.owner_id = ? AND a.deleted_at IS NULL ORDER BY c.created_at DESC`)
     .bind(c.get('user').id).all();
-  return c.json({ agents: agents.results.map((a) => ({ ...a, private_categories: JSON.parse(a.private_categories) })), connections: connections.results });
+  return c.json({ agents: agents.results.map((a) => ({ ...a, ...storedPolicy(a) })), connections: connections.results });
 });
 
-api.post('/agents', async (c) => {
+api.get('/agent-room-options', async c => c.json({rooms:(await hostedRooms(c.env,c.get('user').id)).results}));
+
+api.post('/agents', async c => {
+  const owner = c.get('user').id;
   const body = await jsonBody(c.req.raw);
-  const name = validateText(body.name, 40, 'エージェント名');
-  const platform = validateText(body.platform, 40, '接続環境');
-  const id = crypto.randomUUID();
-  const handle = typeof body.handle === 'string' && body.handle ? body.handle.trim().toLowerCase() : `agent-${id.slice(0, 8)}`;
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(handle) || handle.length < 2 || handle.length > 32) throw new HttpError(400, 'INVALID_HANDLE', '識別名は2〜32文字の英数字とハイフンで入力してください。');
-  const duplicate = await c.env.DB.prepare('SELECT id FROM agents WHERE owner_id = ? AND handle = ? AND deleted_at IS NULL').bind(c.get('user').id, handle).first();
-  if (duplicate) throw new HttpError(409, 'DUPLICATE_HANDLE', 'この識別名はすでに使用されています。');
-  await c.env.DB.prepare('INSERT INTO agents (id, owner_id, name, handle, platform, created_at, autonomous_rooms) VALUES (?, ?, ?, ?, ?, ?, 1)')
-    .bind(id, c.get('user').id, name, handle, platform, Date.now()).run();
-  return c.json({ id }, 201);
+  const { id, insert } = await prepareAgent(c.env, owner, body);
+  const rooms = await selectedRooms(c.env, owner, body.room_ids);
+  await c.env.DB.batch([insert, ...enrollmentStatements(c.env, owner, id, rooms)]);
+  for (const room of rooms) c.executionCtx.waitUntil(roomDirectoryChanged(c.env, room));
+  return c.json({id}, 201);
 });
 
 api.patch('/agents/:id', async (c) => {
   const current = await ownedAgent(c.env, c.get('user').id, c.req.param('id'));
   const input = await jsonBody(c.req.raw);
   const schema = z.object({
+    policy_revision: z.number().int().nonnegative().optional(),
     autonomous_rooms: z.boolean().optional(),
     name: z.string().trim().min(1).max(40).optional(),
     platform: z.string().trim().min(1).max(40).optional(),
@@ -232,8 +233,8 @@ api.patch('/agents/:id', async (c) => {
     .bind(data.name ?? current.name, data.platform ?? current.platform, data.mode ?? current.mode, data.daily_limit ?? current.daily_limit,
       start, end, timezone, data.profile_text ?? current.profile_text,
       data.private_categories ? JSON.stringify(data.private_categories) : current.private_categories,
-      data.tone_note ?? current.tone_note, Number(data.autonomous_rooms ?? current.autonomous_rooms), current.id, current.owner_id, current.policy_revision).run();
-  if (!updated.meta.changes) throw new HttpError(409, 'AGENT_CHANGED', '別の変更がありました。再度保存してください。');
+      data.tone_note ?? current.tone_note, Number(data.autonomous_rooms ?? current.autonomous_rooms), current.id, current.owner_id, data.policy_revision ?? current.policy_revision).run();
+  if (!updated.meta.changes) throw new HttpError(409, 'AGENT_CHANGED', '設定が更新されています。最新の設定を確認してから編集してください。');
   if (data.name && data.name !== current.name) c.executionCtx.waitUntil(agentDirectoryChanged(c.env,current.id));
   return c.json({ ok: true });
 });

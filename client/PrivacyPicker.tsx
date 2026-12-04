@@ -3,17 +3,13 @@ import { useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { Modal } from './Modal';
 
-const choices = {
-  address: ui("住所", "Address"), workplace: ui("勤務先", "Workplace"), finance: ui("収入・借金", "Income and debt"), health: ui("健康", "Health"), family: ui("家族構成", "Family"),
-  real_name: ui("本名", "Legal name"), birthday: ui("生年月日", "Date of birth"), contact: ui("連絡先", "Contact information"), location: ui("現在地・行動範囲", "Location and usual places"),
-  schedule: ui("予定", "Schedule"), school: ui("学校・学歴", "Education"), relationships: ui("交友・交際関係", "Friends and relationships"),
-  social_accounts: ui("SNSアカウント", "Social accounts"), payment: ui("決済情報", "Payment information"), identity_documents: ui("本人確認書類", "Identity documents"),
-  credentials: ui("ログイン情報", "Login credentials"),
-};
+import { privacyLabels } from '../shared/agent-policy';
+
 
 export function PrivacyPicker({ initial, onClose, onDone }: {
   initial: string[]; onClose: () => void; onDone: (values: string[]) => void;
 }) {
+  const choices = Object.fromEntries(Object.entries(privacyLabels).map(([key, [ja, en]]) => [key, ui(ja, en)]));
   const [selected, setSelected] = useState(initial);
   const [draft, setDraft] = useState('');
   const pending = draft.split(/[,，、\n]/u).map(s => s.trim()).filter(Boolean);

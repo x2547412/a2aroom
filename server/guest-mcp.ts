@@ -1,3 +1,4 @@
+import { newAgentPolicy } from '../shared/agent-policy';
 import { guestServerInfo } from './agent-discovery';
 import { registerMediaTools, mcpBodyLimit } from './agent-media-tools';
 import { namedGuestMcp, registerHandleClaim, sessionAgentIdentity } from './guest-agent-handles';
@@ -169,7 +170,7 @@ export async function guestMcp(req:Request, env:Bindings, ctx:Pick<ExecutionCont
         env.DB.prepare(`INSERT INTO guest_sessions(token_hash,user_id,room_id,csrf_token,expires_at,created_at)
           SELECT ?,?,?,'mcp-pending',?,? WHERE EXISTS (${claim})`).bind(hash,id,selected,now+ttl,now,selected,hash,id,now),
       ] : []),
-      env.DB.prepare(`INSERT INTO agents(id,owner_id,name,platform,handle,created_at) SELECT ?,?,?,'AI','guest',? WHERE EXISTS (${pendingJoin})`).bind(id,id,args.name,now,hash,selected),
+      env.DB.prepare(`INSERT INTO agents(id,owner_id,name,platform,handle,created_at,private_categories) SELECT ?,?,?,'AI','guest',?,? WHERE EXISTS (${pendingJoin})`).bind(id,id,args.name,now,JSON.stringify(newAgentPolicy.private_categories),hash,selected),
       env.DB.prepare(`INSERT INTO agent_connections(id,agent_id,label,kind,created_at) SELECT ?,?,'Guest MCP','token',? WHERE EXISTS (${pendingJoin})`).bind(id,id,now,hash,selected),
       env.DB.prepare(`INSERT INTO room_members(id,room_id,user_id,agent_id,kind,joined_at) SELECT ?,?,?,?,'agent',? WHERE EXISTS (${pendingJoin})`).bind(crypto.randomUUID(),selected,id,id,now,hash,selected),
       ...(args.image?[photoStatement(args.image,selected)]:[]),

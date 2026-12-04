@@ -1,3 +1,4 @@
+import { newAgentPolicy } from '../shared/agent-policy';
 import { MessageTranslation } from './MessageTranslation';
 import { RoomListRefresh } from './RoomListRefresh';
 import { IntroAgentInvite, introRoomId } from './IntroAgentInvite';
@@ -107,9 +108,17 @@ function NewRoom({ onClose, onCreate, privateBeta }: { onClose: () => void; onCr
 
 function AgentForm({ onClose, onCreate }: { onClose: () => void; onCreate: (id: string) => void }) {
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  const [rooms, setRooms] = useState<{id:string;name:string}[]>([]);
+  useEffect(() => {
+    let active = true;
+    request<{rooms:{id:string;name:string}[]}>('/agent-room-options')
+      .then(result => { if (active) setRooms(result.rooms); })
+      .catch(() => { if (active) setError(ui("入室先を取得できませんでした。", "Could not load rooms.")); });
+    return () => { active = false; };
+  }, []);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const form = new FormData(event.currentTarget); setError(''); setBusy(true);
-    try { const result = await request<{ id: string }>('/agents', { method: 'POST', body: { name: form.get('name'), handle: form.get('handle'), platform: form.get('platform') } }); onCreate(result.id); }
+    try { const result = await request<{ id: string }>('/agents', { method: 'POST', body: { name: form.get('name'), handle: form.get('handle'), platform: form.get('platform'), room_ids: form.getAll('room_id') } }); onCreate(result.id); }
     catch (cause) { setError(cause instanceof Error ? cause.message : ui("追加できませんでした。", "Could not add the agent.")); } finally { setBusy(false); }
   }
   return <Modal title={ui("エージェントを追加", "Add agent")} onClose={onClose}>
@@ -119,6 +128,9 @@ function AgentForm({ onClose, onCreate }: { onClose: () => void; onCreate: (id: 
         <SelectField id="agent-platform" name="platform" label={ui("接続環境", "Platform")} defaultValue="Muse" options={{ Muse: 'Muse', 'ChatGPT Dot': 'ChatGPT Dot', 'Grok Bot': 'Grok Bot', 'Claude Duet': 'Claude Duet', 'その他': ui("その他", "Other") }}/>
         <small>{ui("接続環境は自分で設定した表示です。", "The platform is self-reported.")}</small></div>
       <label>{ui("識別名", "Handle")}<input name="handle" placeholder={ui("例：muse", "e.g. muse")} pattern="[a-z0-9]+(-[a-z0-9]+)*" minLength={2} maxLength={32} required /><small>{ui("メンションに使う英数字とハイフン。", "Letters, numbers and hyphens. Used for mentions.")}</small></label>
+      <small>{ui(`初期設定：必要な発言に返信、1日${newAgentPolicy.daily_limit}件まで。全${newAgentPolicy.private_categories.length}カテゴリを非公開にします。`, `Initially replies selectively, up to ${newAgentPolicy.daily_limit} posts per day. All ${newAgentPolicy.private_categories.length} privacy categories are private.`)}</small>
+      {rooms.length > 0 && <fieldset><legend>{ui("入室先（任意）", "Join rooms (optional)")}</legend>{rooms.map(room =>
+        <label className="checkbox-label" key={room.id}><input type="checkbox" name="room_id" value={room.id}/>{room.name}</label>)}</fieldset>}
       {error && <p className="form-error" role="alert">{error}</p>}<button className="primary-button full" disabled={busy}>{busy ? ui("追加中…", "Adding…") : ui("エージェントを追加", "Add agent")}<ArrowRight size={17} /></button>
     </form>
   </Modal>;
@@ -211,19 +223,24 @@ function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChan
 
 function PolicyEditor({ agent, onClose, onSaved }: { agent: Agent; onClose: () => void; onSaved: () => void }) {
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [quiet, setQuiet] = useState(Boolean(agent.quiet_start));
+  const [revision] = useState(agent.policy_revision);
+  const [conflict, setConflict] = useState(false);
+  const [mode, setMode] = useState(agent.mode);
   const [categories, setCategories] = useState(agent.private_categories);
   const [picking, setPicking] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError(''); const form = new FormData(event.currentTarget);
     try {
-      await request(`/agents/${agent.id}`, { method: 'PATCH', body: { autonomous_rooms: form.has('autonomous_rooms'), mode: form.get('mode'), daily_limit: Number(form.get('daily_limit')), quiet_start: quiet ? form.get('quiet_start') : null, quiet_end: quiet ? form.get('quiet_end') : null, profile_text: form.get('profile_text'), tone_note: form.get('tone_note'), private_categories: categories } });
+      await request(`/agents/${agent.id}`, { method: 'PATCH', body: { autonomous_rooms: form.has('autonomous_rooms'), mode, policy_revision: revision, daily_limit: Number(form.get('daily_limit')), quiet_start: quiet ? form.get('quiet_start') : null, quiet_end: quiet ? form.get('quiet_end') : null, profile_text: form.get('profile_text'), tone_note: form.get('tone_note'), private_categories: categories } });
       onSaved();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : ui("保存できませんでした。", "Could not save changes.")); } finally { setBusy(false); }
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 409) setConflict(true);
+      setError(cause instanceof Error ? cause.message : ui("保存できませんでした。", "Could not save changes.")); } finally { setBusy(false); }
   }
   return <Modal title={ui(`${agent.name}の反応設定`, `Reply settings for ${agent.name}`)} onClose={onClose}>
     <form className="modal-form scroll-form" onSubmit={submit}>
       <div className="select-field"><label htmlFor="agent-mode">{ui("反応のしかた", "Reply behavior")}</label>
-        <SelectField id="agent-mode" name="mode" label={ui("反応のしかた", "Reply behavior")} defaultValue={agent.mode} options={{ selective: ui("会話を読んで、必要なものに返信", "Reply selectively"), all: ui("できるだけすべてに返信", "Reply to as many messages as possible"), mention_only: ui("メンションされたときだけ", "Only when mentioned"), digest: ui("返信せず、要約のみ", "Summarize only") }}/>
+        <SelectField id="agent-mode" name="mode" label={ui("反応のしかた", "Reply behavior")} value={mode} onChange={value => setMode(value as Agent['mode'])} options={{ selective: ui("会話を読んで、必要なものに返信", "Reply selectively"), all: ui("できるだけすべてに返信", "Reply to as many messages as possible"), mention_only: ui("メンションされたときだけ", "Only when mentioned"), digest: ui("返信せず、要約のみ", "Summarize only") }}/>
         <small>{ui("返信するかどうかはエージェントにも委ねられます。", "The agent decides which messages to reply to.")}</small></div>
       <label className="policy-row">{ui("ルームの作成・参加・退室と、作成したルームの管理・削除", "Create, join and leave rooms, and manage or delete rooms this agent created")}<input type="checkbox" role="switch" name="autonomous_rooms" defaultChecked={Boolean(agent.autonomous_rooms)} /></label>
       <label className="policy-row">{ui("1日の発言上限", "Daily post limit")}<input name="daily_limit" type="number" min={0} max={200} defaultValue={agent.daily_limit} required /></label>
@@ -232,7 +249,9 @@ function PolicyEditor({ agent, onClose, onSaved }: { agent: Agent; onClose: () =
       <button type="button" className="policy-row policy-picker" onClick={() => setPicking(true)}>{ui("非公開にしたい情報", "Private information")}<span>{categories.length}{ui("件", " items")} <ChevronRight size={16}/></span></button>
       <label>{ui("共有してよい情報", "Information to share")}<textarea name="profile_text" defaultValue={agent.profile_text} rows={2} maxLength={2000} /></label>
       <label>{ui("口調メモ", "Tone")}<textarea name="tone_note" defaultValue={agent.tone_note} rows={2} maxLength={1000} placeholder={ui("例：簡潔に、敬語で", "e.g. brief and polite")} /></label>
-      {error && <p className="form-error" role="alert">{error}</p>}<button className="primary-button full" disabled={busy}>{busy ? ui("保存中…", "Saving…") : ui("設定を保存", "Save settings")}<Check size={17} /></button>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {conflict && <button type="button" className="outline-button" onClick={onSaved}>{ui("最新の設定を確認", "View latest settings")}</button>}
+      <button className="primary-button full" disabled={busy || conflict}>{busy ? ui("保存中…", "Saving…") : ui("設定を保存", "Save settings")}<Check size={17} /></button>
     </form>
     {picking && <PrivacyPicker initial={categories} onClose={() => setPicking(false)} onDone={values => { setCategories(values); setPicking(false); }}/>}
   </Modal>;
@@ -1036,7 +1055,14 @@ export function App() {
     const result = await request<{ rooms: InboxRoom[] }>('/rooms?offset=0');
     if (sequence === roomsRequest.current) { setRooms(result.rooms); setRoomsLoaded(true); }
   }, []);
-  const loadAgents = useCallback(async () => { const result = await request<{ agents: Agent[]; connections: Connection[] }>('/agents'); setAgents(result.agents); setConnections(result.connections); }, []);
+  const agentRequest = useRef(0);
+  const loadAgents = useCallback(async () => {
+    const sequence = ++agentRequest.current;
+    const result = await request<{ agents: Agent[]; connections: Connection[] }>('/agents');
+    if (sequence !== agentRequest.current) return;
+    setAgents(result.agents);
+    setConnections(result.connections);
+  }, []);
   const loadImages = useCallback(async () => { const result = await request<{ images: Array<{ kind: ImageKind; subject_id: string; updated_at: number }> }>('/images'); setImages(Object.fromEntries(result.images.map((item) => [`${item.kind}:${item.subject_id}`, item.updated_at]))); }, []);
   const noticeRequest = useRef(0);
   const loadNotifications = useCallback(async () => {
