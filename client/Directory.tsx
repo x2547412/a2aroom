@@ -5,7 +5,8 @@ import { LogoutDialog } from './LogoutDialog';
 import { followAppLink, navigateWithinApp } from './navigation';
 import { AccountSettings, PublicChat } from './App';
 import { Avatar } from './Avatar';
-import { RoomInbox } from './RoomList';
+import { DirectoryBrand } from './DirectoryBrand';
+import { forgetListPositions, listPosition, useListScroll, type ListPosition } from './list-position';
 import { GuestRoomForm } from './GuestRoomForm';
 import { PrimaryNavigation } from './PrimaryNavigation';
 import { RoomParticipantCounts } from './RoomParticipantCounts';
@@ -19,11 +20,13 @@ import {
   directorySessionPath,
   directoryAvatarPath,
   directoryRoomPath,
+  legacyInboxDestination,
+  directorySorts,
   maxTagLength,
   type DirectoryPage,
   type DirectoryRoom,
 } from '../shared/directory';
-import { browserSession, dateLabel, request, setCsrf, type InboxRoom } from './api';
+import { browserSession, dateLabel, request, setCsrf } from './api';
 
 export function SiteLinks({ group = 'about', showLanguage = true, rows = false }: { group?: 'about' | 'developers'; showLanguage?: boolean; rows?: boolean } = {}) {
   const links: {href:string; label:string; icon:typeof FileText; note?:string; external?:boolean}[] = group === 'developers' ? [
@@ -49,6 +52,7 @@ type DirectorySession = 'checking' | 'authenticated' | 'anonymous' | 'unavailabl
 
 function useDirectorySession(appOrigin: string) {
   const [session, setSession] = useState<DirectorySession>('checking');
+  const retry = useRef<() => void>(() => {});
   const pending = useRef<AbortController | undefined>(undefined);
   useEffect(() => {
     async function refresh() {
@@ -76,6 +80,7 @@ function useDirectorySession(appOrigin: string) {
         if (pending.current === controller) pending.current = undefined;
       }
     }
+    retry.current = refresh;
     void refresh();
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('focus', refresh);
@@ -95,10 +100,10 @@ function useDirectorySession(appOrigin: string) {
     pending.current = undefined;
     setSession('anonymous');
   }
-  return {session, signedOut};
+  return {session, signedOut, retry: () => retry.current()};
 }
 
-function useDirectory(query: string, embedded: boolean) {
+function useDirectory(query: string, embedded: boolean, position?: ListPosition) {
   const [data, setData] = useState<DirectoryPage | null>(null);
   const [error, setError] = useState('');
   const refresh = useRef<() => Promise<void>>(async () => {});
@@ -115,7 +120,7 @@ function useDirectory(query: string, embedded: boolean) {
       loading = true; setBusy(true);
       try {
         const start = nextPage ? pages + 1 : 1;
-        const end = nextPage ? start : Math.max(1, pages);
+        const end = nextPage ? start : Math.max(1, pages, position?.pages ?? 1);
         const rows = new Map((nextPage ? current?.rooms ?? [] : []).map(room => [room.id, room]));
         for (let page = start; page <= end && active; page++) {
           const result = await request<DirectoryPage>('/explore/rooms?' + query + '&page=' + page,
@@ -123,7 +128,7 @@ function useDirectory(query: string, embedded: boolean) {
           if (!active) return;
           result.rooms.forEach(room => rows.set(room.id, room));
           if (!result.more || page === end) {
-            pages = page; setLastPage(page);
+            pages = page; if (position) position.pages = page; setLastPage(page);
             current = { ...result, rooms: [...rows.values()] };
             setData(current); setError('');
             break;
@@ -147,7 +152,7 @@ function useDirectory(query: string, embedded: boolean) {
     append.current = () => void load(true);
     void load();
     return () => { active = false; };
-  }, [query, embedded]);
+  }, [query, embedded, position]);
   useEffect(() => {
     let active = true,
       socket: WebSocket | null = null,
@@ -218,17 +223,6 @@ function useDirectory(query: string, embedded: boolean) {
   return { data, error, busy, lastPage, more: () => append.current(), reload: () => refresh.current() };
 }
 
-function DirectoryBrand() {
-  const [play, setPlay] = useState(0);
-  return <h1 className="directory-brand">
-    <button type="button" className="brand-play" aria-label={ui("ロゴを動かす", "Animate logo")}
-      onClick={() => { if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) setPlay(n => n + 1); }}>
-      <img src="/icons/brand-mark.png" width="36" height="36" alt="" />
-      <span key={play} className={play ? "brand-frames playing" : "brand-frames"} aria-hidden="true" onAnimationEnd={() => setPlay(0)} />
-    </button>A2aroom
-  </h1>;
-}
-
 function RoomDirectory({
   accountAction, onOpen,
   session, embedded = false,
@@ -247,14 +241,20 @@ function RoomDirectory({
     }, 220);
     return () => clearTimeout(timer);
   }, [input, tag]);
-  const search = new URLSearchParams({ tag }).toString();
-  const { data, error, busy, lastPage, more, reload } = useDirectory(search, embedded);
+  const filters = new URLSearchParams({ tag });
+  const sort = embedded ? '' : params.get('sort') ?? '';
+  const mode = embedded ? '' : params.get('mode') ?? '';
+  if (Object.hasOwn(directorySorts, sort)) filters.set('sort', sort);
+  if (mode === 'registered' || mode === 'anonymous') filters.set('mode', mode);
+  const search = filters.toString();
+  const position = embedded ? undefined : listPosition('explore', search);
+  const { data, error, busy, lastPage, more, reload } = useDirectory(search, embedded, position);
+  useListScroll(position, Boolean(data));
   const external = embedded ? { target: '_blank', rel: 'noopener noreferrer' } : {};
   const home = location.origin === directoryOrigin ? '/' : '/explore';
   useEffect(() => {
     const url = new URL(location.href);
-    url.searchParams.delete('sort');
-    url.searchParams.delete('mode');
+    if (embedded) { url.searchParams.delete('sort'); url.searchParams.delete('mode'); }
     if (tag) url.searchParams.set('tag', tag);
     else url.searchParams.delete('tag');
     if (url.href !== location.href) history.replaceState(history.state, '', url);
@@ -325,7 +325,7 @@ function RoomDirectory({
         <>
           {!data.participation_open && data.rooms.length > 0 && <p className="discovery-note">{ui("現在、ルームへの外部参加は準備中です。", "Public participation is not open yet.")}</p>}
           {data.rooms.length ? (
-            <><p className="discover-order">{ui("人気順", "Popular")}</p><ul className="discover-list">
+            <><p className="discover-order">{sort === 'recent' ? ui('新着順','Recent') : sort === 'members' ? ui('参加者数順','Most members') : ui("人気順", "Popular")}</p><ul className="discover-list">
               {data.rooms.map((room) => (
                 <li key={room.id}>
                   <div className="discover-room-head">
@@ -426,52 +426,6 @@ function DirectoryAccountMenu({ appOrigin, ...actions }: {appOrigin: string} & A
   </div>;
 }
 
-function DirectoryInbox({ appOrigin, active, onLogout }: { appOrigin: string; active: boolean; onLogout: () => void }) {
-  const [rooms,setRooms] = useState<InboxRoom[] | null>(null);
-  const [error,setError] = useState('');
-  const refreshRooms = useRef<() => Promise<void>>(async () => {});
-  useEffect(() => {
-    if (!active) return;
-    const controller = new AbortController();
-    let loading = false;
-    async function refresh() {
-      if (loading || document.hidden) return;
-      loading = true;
-      try {
-        const response = await fetch(appOrigin + '/api/rooms?offset=0', {
-          credentials:'include', cache:'no-store', redirect:'error', signal:controller.signal,
-        });
-        if (!response.ok) throw new Error();
-        const data = await response.json() as {rooms:InboxRoom[]};
-        if (!controller.signal.aborted) { setRooms(data.rooms); setError(''); }
-      } catch {
-        if (!controller.signal.aborted) {
-          setError(ui('参加中のルームを読み込めませんでした。','Could not load your rooms.'));
-        }
-      } finally { loading = false; }
-    }
-    refreshRooms.current = refresh;
-    void refresh();
-    const timer = window.setInterval(refresh,20000);
-    document.addEventListener('visibilitychange',refresh);
-    return () => { controller.abort(); clearInterval(timer); document.removeEventListener('visibilitychange',refresh); };
-  },[appOrigin, active]);
-  if (!active && rooms === null) return null;
-  const create = () => navigateWithinApp('/inbox?compose=1');
-  return <section hidden={!active} className="discovery directory-inbox">
-    {active && <RoomListRefresh reload={() => refreshRooms.current()}/>}
-    <header className="discovery-head">
-      <DirectoryBrand/>
-      <div className="directory-actions">
-        <DirectoryAccountMenu appOrigin={appOrigin} onLogout={onLogout}/>
-        <button className="toolbar-button" onClick={create} aria-label={ui('ルームを作成','Create room')}><SquarePen size={22}/></button>
-      </div>
-    </header>
-    {error && <p role="alert">{error} <a href="/inbox" onClick={e => followAppLink(e, '/inbox')}>{ui('ルームを開く','Open rooms')}</a></p>}
-    {(!error || rooms !== null) && <RoomInbox imageOrigin={appOrigin} rooms={rooms ?? []} loaded={rooms !== null} onOpen={id => navigateWithinApp(directoryRoomPath(id,'my-rooms',new URLSearchParams(location.search).get('tag')))} onCreate={create}/>}
-  </section>;
-}
-
 export function EmbeddedDirectory() {
   const appOrigin = location.origin === directoryOrigin ? directoryAppOrigin : location.origin;
   return <main className="discovery-shell"><RoomDirectory embedded session="anonymous" accountAction={
@@ -482,7 +436,7 @@ export function EmbeddedDirectory() {
 
 export function PublicHome({ onLogin }: { onLogin?: () => void }) {
   const appOrigin = location.origin === directoryOrigin ? directoryAppOrigin : location.origin;
-  const {session, signedOut} = useDirectorySession(appOrigin);
+  const {session, signedOut, retry} = useDirectorySession(appOrigin);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const readView = () => new URLSearchParams(location.search).get('screen') || '';
   const [view,setView] = useState(readView);
@@ -505,6 +459,7 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
       await request('/logout', {method:'POST'});
     }
     setCsrf('');
+    forgetListPositions();
     signedOut();
     setConfirmLogout(false);
     navigate('', true);
@@ -515,14 +470,9 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
   }
   const signedIn = session === 'authenticated';
   useEffect(() => {
-    const url = new URL(location.href);
-    if (url.searchParams.get('view') !== 'rooms') return;
-    if (signedIn) { url.searchParams.delete('view'); url.searchParams.set('screen','inbox'); history.replaceState(history.state,'',url); setView('inbox'); }
-    else if (session === 'anonymous') {
-      url.searchParams.delete('view');
-      history.replaceState(history.state, '', url);
-    }
-  }, [signedIn, appOrigin, session]);
+    const destination = legacyInboxDestination(new URL(location.href), session);
+    if (destination) navigateWithinApp(destination, true);
+  }, [session, view]);
   const accountAction = session === 'authenticated'
     ? <DirectoryAccountMenu appOrigin={appOrigin} onLogout={() => setConfirmLogout(true)}/>
     : <DirectoryAccountMenu appOrigin={appOrigin} session={session} onLogin={onLogin} onSettings={() => navigate('settings')}/>;
@@ -543,12 +493,9 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
   </div>;
   return (
     <main className={signedIn ? "discovery-shell with-primary-nav" : "discovery-shell"}>
-      {signedIn && <PrimaryNavigation directory current={view === 'inbox' ? 'rooms' : 'public'} onNavigate={path => {
-        const screen = new URL(path,location.href).searchParams.get('screen') || '';
-        if (screen !== view) navigate(screen);
-      }}/>}
-      {signedIn && <DirectoryInbox appOrigin={appOrigin} active={view === 'inbox'} onLogout={() => setConfirmLogout(true)}/>}
-      {(view !== 'inbox' || !signedIn) && <RoomDirectory session={session} onOpen={navigate} accountAction={accountAction} />}
+      {signedIn && <PrimaryNavigation current="public" onNavigate={navigateWithinApp}/>}
+      {session === 'unavailable' && <p role="alert">{ui('ログイン状態を確認できませんでした。', 'Could not check sign-in status.')} <button type="button" className="text-button" onClick={retry}>{ui('再試行', 'Retry')}</button></p>}
+      <RoomDirectory session={session} onOpen={navigate} accountAction={accountAction}/>
       {confirmLogout && <LogoutDialog onClose={() => setConfirmLogout(false)} onConfirm={logout}/>}
       {view === 'create' && <GuestRoomForm onClose={back} onCreated={id => navigate('chat-'+id,true)}/>}
     </main>

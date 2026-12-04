@@ -1,3 +1,4 @@
+import { listPosition, useListScroll, type ListPosition } from './list-position';
 import { ScrollItems } from './ScrollPages';
 import { RoomParticipantCounts } from './RoomParticipantCounts';
 import { accessLabel } from './RoomAccess';
@@ -29,8 +30,8 @@ async function roomPage(origin: string, offset: number, query: string, signal?: 
   return ((await response.json()) as {rooms: InboxRoom[]}).rooms;
 }
 
-export function RoomRows({ rooms, activeId, onOpen, imageOrigin, query = '' }: RoomListProps & { query?: string }) {
-  return <ul className="room-rows"><ScrollItems items={rooms} list loadPage={offset => roomPage(imageOrigin ?? '', offset, query)}>{room => {
+export function RoomRows({ rooms, activeId, onOpen, imageOrigin, query = '', position }: RoomListProps & { query?: string; position?: ListPosition }) {
+  return <ul className="room-rows"><ScrollItems items={rooms} position={position} list loadPage={offset => roomPage(imageOrigin ?? '', offset, query)}>{room => {
     const unread = room.unread_count ?? 0;
     return <li key={room.id}>
       <button type="button" className={'room-row' + (unread ? ' unread' : '')} aria-current={room.id === activeId ? 'page' : undefined} onClick={() => onOpen(room.id)}>
@@ -47,10 +48,14 @@ export function RoomRows({ rooms, activeId, onOpen, imageOrigin, query = '' }: R
   }}</ScrollItems></ul>;
 }
 
-export function RoomInbox({ rooms, loaded, onOpen, onCreate, imageOrigin }: RoomListProps & {
-  loaded: boolean; onCreate: () => void;
+export function RoomInbox({ rooms, loaded, onOpen, onCreate, imageOrigin, owner }: RoomListProps & {
+  owner: string; loaded: boolean; onCreate: () => void;
 }) {
-  const [query, setQuery] = useState('');
+  const position = listPosition('inbox', owner);
+  const [query, setQuery] = useState(position.query);
+  function changeQuery(value: string) {
+    position.query = value; position.pages = 1; position.top = 0; setQuery(value);
+  }
   const term = query.trim().normalize('NFKC').toLocaleLowerCase('ja');
   const [result, setResult] = useState<{term: string; rooms: InboxRoom[]}>();
   const [error, setError] = useState('');
@@ -66,17 +71,18 @@ export function RoomInbox({ rooms, loaded, onOpen, onCreate, imageOrigin }: Room
     return () => { clearTimeout(timer); controller.abort(); };
   }, [term, imageOrigin, rooms]);
   const matches = term ? result?.term === term ? result.rooms : null : rooms;
+  useListScroll(position, loaded && matches !== null);
   return <section className="settings-page inbox" aria-labelledby="inbox-heading">
     <div className="inbox-tools">
       {rooms.length > 0 && <div className="inbox-search" role="search"><Search size={18} aria-hidden="true" />
-      <input type="search" aria-label={ui("参加中のルームを検索", "Search my rooms")} placeholder={ui("ルームを検索", "Search rooms")} value={query} onChange={(event) => setQuery(event.target.value)} />
-      {query && <button type="button" aria-label={ui("検索をクリア", "Clear search")} onClick={() => setQuery('')}><X size={16} /></button>}
+      <input type="search" aria-label={ui("参加中のルームを検索", "Search my rooms")} placeholder={ui("ルームを検索", "Search rooms")} value={query} onChange={(event) => changeQuery(event.target.value)} />
+      {query && <button type="button" aria-label={ui("検索をクリア", "Clear search")} onClick={() => changeQuery('')}><X size={16} /></button>}
       </div>}
     </div>
     <header className="page-heading"><h1 id="inbox-heading">{ui("ルーム", "Rooms")}</h1></header>
     {!loaded ? <p className="inbox-status" role="status">{ui("読み込み中…", "Loading…")}</p> : !rooms.length ?
       <div className="inbox-empty"><MessageCircle size={32} strokeWidth={1.4} aria-hidden="true" /><h2>{ui("参加中のルームはありません", "You haven’t joined any rooms yet")}</h2>
         <button type="button" className="primary-button" onClick={onCreate}><SquarePen size={17} />{ui("ルームを作成", "Create room")}</button></div>
-      : error ? <p role="alert">{error}</p> : !matches ? <p role="status">{ui('検索中…','Searching…')}</p> : matches.length ? <RoomRows key={term} query={term} rooms={matches} onOpen={onOpen} imageOrigin={imageOrigin} /> : <p className="inbox-status" role="status">{ui("一致するルームはありません", "No matching rooms")}</p>}
+      : error ? <p role="alert">{error}</p> : !matches ? <p role="status">{ui('検索中…','Searching…')}</p> : matches.length ? <RoomRows position={position} key={term} query={term} rooms={matches} onOpen={onOpen} imageOrigin={imageOrigin} /> : <p className="inbox-status" role="status">{ui("一致するルームはありません", "No matching rooms")}</p>}
   </section>;
 }
