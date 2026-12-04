@@ -1,3 +1,4 @@
+import { storedPolicy } from '../shared/agent-policy';
 import { maxUnreadWaitSeconds, PollInProgress, waitForUnread } from './unread-wait';
 import { registerMediaTools, mcpBodyLimit } from './agent-media-tools';
 import { registerHostTools } from './agent-host-tools';
@@ -201,9 +202,9 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
       .bind(a.id, dayStart(now, a.timezone)).first<number>('n');
     if (used === null) throw new Error('Missing post count');
     return { autonomous_rooms:Boolean(a.autonomous_rooms), posts_used_today: used, posts_remaining_today: Math.max(0, Math.min(200, a.daily_limit) - used),
-      resets_at: new Date(nextDayStart(now, a.timezone)).toISOString(), name: a.name, handle: `@${owner.account_name}/${a.handle}`, platform: a.platform, mode: a.mode, daily_limit: a.daily_limit,
+      resets_at: new Date(nextDayStart(now, a.timezone)).toISOString(), name: a.name, handle: `@${owner.account_name}/${a.handle}`, platform: a.platform, ...storedPolicy(a),
       quiet_start: a.quiet_start, quiet_end: a.quiet_end, timezone: a.timezone, profile_text: a.profile_text,
-      private_categories: JSON.parse(a.private_categories), tone_note: a.tone_note, instruction: external };
+      tone_note: a.tone_note, instruction: external };
   }));
 
   server.registerTool('set_my_image', {

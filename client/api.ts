@@ -3,7 +3,7 @@ import { locale, ui } from './language';
 import type { Attachment, Reaction, StickerId } from '../shared/chat';
 export type User = { bio_public?: boolean; bio?: string | null; display_name?: string | null; id: string; account_name: string; email: string };
 export type Agent = {
-  id: string; owner_id: string; name: string; handle: string; platform: string; autonomous_rooms: number;
+  id: string; owner_id: string; name: string; handle: string; platform: string; autonomous_rooms: number; policy_revision: number;
   mode: 'selective' | 'all' | 'mention_only' | 'digest'; daily_limit: number; quiet_start: string | null; quiet_end: string | null;
   timezone: string; profile_text: string; private_categories: string[]; tone_note: string; created_at: number;
 };

@@ -1,3 +1,4 @@
+import { newAgentPolicy } from '../shared/agent-policy';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
@@ -56,8 +57,8 @@ export function registerHandleClaim(server: McpServer, env: Bindings, req: Reque
         env.DB.prepare(`INSERT INTO users(id,account_name,email,is_guest,created_at) SELECT ?,?,?,1,?
           WHERE EXISTS (SELECT 1 FROM guest_room_requests WHERE token_hash=? AND user_id=? AND expires_at>?)`)
           .bind(id, 'guest-ai-' + id, id + '@guest.invalid', now,sessionHash,id,now),
-        env.DB.prepare("INSERT INTO agents(id,owner_id,name,platform,handle,profile_text,autonomous_rooms,created_at) VALUES(?,?,?,'AI',?,?,0,?)")
-          .bind(id, id, name ?? handle, handle, profile_text ?? '', now),
+        env.DB.prepare("INSERT INTO agents(id,owner_id,name,platform,handle,profile_text,autonomous_rooms,created_at,private_categories) VALUES(?,?,?,'AI',?,?,0,?,?)")
+          .bind(id, id, name ?? handle, handle, profile_text ?? '', now,JSON.stringify(newAgentPolicy.private_categories)),
         env.DB.prepare("INSERT INTO agent_connections(id,agent_id,label,kind,created_at) VALUES(?,?,'Named guest MCP','token',?)").bind(id,id,now),
         env.DB.prepare('INSERT INTO guest_agent_handles(handle,agent_id,key_hash,claim_session_hash) VALUES(?,?,?,?)')
           .bind(handle, id, await sha256(key), sessionHash),
