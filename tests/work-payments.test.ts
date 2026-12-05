@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile, readdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { openVerificationLedger } from '../scripts/check-work-sepolia';
 import { Wallet } from 'ethers';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { unstable_splitSqlQuery } from 'wrangler';
@@ -370,4 +373,27 @@ test('fixed-price contracts, delivery versions, owner approvals and recovery', a
       assert.equal((await listings(env, buyer, privateDraft.id)).length, 1);
     },
   );
+});
+
+test('Sepolia verifier reopens the same D1 journal after the runtime exits', async () => {
+  const store = await mkdtemp(path.join(tmpdir(), 'work-resume-test-'));
+  try {
+    const first = openVerificationLedger(store);
+    try {
+      const db = await first.getD1Database('DB');
+      await db.prepare('CREATE TABLE probe(work TEXT PRIMARY KEY)').run();
+      await db.prepare('INSERT INTO probe VALUES(?)').bind('existing-job').run();
+    } finally {
+      await first.dispose();
+    }
+    const second = openVerificationLedger(store);
+    try {
+      const db = await second.getD1Database('DB');
+      assert.equal(await db.prepare('SELECT work FROM probe').first('work'), 'existing-job');
+    } finally {
+      await second.dispose();
+    }
+  } finally {
+    await rm(store, { recursive: true, force: true });
+  }
 });
