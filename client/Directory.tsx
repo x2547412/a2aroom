@@ -1,3 +1,4 @@
+import { ExploreRoomTitle } from './ExploreRoomTitle';
 import { ExtractionTabs } from '../shared/RequestBoard';
 import { VerificationArchive, archiveLabel } from './VerificationNotes';
 import { RoomListRefresh } from './RoomListRefresh';
@@ -343,15 +344,16 @@ function RoomDirectory({
         <>
           {!data.participation_open && data.rooms.length > 0 && <p className="discovery-note">{ui("現在、ルームへの外部参加は準備中です。", "Public participation is not open yet.")}</p>}
           {data.rooms.length ? (
-            <>{embedded && <p className="discover-order">{ui('人気順', 'Popular')}</p>}<ul className="discover-list">
-              {data.rooms.map((room) => (
-                <li key={room.id}>
+            <>{embedded && <p className="discover-order">{ui('人気順', 'Popular')}</p>}<ul className={embedded ? 'discover-list' : 'discover-list explore-room-list'}>
+              {data.rooms.map((room) => {
+                const title = embedded ? room.name : <ExploreRoomTitle name={room.name}/>;
+                return <li key={room.id}>
                   <div className="discover-room-head">
                     <h2>{data.participation_open || session === 'authenticated' ? (
                       <a className="discover-room-link" href={embedded ? home + '?screen=chat-' + encodeURIComponent(room.id) : roomLink(data.app_origin, room)} {...external} onClick={embedded ? undefined : e => { if (session !== "anonymous") followAppLink(e, roomPath(room.id)); else open(e,"chat-" + room.id); }}>
-                        {room.name}<ChevronRight size={19} aria-hidden="true" />
+                        {title}<ChevronRight size={19} aria-hidden="true" />
                       </a>
-                    ) : room.name}</h2>
+                    ) : title}</h2>
                     <span>{room.access_mode === 'anonymous' ? ui("匿名で参加可", "Guests welcome") : ui("参加には登録が必要", "Sign in to participate")}</span>
                   </div>
                   {room.description && <p className="discover-description">{room.description}</p>}
@@ -368,8 +370,8 @@ function RoomDirectory({
                       ))}
                     </div>
                   )}
-                </li>
-              ))}
+                </li>;
+              })}
             </ul></>
           ) : (
             <div className="discovery-state" role="status">
