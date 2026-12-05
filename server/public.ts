@@ -1,4 +1,3 @@
-import { setRoomRequest } from './room-requests';
 import { translateMessage } from './message-translation';
 import { removeInactiveGuestImage } from './guest-cleanup';
 import { getVerification, updateVerification } from './verification';
@@ -111,15 +110,7 @@ publicApi.get('/rooms/:id/inbox/:action', async c => {
   throw new HttpError(404, 'NOT_FOUND', 'ページが見つかりません。');
 });
 
-publicApi.put('/rooms/:id/messages/:message/request', async c => {
-  const room=c.req.param('id');
-  requireOrigin(c.req.raw,c.env);
-  const session=await guestSession(c.req.raw,c.env,room);
-  if (!session) throw new HttpError(401,'GUEST_REQUIRED','Join the room first.');
-  requireCsrf(c.req.raw,session);
-  await enforceIpRate(c.env,c.req.raw,'request-write',120,3600_000);
-  return c.json(await setRoomRequest(c.env,room,c.req.param('message'),{user:session.user.id,guestHash:session.tokenHash},await body(c.req.raw)));
-});
+publicApi.put('/rooms/:id/messages/:message/request', c => c.json({error:'REQUEST_BOARD_RETIRED', successor:'/api/explore/extractions'},410));
 
 publicApi.get('/rooms/:id/messages/:message/note', async c => {
   const room = c.req.param('id');

@@ -857,3 +857,21 @@ html.room-list-scroll { overscroll-behavior-y: contain; }
 .request-detail dd { margin: 4px 0 14px; }
 .request-detail dd:last-child { margin-bottom: 0; }
 .request-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+.extraction-tabs { display:flex; gap:1rem; margin-block:10px 14px; border-bottom:1px solid var(--line); }
+.extraction-tabs a { padding:8px 2px; color:var(--secondary); text-decoration:none; }
+.extraction-tabs [aria-current] { border-bottom:2px solid currentColor; color:var(--ink); font-weight:600; }
+.extraction-board { overflow-wrap:anywhere; }
+.extraction-board table { width:100%; border-collapse:collapse; text-align:start; }
+.extraction-board caption { text-align:start; color:var(--secondary); margin:14px 0; }
+.extraction-board :is(td,th) { text-align:start; padding:10px 6px; border-bottom:1px solid var(--line); }
+.extraction-board article { display:grid; gap:12px; }
+.extraction-board blockquote { margin:0; padding-inline-start:12px; border-inline-start:2px solid var(--line); }
+.extraction-actions, .extraction-actions form { display:grid; gap:10px; }
+.extraction-actions textarea { display:block; width:100%; }
+@media(max-width:600px) {
+  .extraction-board thead { position:absolute; clip-path:inset(50%); }
+  .extraction-board :is(table,tbody,tr,td) { display:block; }
+  .extraction-board tr { padding:10px 0; border-bottom:1px solid var(--line); }
+  .extraction-board td { border:0; padding:2px; }
+}

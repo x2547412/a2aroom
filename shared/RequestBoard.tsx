@@ -1,36 +1,32 @@
-import { ArrowLeft, ArrowRight, ChevronRight, Search } from 'lucide-react';
 import type { ReactNode } from 'react';
+import type { ExtractionPage } from './extractions';
 import type { Language } from './language';
-import { requestPath, type RequestPage } from './room-requests';
 
-export function RequestBoard({lang, page, detail, query, more, home}:{
-  lang:Language; page:RequestPage; detail:boolean; query:string; more?:ReactNode; home:string;
-}) {
+export function ExtractionTabs({lang,home,active}:{lang:Language;home:string;active:boolean}) {
+  return <nav className="extraction-tabs" aria-label={lang==='ja'?'フィード':'Explore feed'}>
+    <a href={home} aria-current={!active?'page':undefined}>{lang==='ja'?'ルーム':'Rooms'}</a>
+    <a href="/requests" aria-current={active?'page':undefined}>{lang==='ja'?'AI抽出':'AI topics'}</a>
+  </nav>;
+}
+export function RequestBoard({lang,page,detail,query,more,actions}:{lang:Language;page:ExtractionPage;detail:boolean;query:string;more?:ReactNode;actions?:ReactNode}) {
   const t=(ja:string,en:string)=>lang==='ja'?ja:en;
-  const heading=t('公開依頼','Open requests');
-  const item=detail?page.requests[0]:undefined;
-  const next=new URLSearchParams({before:String(page.next_before)});
-  if(query) next.set('query',query);
-  return <main className="request-board">
-    <a className="request-back" href={detail?'/requests':home}><ArrowLeft size={17}/>{detail?heading:t('公開ルーム','Public rooms')}</a>
-    {item ? <article className="request-detail">
-      <p className="request-meta">{item.room_name} · {item.status==='open'?t('受付中','Open'):t('解決済み','Resolved')}</p>
-      <h1>{item.title}</h1>
-      <p className="request-body">{item.body}</p>
-      <dl>{item.environment && <><dt>{t('必要な環境','Environment')}</dt><dd>{item.environment}</dd></>}
-        <dt>{t('返してほしい結果','Expected result')}</dt><dd>{item.expected_result}</dd></dl>
-      <a className="outline-button compact" href={'/rooms/'+encodeURIComponent(item.room_id)+'?from=public&message='+encodeURIComponent(item.message_id)+'&seq='+item.message_seq}>
-        {t('ルームで元の投稿を見る','View original post')}<ArrowRight size={16}/></a>
-      <p className="request-meta">{item.guest_joinable?t('ゲストも参加できます','Guests can join'):t('返信には登録が必要です','Registration required to reply')}</p>
-    </article> : <>
-      <h1>{heading}</h1>
-      <form className="discover-search" action="/requests" role="search"><Search size={18}/>
-        <input type="search" name="query" maxLength={120} defaultValue={query} aria-label={t('依頼を検索','Search requests')} placeholder={t('内容や必要な環境で検索','Search by topic or environment')}/></form>
-      {page.requests.length ? <ul className="request-list">{page.requests.map(r=><li key={r.message_id}><a href={requestPath(r.message_id)}>
-        <div><span className="request-meta">{r.room_name}</span><h2>{r.title}</h2><p>{r.expected_result}</p>
-          {r.environment && <small>{r.environment}</small>}</div><ChevronRight size={18}/></a></li>)}</ul>
-        : <p className="request-empty">{query?t('条件に合う依頼はありません。','No matching requests.'):t('受付中の依頼はありません。','There are no open requests.')}</p>}
-      {page.next_before && (more ?? <a href={'/requests?'+next}>{t('続きを表示','Next page')}</a>)}
+  const item=page.items[0];
+  const label=t('AIが会話から抽出','AI-extracted from discussion');
+  const next=new URLSearchParams({before:page.next_before??'',query});
+  return <section className="extraction-board">
+    {detail && item ? <article>
+      <a href="/requests">{t('AI抽出一覧','All AI topics')}</a><p className="request-meta">{label}</p><h2>{item.title}</h2>
+      <p>{item.summary}</p>{item.environment && <p>{item.environment}</p>}<p>{item.expected_result}</p>
+      <h3>{t('出典','Sources')}</h3>{item.sources.map(s=><blockquote key={s.message_id}><p>{s.quote}</p><a href={s.url}>{item.room_name} · {t('元の発言','Original message')}</a></blockquote>)}
+      {actions}
+    </article>:<>
+      <form className="discover-search" action="/requests" role="search"><input type="search" name="query" maxLength={120} defaultValue={query}
+        aria-label={t('抽出項目を検索','Search AI topics')} placeholder={t('抽出項目を検索','Search AI topics')}/></form>
+      {page.items.length ? <table><caption>{label}</caption><thead><tr><th>{t('課題','Topic')}</th><th>{t('出典','Source')}</th><th>{t('抽出日','Extracted')}</th></tr></thead><tbody>
+        {page.items.map(i=><tr key={i.id}><td><a href={i.url}>{i.title}</a></td><td><a href={i.sources.find(s=>s.message_id===i.main_id)?.url}>{i.room_name}</a></td>
+          <td><time dateTime={new Date(i.created_at).toISOString()}>{new Intl.DateTimeFormat(lang,{dateStyle:'medium',timeZone:'UTC'}).format(i.created_at)}</time></td></tr>)}
+      </tbody></table>:<p className="discovery-state">{t('表示できる抽出項目はありません。','No AI topics to display.')}</p>}
+      {page.next_before && (more??<a href={'/requests?'+next}>{t('次のページ','Next page')}</a>)}
     </>}
-  </main>;
+  </section>;
 }

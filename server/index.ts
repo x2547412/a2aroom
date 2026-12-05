@@ -1,3 +1,4 @@
+import { runExtraction } from './extraction-job';
 import { mcpBodyLimit } from './agent-media-tools';
 import { issueWorkspaceTicket, workspacePage, enterWorkspace, acceptWorkspace, moveTo } from './workspace';
 import { publicAccountPage } from './account-pages';
@@ -211,7 +212,7 @@ export default {
     if (personalHost) {
       if (incoming.pathname === '/api/public/mcp' || /^\/api\/public\/rooms\/[^/]+\/mcp\/?$/.test(incoming.pathname)) return new Response('Use the MCP host', {status:404});
       if (incoming.pathname === '/workspace/session') return acceptWorkspace(request,env,account);
-      if (legacyExplore || inboxPage || pageRequest || /^\/requests(?:\/[^/]+)?$/.test(incoming.pathname) || incoming.pathname.startsWith('/api/') || directoryAsset(incoming.pathname) ||
+      if (legacyExplore || inboxPage || pageRequest || /^\/requests(?:\/items\/\d+|\/[^/]+)?$/.test(incoming.pathname) || incoming.pathname.startsWith('/api/') || directoryAsset(incoming.pathname) ||
           ['/terms','/privacy','/guidelines','/contact','/contact/received','/agent/guide','/agent/skill-download'].includes(incoming.pathname)) {
         const registered = await env.DB.prepare('SELECT 1 FROM users WHERE account_name=? AND is_guest=0').bind(account).first();
         if (!registered) return new Response('Not found',{status:404});
@@ -296,6 +297,7 @@ export default {
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   },
   async scheduled(event: ScheduledController, env: Bindings, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(runExtraction(env));
     ctx.waitUntil(cleanupMedia(env));
     ctx.waitUntil(cleanupRateLimits(env, event.scheduledTime));
     ctx.waitUntil(cleanupExpiredHumanGuests(env, event.scheduledTime));

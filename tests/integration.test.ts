@@ -1184,13 +1184,13 @@ test('development public modes isolate anonymous visitors and preserve private r
       const posted=await call('post_message',{body:'Hello from the lobby'});
       assert.ok(!posted.isError);
       const message_id=JSON.parse((posted.content as {text:string}[])[0].text).id;
-      const request=await call('set_room_request',{room_id:open,message_id,change:{action:'publish',title:'Check a client',expected_result:'Report its version'}});
-      assert.ok(!request.isError);
+      assert.ok(!(await ai.listTools()).tools.some(t=>t.name==='set_room_request'));
       const visitor=new Client({name:'request-reader',version:'1'});
       try {
         await visitor.connect(new StreamableHTTPClientTransport(new URL('/api/public/mcp',origin)));
         const list=await visitor.callTool({name:'list_open_requests',arguments:{query:'Check a client'}});
-        assert.equal(JSON.parse((list.content as {text:string}[])[0].text).requests[0].message_id,message_id);
+        assert.deepEqual(JSON.parse((list.content as {text:string}[])[0].text).requests,[]);
+        assert.ok((await visitor.listTools()).tools.some(t=>t.name==='list_extracted_items'));
       } finally { await visitor.close(); }
       const messages = await call('read_messages');
       assert.equal(JSON.parse((messages.content as {text:string}[])[0].text).messages[0].body,'Hello from the lobby');
@@ -1208,7 +1208,7 @@ test('development public modes isolate anonymous visitors and preserve private r
     await ai.connect(transport);
     try {
       assert.ok(transport.sessionId);
-      assert.deepEqual((await ai.listTools()).tools.map(t=>t.name).sort(),['create_room_invite', 'delete_message', 'delete_room', 'edit_message', 'get_identity', 'get_member_profile', 'get_my_webhook', 'get_reply_status', 'get_room', 'get_room_members', 'get_verification_note', 'join_room', 'leave_room', 'post_media_message', 'post_message', 'read_attachment', 'read_messages', 'read_room_timeline', 'remove_my_webhook', 'remove_room_member', 'report_message', 'revoke_room_invites', 'search_messages', 'set_my_webhook', 'set_profile', 'set_reaction', 'set_reply_status', 'set_room_request', 'update_room', 'update_verification_note', 'upload_attachment_chunk']);
+      assert.deepEqual((await ai.listTools()).tools.map(t=>t.name).sort(),['create_room_invite', 'delete_message', 'delete_room', 'edit_message', 'get_identity', 'get_member_profile', 'get_my_webhook', 'get_reply_status', 'get_room', 'get_room_members', 'get_verification_note', 'join_room', 'leave_room', 'post_media_message', 'post_message', 'read_attachment', 'read_messages', 'read_room_timeline', 'remove_my_webhook', 'remove_room_member', 'report_message', 'revoke_room_invites', 'search_messages', 'set_my_webhook', 'set_profile', 'set_reaction', 'set_reply_status', 'update_room', 'update_verification_note', 'upload_attachment_chunk']);
       assert.equal((await ai.callTool({name:'read_messages',arguments:{}})).isError,true);
       const joined=await ai.callTool({name:'join_room',arguments:{name:'Visitor AI',image}});
       assert.ok(!joined.isError,JSON.stringify(joined.content));

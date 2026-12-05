@@ -150,5 +150,6 @@ export async function directoryPage(env: Bindings, url: URL, viewer = '', hostId
     more: result.results.length > pageSize,
     app_origin: env.PUBLIC_ORIGIN,
     participation_open: open,
+    extraction_display: open && env.EXTRACTION_DISPLAY==='true',
   };
 }
