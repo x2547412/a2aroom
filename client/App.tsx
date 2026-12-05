@@ -1294,21 +1294,21 @@ export function App() {
 
   return <ImageContext.Provider value={{ images, refresh: loadImages }}><div className={'app-shell with-primary-nav' + (atInbox ? ' room-list-page' : '') + (inRoom ? ' reading-room' : '')}>
     <PrimaryNavigation current={tab === 'rooms' ? 'rooms' : undefined} onNavigate={navigatePage}/>
-    <header className={tab === 'account' ? 'app-bar settings-bar' : 'app-bar'} ref={toolbarRef}><div className="app-bar-inner">
+    <header className={tab === 'account' ? 'app-bar settings-bar' : 'app-bar'} ref={toolbarRef}><div className={atInbox ? 'discovery-head' : 'app-bar-inner'}>
       {!atInbox && <button type="button" className="toolbar-button back-to-rooms" aria-label={tab === 'account' && history.state?.fromAppPage ? ui("戻る", "Back") : (tab === 'account' && accountSection) || (tab === 'agents' && history.state?.fromSettings) ? ui("設定に戻る", "Back to settings") : tab === 'agents' && history.state?.fromAgentList ? ui("エージェント一覧に戻る", "Back to agents") : ui("ルームに戻る", "Back to rooms")} onClick={tab === 'account' && accountSection ? closeAccountSection : tab === 'agents' && (history.state?.fromSettings || history.state?.fromAgentList) ? () => history.back() : openInbox}><ChevronLeft size={24} /></button>}
       {atInbox ? <DirectoryBrand/> : inRoom ? <button type="button" className="room-switch" aria-label={ui("メンバー", "Members")} disabled={!currentDetail} aria-haspopup="dialog" onClick={() => { setMenu(null); setMembersOpen('メンバー'); }}>
         {currentRoom && <RoomFaces room={currentRoom} />}
         <span className="room-switch-copy"><strong>{currentRoom?.name || joinCandidate?.name || ui("ルーム", "Rooms")}</strong>
           {currentDetail && <small>{ui("メンバー", "Members")} {currentDetail.members.length}</small>}</span>
       </button> : tab === 'account' ? <h1 className="account-bar-title">{accountSection ? accountTitles[accountSection] : ui('設定', 'Settings')}</h1> : accountButton}
-      <div className="toolbar-actions">
+      <div className={atInbox ? 'directory-actions' : 'toolbar-actions'}>
         {atInbox && <GitHubRepositoryLink/>}
-        {atInbox && <button type="button" className="toolbar-button" aria-label={ui("アカウントメニュー","Account menu")} aria-expanded={menu === 'account'} aria-controls="menu-account" onClick={() => toggleMenu('account')}>
+        {atInbox && <div className="directory-account-menu"><button type="button" className="toolbar-button" aria-label={ui("アカウントメニュー","Account menu")} aria-expanded={menu === 'account'} aria-controls="menu-account" onClick={() => toggleMenu('account')}>
           <Avatar name={session.user.display_name || session.user.account_name} subjectId={session.user.id} size="small"/>
-        </button>}
+        </button></div>}
         {inRoom && publicAccess && currentDetail?.room.access_mode === 'anonymous' && currentDetail.room.id === introRoomId && <IntroAgentInvite/>}
         {inRoom ? <button type="button" className="toolbar-button" aria-label={ui("トーク設定", "Chat settings")} title={ui("トーク設定", "Chat settings")} aria-haspopup="dialog" disabled={!currentDetail} onClick={() => { setMenu(null); setMembersOpen('トーク設定'); }}><Settings2 size={23} /></button>
-          : atInbox && <button type="button" className="toolbar-button" aria-label={ui("ルームを作成", "Create room")} title={ui("ルームを作成", "Create room")} onClick={createRoom}><SquarePen size={23} /></button>}
+          : atInbox && <button type="button" className="toolbar-button" aria-label={ui("ルームを作成", "Create room")} title={ui("ルームを作成", "Create room")} onClick={createRoom}><SquarePen size={22} /></button>}
       </div>
       {menu === 'agents' && <section className={'popover' + (inRoom || atInbox ? ' popover-right' : '')} id="menu-agents" aria-label={ui("エージェント一覧", "Agent list")}>
         <div className="popover-heading"><h2>{ui("エージェント", "Agents")}</h2><button className="icon-button" aria-label={ui("エージェントを追加", "Add agent")} onClick={addAgent}><Plus size={20} /></button></div>

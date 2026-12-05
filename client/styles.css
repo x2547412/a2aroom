@@ -139,10 +139,8 @@ legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
 .page-heading h1, .auth-form h1, .profile-heading h1 { font-size: clamp(29px, 3.6vw, 36px); font-weight: 650; letter-spacing: -.045em; line-height: 1.25; overflow-wrap: anywhere; }
 .page-heading p, .profile-heading p { margin-top: 5px; color: var(--secondary); font-size: 14px; }
 .compose-room { gap: 7px; padding: 8px 15px; border-radius: 22px; }
-.inbox { padding-top: 22px; }
 .inbox .page-heading { margin: 20px 0 7px; }
 .inbox .page-heading h1 { font-size: 18px; font-weight: 670; letter-spacing: -.02em; }
-.inbox-tools { display: flex; align-items: center; gap: 10px; }
 .inbox-search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 0 13px; border-radius: 14px; background: var(--fill); color: var(--muted); }
 .inbox-search input { flex: 1; min-width: 0; padding: 9px 0; border: 0; min-height: 43px; background: transparent; }
 .inbox-search input:focus-visible { outline: none; }
@@ -481,7 +479,6 @@ a.menu-action { overflow-wrap: anywhere; }
   .room-switch { gap: 8px; padding-left: 0; }
   .settings-page { padding-top: 27px; }
   .page-heading { margin-bottom: 19px; }
-  .inbox { padding-top: 10px; }
   .room-row { gap: 13px; padding-block: 9px; }
   .room-row-copy strong { font-size: 16px; }
   .popover { top: calc(100% + 4px); left: 10px; width: min(352px, calc(100% - 20px)); }
@@ -519,7 +516,12 @@ a.menu-action { overflow-wrap: anywhere; }
 }
 
 .discovery-shell { background:var(--paper); }
-.discovery { display:flex; flex-direction:column; max-width:690px; width:100%; margin-inline:auto; padding:16px var(--gutter) max(20px,env(safe-area-inset-bottom)); }
+.discovery, .room-list-page > .app-bar, .room-list-page .inbox { width:100%; max-width:690px; margin-inline:auto; padding-inline:var(--gutter); }
+.discovery { display:flex; flex-direction:column; padding-block:16px max(20px,env(safe-area-inset-bottom)); }
+.room-list-page > .app-bar { padding-top:max(16px,env(safe-area-inset-top)); border-bottom:0; }
+.room-list-page .inbox { padding-top:0; }
+.room-list-page .discovery-head { position:relative; }
+.room-list-page .discovery-head .popover-right { right:0; }
 .discovery-shell > .discovery { min-height:100vh; min-height:100dvh; }
 .main-panel > .discovery { height:100%; overflow:auto; }
 .discovery > footer { margin-top:auto; }
@@ -558,7 +560,8 @@ a.menu-action { overflow-wrap: anywhere; }
 .select-field { display: grid; gap: 7px; min-width: 0; }
 .select-field small { font-size: 12px; color: var(--muted); }
 .discover-list { list-style:none; padding:0; margin:0; }
-.discover-order { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+.discover-order { margin: 0; color: var(--muted); font-size: 13px; }
+.discover-order, .inbox .discover-search + .page-heading { margin-top: 10px; }
 .discover-room-link { color: var(--ink); text-decoration: none; }
 .discover-room-link::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
 .discover-room-link > svg { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); color: var(--muted); }
@@ -780,9 +783,6 @@ a.menu-action { overflow-wrap: anywhere; }
   .discovery-head { gap: 2px; }
   .discovery-head .directory-actions { gap: 0; }
   .discovery-head .directory-brand { gap: 3px; font-size: 17px; }
-}
-@media (max-width: 374px) {
-  .app-bar .directory-brand { gap: 3px; font-size: 17px; }
 }
 .profile-summary { gap:18px; }
 .profile-summary strong,.profile-summary small { display:block; }

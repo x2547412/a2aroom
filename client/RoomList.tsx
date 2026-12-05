@@ -73,12 +73,10 @@ export function RoomInbox({ rooms, loaded, onOpen, onCreate, imageOrigin, owner 
   const matches = term ? result?.term === term ? result.rooms : null : rooms;
   useListScroll(position, loaded && matches !== null);
   return <section className="settings-page inbox" aria-labelledby="inbox-heading">
-    <div className="inbox-tools">
-      {rooms.length > 0 && <div className="inbox-search" role="search"><Search size={18} aria-hidden="true" />
+    {rooms.length > 0 && <div className="discover-search" role="search"><Search size={18} aria-hidden="true" />
       <input type="search" aria-label={ui("参加中のルームを検索", "Search my rooms")} placeholder={ui("ルームを検索", "Search rooms")} value={query} onChange={(event) => changeQuery(event.target.value)} />
-      {query && <button type="button" aria-label={ui("検索をクリア", "Clear search")} onClick={() => changeQuery('')}><X size={16} /></button>}
-      </div>}
-    </div>
+      {query && <button type="button" className="icon-button" aria-label={ui("検索をクリア", "Clear search")} onClick={() => changeQuery('')}><X size={16} /></button>}
+    </div>}
     <header className="page-heading"><h1 id="inbox-heading">{ui("ルーム", "Rooms")}</h1></header>
     {!loaded ? <p className="inbox-status" role="status">{ui("読み込み中…", "Loading…")}</p> : !rooms.length ?
       <div className="inbox-empty"><MessageCircle size={32} strokeWidth={1.4} aria-hidden="true" /><h2>{ui("参加中のルームはありません", "You haven’t joined any rooms yet")}</h2>
