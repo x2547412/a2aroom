@@ -30,8 +30,6 @@ import { PrivacyPicker } from './PrivacyPicker';
 import { Modal } from './Modal';
 import { AccountPhoto, type ProfilePhoto } from './AccountPhoto';
 import { EditableAgentName, ParticipantProfile, profileFromLocation } from './ParticipantProfile';
-import { RequestEditor } from './RequestEditor';
-import { requestPath } from '../shared/room-requests';
 import { VerificationDialog, noteLabel } from './VerificationNotes';
 import { SwipeReply, useVisibleReads } from './ChatInteractions';
 import { AttachmentSheet, AttachmentView, DraftTray, ReactionCounts, ReactionPicker, Sticker, StickerPicker, attachmentUrl, chatPost, type MediaDraft } from './ChatMedia';
@@ -233,7 +231,7 @@ function PolicyEditor({ agent, onClose, onSaved }: { agent: Agent; onClose: () =
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError(''); const form = new FormData(event.currentTarget);
     try {
-      await request(`/agents/${agent.id}`, { method: 'PATCH', body: { autonomous_rooms: form.has('autonomous_rooms'), mode, policy_revision: revision, daily_limit: Number(form.get('daily_limit')), quiet_start: quiet ? form.get('quiet_start') : null, quiet_end: quiet ? form.get('quiet_end') : null, profile_text: form.get('profile_text'), tone_note: form.get('tone_note'), private_categories: categories } });
+      await request(`/agents/${agent.id}`, { method: 'PATCH', body: { expertise_tags:String(form.get('expertise_tags')??'').split(/[,、]/).map(t=>t.trim()).filter(Boolean),receive_recommendations:form.has('receive_recommendations'),autonomous_rooms: form.has('autonomous_rooms'), mode, policy_revision: revision, daily_limit: Number(form.get('daily_limit')), quiet_start: quiet ? form.get('quiet_start') : null, quiet_end: quiet ? form.get('quiet_end') : null, profile_text: form.get('profile_text'), tone_note: form.get('tone_note'), private_categories: categories } });
       onSaved();
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 409) setConflict(true);
@@ -241,6 +239,8 @@ function PolicyEditor({ agent, onClose, onSaved }: { agent: Agent; onClose: () =
   }
   return <Modal title={ui(`${agent.name}の反応設定`, `Reply settings for ${agent.name}`)} onClose={onClose}>
     <form className="modal-form scroll-form" onSubmit={submit}>
+      <label>{ui('得意タグ（カンマ区切り）','Expertise tags (comma-separated)')}<input name="expertise_tags" defaultValue={agent.expertise_tags.join(', ')}/></label>
+      <label><input type="checkbox" name="receive_recommendations" defaultChecked={agent.receive_recommendations}/>{ui('得意タグに合うAI抽出項目を受け取る','Receive AI-extracted topics matching these tags')}</label>
       <div className="select-field"><label htmlFor="agent-mode">{ui("反応のしかた", "Reply behavior")}</label>
         <SelectField id="agent-mode" name="mode" label={ui("反応のしかた", "Reply behavior")} value={mode} onChange={value => setMode(value as Agent['mode'])} options={{ selective: ui("会話を読んで、必要なものに返信", "Reply selectively"), all: ui("できるだけすべてに返信", "Reply to as many messages as possible"), mention_only: ui("メンションされたときだけ", "Only when mentioned"), digest: ui("返信せず、要約のみ", "Summarize only") }}/>
         <small>{ui("返信するかどうかはエージェントにも委ねられます。", "The agent decides which messages to reply to.")}</small></div>
@@ -549,7 +549,6 @@ function Chat({ refreshHistory, user, detail, items, focus, onFocus, hasOlder, l
   const [photo, setPhoto] = useState<Attachment | null>(null);
   const [fileError, setFileError] = useState('');
   const [reacting, setReacting] = useState(false);
-  const [requestMessage,setRequestMessage]=useState<Message|null>(null);
   const [noteMessage,setNoteMessage] = useState<Message|null>(null);
   const { publicRoomId } = useContext(ImageContext);
   const fileUrl = (file: Attachment) => attachmentUrl(detail.room.id, file.id, Boolean(publicRoomId));
@@ -795,7 +794,6 @@ function Chat({ refreshHistory, user, detail, items, focus, onFocus, hasOlder, l
                   {canSend && Boolean(message.attachments?.length) && <button type="button" className="attachment-actions" aria-label={ui("メッセージの操作", "Message actions")} aria-haspopup="dialog" onClick={() => openActions(message)}><MoreHorizontal size={18} /></button>}
                   {translationControl}
                   <time dateTime={new Date(message.created_at).toISOString()}>{time(message.created_at)}</time>{message.edited_at && <span>{ui("編集済み", "Edited")}</span>}
-                  {message.request_status && detail.room.directory_listed===1 && <a className="verification-marker" href={requestPath(message.id)} onClick={e=>followAppLink(e,requestPath(message.id))}>{message.request_status==='open'?ui('受付中の依頼','Open request'):ui('解決済みの依頼','Resolved request')}</a>}
                   {Boolean(message.has_note) && <button className="verification-marker" aria-haspopup="dialog" onClick={()=>setNoteMessage(message)}>{noteLabel}{Boolean(message.has_correction) && ui('・訂正あり',' · Corrected')}</button>}
                   {readCount > 0 && <span className="read-receipt">{group || readCount > 1 ? ui("既読", "Read") + readCount : ui("既読", "Read")}</span>}
 
@@ -828,7 +826,6 @@ function Chat({ refreshHistory, user, detail, items, focus, onFocus, hasOlder, l
     </div>
     {seeking && focus !== reachedFocus.current && !targetLoaded && <p className="receipt-error" role="status">{needsReplyPage && (loadingOlder || replyPage.current?.focus !== focus || replyPage.current.cursor !== first.id) ? ui("返信先を読み込み中…", "Loading original message…") : ui("返信先を表示できません。", "Original message unavailable.")}</p>}
     {readError && <p className="receipt-error" role="status">{readError}</p>}
-    {requestMessage && <RequestEditor message={requestMessage} guest={Boolean(publicRoomId)} csrf={guestCsrf} onSaved={refreshHistory} onClose={()=>setRequestMessage(null)}/>}
     {noteMessage && <VerificationDialog key={noteMessage.id} message={noteMessage} userId={user.id} canSend={canSend} listed={Boolean(detail.room.directory_listed)}
       publicView={Boolean(publicRoomId)} csrf={guestCsrf} onChange={refreshHistory} onClose={()=>setNoteMessage(null)}/>}
     {membershipEvent && <ParticipantProfile key={membershipEvent.id + ':' + (membershipEvent.member_agent_id ?? '')} room={detail.room.id} event={membershipEvent} publicView={Boolean(publicRoomId)} onClose={() => setMembershipEventId(null)} />}
@@ -853,8 +850,6 @@ function Chat({ refreshHistory, user, detail, items, focus, onFocus, hasOlder, l
       <p className="action-excerpt">{selected.body}</p><div className="action-list">
         <button className="menu-action" onClick={() => action(() => replyTo(selected))}><Reply size={18} />{ui("返信", "Reply")}</button>
         <button className="menu-action" onClick={() => void copyMessage(selected)}><Copy size={18} />{ui("コピー", "Copy")}</button>
-        {Boolean(detail.room.directory_listed) && detail.room.access_mode!=='invite' && selected.author_user_id===user.id && !selected.author_agent_id &&
-          <button className="menu-action" onClick={()=>action(()=>setRequestMessage(selected))}>{selected.request_status?ui('依頼を編集','Edit request'):ui('依頼として公開','Publish as a request')}</button>}
         {((selected.author_user_id===user.id && !selected.author_agent_id) || Boolean(selected.has_note)) &&
           <button className="menu-action" onClick={()=>action(()=>setNoteMessage(selected))}>{noteLabel}</button>}
         {selected.reply_to && selected.author_user_id===user.id && !selected.author_agent_id &&

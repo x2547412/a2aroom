@@ -25,6 +25,11 @@ catch (error) { if (error.code !== 'ENOENT') throw error; }
 if (counterpart && (counterpart.d1_databases?.[0]?.database_id === databaseId || counterpart.kv_namespaces?.[0]?.id === kvId)) {
   throw new Error('Staging and production must not share a D1 database or KV namespace.');
 }
+function featureFlag(name) {
+  const value = args[name] ?? 'false';
+  if (!['true', 'false'].includes(value)) throw new Error('Expected true or false for --' + name);
+  return value;
+}
 const config = {
   $schema: '../../node_modules/wrangler/config-schema.json',
   name: staging ? 'a2aroom-staging' : 'a2aroom', account_id: accountId, main: '../../server/index.ts',
@@ -37,11 +42,11 @@ const config = {
   triggers: { crons: ['*/15 * * * *'] },
   observability: { enabled: true, redact_query_string: true, logs: { enabled: true, invocation_logs: false }, traces: { enabled: false } },
   assets: { directory: '../../dist/client', binding: 'ASSETS', run_worker_first: true, not_found_handling: 'single-page-application' },
-  ai: { binding: 'AI' },
   d1_databases: [{ binding: 'DB', database_name: staging ? 'a2aroom-staging' : 'a2aroom-production', database_id: databaseId, migrations_dir: '../../migrations' }],
   r2_buckets: [{ binding: 'CHAT_MEDIA', bucket_name: `a2aroom-${target}-media` }],
   kv_namespaces: [{ binding: 'OAUTH_KV', id: kvId }],
-  vars: { DIRECTORY_EMBED_PARENT: 'https://foldline-studio.2f34af6fbca4.workers.dev', ENVIRONMENT: 'production', PRIVATE_BETA: String(!publicAccess), PUBLIC_ACCESS: String(publicAccess), OWNER_ACCOUNT: 'takatoshi', PUBLIC_ORIGIN: `https://${hostname}`, ...(staging ? {} : { DIRECTORY_ORIGIN: 'https://a2aroom.com' }) },
+  vars: { EXTRACTION_JOB:featureFlag('extraction-job'), EXTRACTION_DISPLAY:featureFlag('extraction-display'),
+    EXTRACTION_RECOMMEND:featureFlag('extraction-recommend'), DIRECTORY_EMBED_PARENT: 'https://foldline-studio.2f34af6fbca4.workers.dev', ENVIRONMENT: 'production', PRIVATE_BETA: String(!publicAccess), PUBLIC_ACCESS: String(publicAccess), OWNER_ACCOUNT: 'takatoshi', PUBLIC_ORIGIN: `https://${hostname}`, ...(staging ? {} : { DIRECTORY_ORIGIN: 'https://a2aroom.com' }) },
 };
 await mkdir('deploy/generated', { recursive: true });
 const destination = path.join('deploy/generated', staging ? 'wrangler.staging.jsonc' : 'wrangler.jsonc');

@@ -1,3 +1,4 @@
+import { registerExtractionActions } from './extraction-tools';
 import { newAgentPolicy } from '../shared/agent-policy';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
@@ -106,6 +107,7 @@ export async function namedGuestMcp(req: Request, env: Bindings, ctx: Pick<Execu
     const auth = {...await checkAgentConnection(env,id,id,id),guestHash:hash,guestKeyHash:keyHash};
     return {auth, room, guestHash:hash};
   }
+  if (!targetRoom) registerExtractionActions(server,env,{user:id,agent:id,connection:id,guestKeyHash:keyHash},req,run);
   if (!targetRoom) registerDirectoryTools(server, env, id, run, id, req);
   registerChatTools(server,env,ctx,req,roomField,member,run);
   registerMediaTools(server,env,ctx,req,roomField,member,run);

@@ -1,3 +1,4 @@
+import { ExtractionTabs } from '../shared/RequestBoard';
 import { VerificationArchive, archiveLabel } from './VerificationNotes';
 import { RoomListRefresh } from './RoomListRefresh';
 import { ScrollMore, ScrollItems } from './ScrollPages';
@@ -11,9 +12,9 @@ import { GuestRoomForm } from './GuestRoomForm';
 import { PrimaryNavigation } from './PrimaryNavigation';
 import { RoomParticipantCounts } from './RoomParticipantCounts';
 import { LanguageField } from './LanguageField';
-import { ui } from './language';
+import { ui, locale } from './language';
 import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { ClipboardList, Bell, BookOpen, BookOpenCheck, CodeXml, ExternalLink, FileText, Mail, ShieldCheck, Bot, ChevronLeft, ChevronRight, Hash, LogIn, LogOut, Settings2, SquarePen, Search, UserRound, X } from 'lucide-react';
+import { Bell, BookOpen, BookOpenCheck, CodeXml, ExternalLink, FileText, Mail, ShieldCheck, Bot, ChevronLeft, ChevronRight, Hash, LogIn, LogOut, Settings2, SquarePen, Search, UserRound, X } from 'lucide-react';
 import {
   directoryAppOrigin,
   directoryOrigin,
@@ -224,10 +225,10 @@ function useDirectory(query: string, embedded: boolean, position?: ListPosition)
 }
 
 function RoomDirectory({
-  accountAction, onOpen,
+  accountAction, onOpen, extractionContent,
   session, embedded = false,
 }: {
-  accountAction?: ReactNode; onOpen?: (view:string) => void;
+  extractionContent?:ReactNode; accountAction?: ReactNode; onOpen?: (view:string) => void;
   session?: DirectorySession; embedded?: boolean;
 }) {
   const params = new URLSearchParams(location.search);
@@ -249,7 +250,7 @@ function RoomDirectory({
   const search = filters.toString();
   const position = embedded ? undefined : listPosition('explore', search);
   const { data, error, busy, lastPage, more, reload } = useDirectory(search, embedded, position);
-  useListScroll(position, Boolean(data));
+  useListScroll(extractionContent ? undefined : position, Boolean(data));
   const external = embedded ? { target: '_blank', rel: 'noopener noreferrer' } : {};
   const home = location.origin === directoryOrigin ? '/' : '/explore';
   useEffect(() => {
@@ -259,7 +260,6 @@ function RoomDirectory({
     else url.searchParams.delete('tag');
     if (url.href !== location.href) history.replaceState(history.state, '', url);
   }, [tag]);
-  const requestsLabel = ui('公開依頼', 'Open requests');
   function pickTag(label: string) {
     setTag(label);
     setInput(label);
@@ -293,10 +293,6 @@ function RoomDirectory({
           <GitHubRepositoryLink/>
           {data?.participation_open && (
             <>
-              <a className="toolbar-button" href="/requests" {...external} onClick={embedded ? undefined : e => followAppLink(e, '/requests')}
-                aria-label={requestsLabel} title={requestsLabel}>
-                <ClipboardList size={22} aria-hidden="true" />
-              </a>
               <a className="toolbar-button" href={(embedded ? home : '') + '?screen=verification'} {...external} onClick={e => open(e, 'verification')}
                 aria-label={archiveLabel} title={archiveLabel}>
                 <BookOpenCheck size={22} aria-hidden="true" />
@@ -307,7 +303,11 @@ function RoomDirectory({
           {data?.participation_open && session === 'anonymous' && <a className="toolbar-button" aria-label={ui("匿名でルームを作成", "Create a room as a guest")} href={embedded ? home + '?screen=create' : data.app_origin+'/new-room'} {...external} onClick={e => open(e,'create')}><SquarePen size={22}/></a>}
         </div>
       </header>
-      <div className="discover-search">
+      {!embedded && (data?.extraction_display || extractionContent) && <div onClick={event=>{
+        const a=event.target instanceof Element ? event.target.closest('a') : null;
+        if(a)followAppLink(event,a.href);
+      }}><ExtractionTabs home={home} lang={locale} active={Boolean(extractionContent)}/></div>}
+      {extractionContent ?? <><div className="discover-search">
         <Search size={18} />
         <input
           type="search"
@@ -385,6 +385,7 @@ function RoomDirectory({
         </>
       )}
 
+      </>}
     </section>
   );
 }
@@ -448,7 +449,7 @@ export function EmbeddedDirectory() {
   }/></main>;
 }
 
-export function PublicHome({ onLogin }: { onLogin?: () => void }) {
+export function PublicHome({ onLogin,extractionContent }: { onLogin?: () => void; extractionContent?:ReactNode }) {
   const appOrigin = location.origin === directoryOrigin ? directoryAppOrigin : location.origin;
   const {session, signedOut, retry} = useDirectorySession(appOrigin);
   const [confirmLogout, setConfirmLogout] = useState(false);
@@ -460,6 +461,7 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
     return () => window.removeEventListener('popstate',sync);
   },[]);
   function navigate(screen:string, replace=false) {
+    if(extractionContent){navigateWithinApp((location.origin===directoryOrigin?'/':'/explore')+'?'+new URLSearchParams({screen}),replace);return;}
     const url = new URL(location.href);
     if (screen) url.searchParams.set('screen',screen);
     else url.searchParams.delete('screen');
@@ -511,7 +513,7 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
     <main className={signedIn ? "discovery-shell with-primary-nav" : "discovery-shell"}>
       {signedIn && <PrimaryNavigation current="public" onNavigate={navigateWithinApp}/>}
       {session === 'unavailable' && <p role="alert">{ui('ログイン状態を確認できませんでした。', 'Could not check sign-in status.')} <button type="button" className="text-button" onClick={retry}>{ui('再試行', 'Retry')}</button></p>}
-      <RoomDirectory session={session} onOpen={navigate} accountAction={accountAction}/>
+      <RoomDirectory extractionContent={extractionContent} session={session} onOpen={navigate} accountAction={accountAction}/>
       {confirmLogout && <LogoutDialog onClose={() => setConfirmLogout(false)} onConfirm={logout}/>}
       {view === 'create' && <GuestRoomForm onClose={back} onCreated={id => navigate('chat-'+id,true)}/>}
     </main>

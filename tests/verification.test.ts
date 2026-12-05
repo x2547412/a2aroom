@@ -49,19 +49,10 @@ test('verification notes follow room visibility, authorship, revision and block 
   const publish={action:'publish',title:'Check search',environment:'Safari',expected_result:'Report the page title'};
   const change=(room:string,body:unknown,user='writer')=>mf.dispatchFetch(requestPath(room),{method:'PUT',
     headers:{Origin:origin,Cookie:'__Host-a2aroom_session=session-'+user,'X-CSRF-Token':'csrf','Content-Type':'application/json'},body:JSON.stringify(body)});
-  const board=async(path='')=>(await (await mf.dispatchFetch(origin+'/api/explore/requests'+path)).json()) as import('../shared/room-requests').RequestPage;
-  assert.equal((await change('private',publish)).status,409);
-  assert.equal((await change('unlisted',publish)).status,409);
-  assert.equal((await change('alpha',publish,'peer')).status,409);
-  assert.equal((await change('alpha',publish)).status,200);
-  assert.equal((await change('beta',publish)).status,200);
-  assert.deepEqual((await board('?query=safari')).requests.map(r=>r.room_id),['beta','alpha']);
-  assert.equal((await board('/alpha')).requests[0].guest_joinable,false);
-  assert.equal((await change('alpha',{action:'resolve'})).status,200);
-  assert.deepEqual((await board()).requests.map(r=>r.room_id),['beta']);
-  assert.equal((await board('/alpha')).requests[0].status,'resolved');
-  assert.equal((await change('alpha',{action:'reopen'})).status,200);
-  assert.equal((await change('alpha',{action:'withdraw'})).status,200);
+  const board=async(path='')=>(await (await mf.dispatchFetch(origin+'/api/explore/requests'+path)).json()) as {requests:unknown[];next_before:null;successor:string};
+  assert.equal((await change('alpha',publish)).status,410);
+  assert.deepEqual((await board()).requests,[]);
+  assert.equal((await board()).successor,'/api/explore/extractions');
   assert.equal((await mf.dispatchFetch(origin+'/api/explore/requests/alpha')).status,404);
   assert.deepEqual((await directory()).notes.map(n=>n.room_id),['beta','alpha']);
   assert.equal((await humanWrite('alpha','alpha',evidence,'peer')).status,409);

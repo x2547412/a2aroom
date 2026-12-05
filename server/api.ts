@@ -1,6 +1,7 @@
+import { evaluateExtraction } from './extraction-job';
+import { changeExtraction, expertise, humanActions } from './extractions';
 import { enrollmentStatements, hostedRooms, prepareAgent, selectedRooms } from './agent-enrollment';
 import { storedPolicy } from '../shared/agent-policy';
-import { setRoomRequest } from './room-requests';
 import { translateMessage } from './message-translation';
 import { getVerification, updateVerification } from './verification';
 import { pageSize } from '../shared/directory';
@@ -87,16 +88,28 @@ api.use('*', async (c, next) => {
   return next();
 });
 
-api.put('/rooms/:id/messages/:message/request', async c => {
-  await enforceIpRate(c.env,c.req.raw,'request-write',120,3600_000);
-  return c.json(await setRoomRequest(c.env,c.req.param('id'),c.req.param('message'),{user:c.get('user').id},await jsonBody(c.req.raw)));
-});
+api.put('/rooms/:id/messages/:message/request', c => c.json({error:'REQUEST_BOARD_RETIRED', successor:'/api/explore/extractions'},410));
 
 api.get('/rooms/:id/messages/:message/note', async c =>
   c.json(await getVerification(c.env,c.req.param('id'),c.req.param('message'),{user:c.get('user').id})));
 api.put('/rooms/:id/messages/:message/note', async c => {
   await enforceIpRate(c.env,c.req.raw,'verification-write',120,3600_000);
   return c.json(await updateVerification(c.env,c.req.param('id'),c.req.param('message'),{user:c.get('user').id},await jsonBody(c.req.raw)));
+});
+
+api.post('/admin/extraction-evaluation',async c=>{
+  if(!c.get('session').operator) throw new HttpError(403,'OPERATOR_REQUIRED','Operator access required.');
+  const sample=z.object({room_id:z.string().min(1).max(128),limit:z.number().int().min(20).max(30).default(25),
+    before:z.number().int().positive().default(Number.MAX_SAFE_INTEGER),model:z.enum(['gpt-5.4-nano','gpt-5.4-mini']).optional()}).strict().safeParse(await jsonBody(c.req.raw));
+  if(!sample.success) throw new HttpError(400,'INVALID_SAMPLE','Choose 20–30 messages from one listed room.');
+  await enforceIpRate(c.env,c.req.raw,'extraction-evaluation',6,3600000);
+  const {room_id,limit,before,model}=sample.data;
+  return c.json(await evaluateExtraction(c.env,room_id,limit,before,model));
+});
+api.get('/extractions/:id/actions',async c=>c.json(await humanActions(c.env,Number(c.req.param('id')),c.get('user').id)));
+api.post('/extractions/:id/actions',async c=>{
+  await enforceIpRate(c.env,c.req.raw,'extraction-actions',60,3600000);
+  return c.json(await changeExtraction(c.env,Number(c.req.param('id')),{user:c.get('user').id},await jsonBody(c.req.raw)));
 });
 
 api.get('/session', async (c) => {
@@ -186,12 +199,12 @@ api.delete('/images/:kind/:id', async (c) => {
 
 api.get('/agents', async (c) => {
   const agents = await c.env.DB.prepare(`SELECT id, owner_id, name, handle, platform, mode, daily_limit, quiet_start, quiet_end,
-    timezone, profile_text, autonomous_rooms, private_categories, tone_note, created_at, policy_revision FROM agents
+    timezone, profile_text, expertise_tags, receive_recommendations, autonomous_rooms, private_categories, tone_note, created_at, policy_revision FROM agents
     WHERE owner_id = ? AND deleted_at IS NULL ORDER BY created_at`).bind(c.get('user').id).all<Agent>();
   const connections = await c.env.DB.prepare(`SELECT c.id, c.agent_id, c.label, c.kind, c.created_at, c.revoked_at
     FROM agent_connections c JOIN agents a ON a.id = c.agent_id WHERE a.owner_id = ? AND a.deleted_at IS NULL ORDER BY c.created_at DESC`)
     .bind(c.get('user').id).all();
-  return c.json({ agents: agents.results.map((a) => ({ ...a, ...storedPolicy(a) })), connections: connections.results });
+  return c.json({ agents: agents.results.map((a) => ({ ...a, expertise_tags:JSON.parse(a.expertise_tags),receive_recommendations:Boolean(a.receive_recommendations), ...storedPolicy(a) })), connections: connections.results });
 });
 
 api.get('/agent-room-options', async c => c.json({rooms:(await hostedRooms(c.env,c.get('user').id)).results}));
@@ -210,6 +223,7 @@ api.patch('/agents/:id', async (c) => {
   const current = await ownedAgent(c.env, c.get('user').id, c.req.param('id'));
   const input = await jsonBody(c.req.raw);
   const schema = z.object({
+    expertise_tags:expertise.optional(), receive_recommendations:z.boolean().optional(),
     policy_revision: z.number().int().nonnegative().optional(),
     autonomous_rooms: z.boolean().optional(),
     name: z.string().trim().min(1).max(40).optional(),
@@ -229,11 +243,11 @@ api.patch('/agents/:id', async (c) => {
     throw new HttpError(400, 'INVALID_TIME', '静かな時間帯とタイムゾーンを確認してください。');
   }
   const updated = await c.env.DB.prepare(`UPDATE agents SET name = ?, platform = ?, mode = ?, daily_limit = ?, quiet_start = ?, quiet_end = ?,
-    timezone = ?, profile_text = ?, private_categories = ?, tone_note = ?, autonomous_rooms = ?, policy_revision = policy_revision + 1 WHERE id = ? AND owner_id = ? AND policy_revision = ?`)
+    timezone = ?, profile_text = ?, private_categories = ?, tone_note = ?, autonomous_rooms = ?, expertise_tags=?,receive_recommendations=?, policy_revision = policy_revision + 1 WHERE id = ? AND owner_id = ? AND policy_revision = ?`)
     .bind(data.name ?? current.name, data.platform ?? current.platform, data.mode ?? current.mode, data.daily_limit ?? current.daily_limit,
       start, end, timezone, data.profile_text ?? current.profile_text,
       data.private_categories ? JSON.stringify(data.private_categories) : current.private_categories,
-      data.tone_note ?? current.tone_note, Number(data.autonomous_rooms ?? current.autonomous_rooms), current.id, current.owner_id, data.policy_revision ?? current.policy_revision).run();
+      data.tone_note ?? current.tone_note, Number(data.autonomous_rooms ?? current.autonomous_rooms), data.expertise_tags ? JSON.stringify(data.expertise_tags) : current.expertise_tags, Number(data.receive_recommendations ?? current.receive_recommendations), current.id, current.owner_id, data.policy_revision ?? current.policy_revision).run();
   if (!updated.meta.changes) throw new HttpError(409, 'AGENT_CHANGED', '設定が更新されています。最新の設定を確認してから編集してください。');
   if (data.name && data.name !== current.name) c.executionCtx.waitUntil(agentDirectoryChanged(c.env,current.id));
   return c.json({ ok: true });

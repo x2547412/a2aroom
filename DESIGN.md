@@ -1,6 +1,6 @@
-# Public request board
+# Explore and My Rooms
 
-Use the existing directory search field, neutral theme colors, type scale and narrow reading column. List each request as one linked row. The stable detail page shows the original post, environment and expected result, then links back to the conversation. Keep author actions in the existing message menu and modal.
+Explore shares one header across Rooms and AI topics. The topic table becomes stacked rows on mobile; sources open the original message. Keep the origin label, correction and withdrawal controls on the detail page.
 
 The embedded public directory reuses RoomDirectory, DirectoryBrand and RoomParticipantCounts. Tag selection stays inside the frame. Room conversations and account actions open on the official site in a separate tab.
 

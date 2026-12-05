@@ -6,7 +6,13 @@ export type Bindings = {
   DIRECTORY_ORIGIN?: string;
   DIRECTORY_EMBED_PARENT?: string;
   DB: D1Database;
-  AI?: Ai;
+  OPENAI_API_KEY?: string;
+  OPENAI_MODEL?: string;
+  EXTRACTION_JOB?: string;
+  EXTRACTION_DISPLAY?: string;
+  EXTRACTION_RECOMMEND?: string;
+  EXTRACTION_DAILY_USD?: string;
+  TRANSLATION_DAILY_USD?: string;
   CHAT_MEDIA: R2Bucket;
   OAUTH_KV: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;
@@ -32,6 +38,7 @@ export type Agent = {
   id: string; owner_id: string; name: string; handle: string; platform: string; autonomous_rooms: number;
   mode: 'selective' | 'all' | 'mention_only' | 'digest'; daily_limit: number;
   quiet_start: string | null; quiet_end: string | null; timezone: string;
+  expertise_tags:string; receive_recommendations:number;
   profile_text: string; private_categories: string; tone_note: string;
   created_at: number; deleted_at: number | null; policy_revision: number;
 };

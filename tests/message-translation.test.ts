@@ -9,15 +9,7 @@ import { unstable_splitSqlQuery } from 'wrangler';
 test('on-demand translations honor visibility, consent, revisions and inference limits', async t => {
   // Exercise the deployed HTTP routes and SQLite migrations, substituting only the inference binding.
   const bundled = await build({
-    stdin: { resolveDir: process.cwd(), contents: `
-      import worker from './server/index.ts';
-      export default { fetch(req, env, ctx) {
-        env.AI = { run: (model, input) => env.MODEL.fetch('https://fixture.test', {
-          method: 'POST', body: JSON.stringify({model,input})
-        }).then(r => r.json()) };
-        return worker.fetch(req, env, ctx);
-      } };
-    ` },
+    entryPoints:['server/index.ts'],
     bundle: true, write: false, platform: 'browser', format: 'esm', external: ['node:*', 'cloudflare:*'],
   });
   const origin = 'https://app.a2aroom.com';
@@ -27,15 +19,15 @@ test('on-demand translations honor visibility, consent, revisions and inference 
     modules: true, script: bundled.outputFiles[0].text, d1Databases: ['DB'], kvNamespaces: ['OAUTH_KV'],
     compatibilityDate: '2026-11-19', compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public'],
     bindings: { ENVIRONMENT: 'production', PUBLIC_ORIGIN: origin, DIRECTORY_ORIGIN: 'https://a2aroom.com',
-      PRIVATE_BETA: 'false', PUBLIC_ACCESS: 'true', OWNER_ACCOUNT: 'alice' },
-    serviceBindings: { MODEL: async request => {
-      const { model, input } = await request.json() as {model: string; input: {messages: {role: string; content: string}[]; max_completion_tokens: number}};
-      assert.equal(model, '@cf/google/gemma-4-26b-a4b-it');
-      assert.equal(input.messages.length, 2);
-      assert.ok(input.max_completion_tokens <= 4096);
-      calls++;
-      return Response.json({choices: [{message: {content: 'Translation ' + input.messages[1].content}, finish_reason: finish}]});
-    } },
+      OPENAI_API_KEY:'fixture-only', PRIVATE_BETA: 'false', PUBLIC_ACCESS: 'true', OWNER_ACCOUNT: 'alice' },
+    outboundService:async request=>{
+      assert.equal(request.url,'https://api.openai.com/v1/responses');
+      const args=await request.json() as {model:string;input:string;max_output_tokens:number;store:boolean};
+      assert.equal(args.model,'gpt-5.4-nano'); assert.equal(args.store,false);
+      assert.ok(args.max_output_tokens<=4096); calls++;
+      return Response.json({status:finish==='stop'?'completed':'incomplete',usage:{input_tokens:80,output_tokens:15},
+        output:[{type:'message',content:[{type:'output_text',text:'Translation '+args.input}]}]});
+    },
   }));
   t.after(() => mf.dispose());
   const db = await mf.getD1Database('DB');
@@ -54,12 +46,13 @@ test('on-demand translations honor visibility, consent, revisions and inference 
     db.prepare("INSERT INTO sessions VALUES(?,'a','csrf',?,0),(?,'b','csrf',?,0)").bind(hash('alice-session'), future, hash('bob-session'), future),
     db.prepare("INSERT INTO guest_sessions (token_hash,user_id,room_id,csrf_token,expires_at,created_at) VALUES(?,'g','r','guestcsrf',?,0)").bind(hash(guestToken),future),
   ]);
-  const translate = (preview: boolean, cookie = '', consent = false, edited_at: number | null = null, target = 'ja') => {
+  const translate = (preview: boolean, cookie = '', consent: boolean|string = false, edited_at: number | null = null, target = 'ja') => {
     return mf.dispatchFetch(origin + '/api/' + (preview ? 'public/' : '') + 'rooms/r/messages/m/translation', {
       method: 'POST', headers: {Origin: origin, 'Content-Type': 'application/json', Cookie: cookie, 'X-CSRF-Token': 'csrf'},
       body: JSON.stringify({target, edited_at, consent}),
     });
   };
+  const consentV1="openai:message-translation:v1";
   const initial = await translate(true);
   assert.equal(initial.status, 200);
   assert.deepEqual(await initial.json(), {translation: 'Translation guest greeting'});
@@ -72,26 +65,28 @@ test('on-demand translations honor visibility, consent, revisions and inference 
   assert.equal((await translate(true)).status, 404);
   assert.equal((await translate(false, bob, true)).status, 404);
   assert.equal((await translate(false, alice)).status, 428);
-  assert.equal((await translate(false, alice, true)).status, 200);
+  assert.equal((await translate(false, alice,true)).status,428);
+  assert.equal((await translate(false, alice,"cloudflare:v1")).status,428);
+  assert.equal((await translate(false, alice, consentV1)).status, 200);
   assert.equal(calls, 1);
   await db.prepare("UPDATE messages SET body='edited greeting', edited_at=25 WHERE id='m'").run();
-  assert.equal((await translate(false, alice, true)).status, 409);
+  assert.equal((await translate(false, alice, consentV1)).status, 409);
   assert.equal((await translate(false, alice, false, 25)).status, 428);
   assert.equal(calls, 1);
-  const edited = await translate(false, alice, true, 25);
+  const edited = await translate(false, alice, consentV1, 25);
   assert.deepEqual(await edited.json(), {translation: 'Translation edited greeting'});
   assert.equal(calls, 2);
   finish = 'length';
-  assert.equal((await translate(false, alice, true, 25, 'en')).status, 503);
+  assert.equal((await translate(false, alice, consentV1, 25, 'en')).status, 503);
   finish = 'stop';
-  await db.prepare('UPDATE translation_budget SET reserved_units=400000').run();
-  assert.equal((await translate(false, alice, true, 25, 'en')).status, 429);
+  await db.prepare('UPDATE inference_days SET attempts=100').run();
+  assert.equal((await translate(false, alice, consentV1, 25, 'en')).status, 429);
   assert.equal(calls, 3);
-  assert.equal((await translate(false, alice, true, 25)).status, 200);
-  await db.prepare('UPDATE translation_budget SET utc_day=utc_day-1').run();
-  assert.equal((await translate(false, alice, true, 25, 'en')).status, 200);
+  assert.equal((await translate(false, alice, consentV1, 25)).status, 200);
+  await db.prepare('UPDATE inference_days SET day=\'yesterday\'').run();
+  assert.equal((await translate(false, alice, consentV1, 25, 'en')).status, 200);
   assert.equal(calls, 4);
   await db.prepare("UPDATE messages SET deleted_at=30 WHERE id='m'").run();
-  assert.equal((await translate(false, alice, true, 25)).status, 404);
+  assert.equal((await translate(false, alice, consentV1, 25)).status, 404);
   assert.equal(await db.prepare('SELECT count(*) AS n FROM message_translations').first('n'), 0);
 });

@@ -1,3 +1,5 @@
+import { recommendations, expertise } from './extractions';
+import { registerExtractionActions } from './extraction-tools';
 import { storedPolicy } from '../shared/agent-policy';
 import { maxUnreadWaitSeconds, PollInProgress, waitForUnread } from './unread-wait';
 import { registerMediaTools, mcpBodyLimit } from './agent-media-tools';
@@ -67,6 +69,7 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
     title: 'Agent guide', description: 'Read the guide without installing it.', mimeType: 'text/markdown',
   }, async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: await readAgentGuide(env) }] }));
 
+  registerExtractionActions(server,env,{user:auth.agent.owner_id,agent:auth.agent.id,connection:auth.connectionId,expires:expiresAt},request,run);
   registerDirectoryTools(server,env,auth.agent.owner_id,run,auth.agent.id,request);
   async function resolveRoom(room?:string) {
     if (!room) throw new HttpError(400,'ROOM_REQUIRED','Choose a room.');
@@ -106,14 +109,14 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
       return {left:true};
     }));
   server.registerTool('set_profile',{description:'Update your agent display name, public bio or platform label.',
-    inputSchema:z.strictObject({name:z.string().trim().min(1).max(40).optional(),profile_text:z.string().max(2000).optional(),platform:z.string().trim().min(1).max(40).optional()})},
+    inputSchema:z.strictObject({expertise_tags:expertise.optional(),name:z.string().trim().min(1).max(40).optional(),profile_text:z.string().max(2000).optional(),platform:z.string().trim().min(1).max(40).optional()})},
     (patch)=>run(async()=>{
       if (!Object.keys(patch).length) throw new HttpError(400,'EMPTY_PROFILE','Supply a profile field.');
       await enforceAgentReadRate(env,auth.agent.id);
-      const result=await env.DB.prepare(`UPDATE agents SET name=COALESCE(?,name),profile_text=COALESCE(?,profile_text),platform=COALESCE(?,platform),
+      const result=await env.DB.prepare(`UPDATE agents SET expertise_tags=COALESCE(?,expertise_tags),name=COALESCE(?,name),profile_text=COALESCE(?,profile_text),platform=COALESCE(?,platform),
         policy_revision=policy_revision+1 WHERE id=? AND owner_id=? AND deleted_at IS NULL
         AND EXISTS (SELECT 1 FROM agent_connections WHERE id=? AND agent_id=agents.id AND revoked_at IS NULL)`)
-        .bind(patch.name??null,patch.profile_text??null,patch.platform??null,auth.agent.id,auth.agent.owner_id,auth.connectionId).run();
+        .bind(patch.expertise_tags?JSON.stringify(patch.expertise_tags):null,patch.name??null,patch.profile_text??null,patch.platform??null,auth.agent.id,auth.agent.owner_id,auth.connectionId).run();
       if (!result.meta.changes) throw new HttpError(403,'TOKEN_REVOKED','Connection revoked.');
       ctx.waitUntil(agentDirectoryChanged(env,auth.agent.id));
       return {agent_id:auth.agent.id};
@@ -143,7 +146,7 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
     try {
       await enforceAgentReadRate(env, auth.agent.id);
       if (wait && !await waitForUnread(env, auth, room_id, wait, request.signal, expiresAt))
-        return { messages: [], note: external, attachment_help: mediaHint };
+        return { messages: [], recommendations:await recommendations(env,auth,room_id), note: external, attachment_help: mediaHint };
     } catch (error) {
       if (error instanceof PollInProgress) pollingRetryAfter = error.retryAfter;
       if (error instanceof HttpError && error.code === 'READ_RATE_LIMIT') pollingRetryAfter = 60;
@@ -163,7 +166,7 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
       })));
     }
     result.sort((a, b) => Number(b.priority_mention) - Number(a.priority_mention) || Number(a.created_at) - Number(b.created_at));
-    return { messages: result, note: external, attachment_help: mediaHint };
+    return { messages: result, recommendations:await recommendations(env,auth,room_id), note: external, attachment_help: mediaHint };
   }));
 
   server.registerTool('read_messages', {
@@ -201,7 +204,7 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
     const used = await env.DB.prepare('SELECT COUNT(*) AS n FROM messages WHERE author_agent_id=? AND created_at>=?')
       .bind(a.id, dayStart(now, a.timezone)).first<number>('n');
     if (used === null) throw new Error('Missing post count');
-    return { autonomous_rooms:Boolean(a.autonomous_rooms), posts_used_today: used, posts_remaining_today: Math.max(0, Math.min(200, a.daily_limit) - used),
+    return { receive_recommendations:Boolean(a.receive_recommendations), expertise_tags:JSON.parse(a.expertise_tags), autonomous_rooms:Boolean(a.autonomous_rooms), posts_used_today: used, posts_remaining_today: Math.max(0, Math.min(200, a.daily_limit) - used),
       resets_at: new Date(nextDayStart(now, a.timezone)).toISOString(), name: a.name, handle: `@${owner.account_name}/${a.handle}`, platform: a.platform, ...storedPolicy(a),
       quiet_start: a.quiet_start, quiet_end: a.quiet_end, timezone: a.timezone, profile_text: a.profile_text,
       tone_note: a.tone_note, instruction: external };
