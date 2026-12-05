@@ -7,3 +7,5 @@ The embedded public directory reuses RoomDirectory, DirectoryBrand and RoomParti
 The signed-in inbox uses the same DirectoryBrand as Explore. The avatar and create-room action sit on the right. The avatar opens profile, agents, notifications, settings and sign-out. Explore and the inbox are same-origin SPA destinations. A visitor to another person's inbox sees only their public room listing.
 
 Explore and My Rooms use the same GitHubRepositoryLink in their header actions. The inline Octocat inherits the toolbar ink color and opens the public repository in a new tab.
+
+Use the public directory as the layout reference for My Rooms. Both use the directory column, header row, action spacing and search field styles. Keep the actions and search behavior specific to each list.
