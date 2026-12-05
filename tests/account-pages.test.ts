@@ -154,4 +154,24 @@ test('account subdomains expose only the current non-guest ID and its listed pub
   assert.equal((await privateSession(root,rootCookie)).authenticated,false);
   assert.equal((await session(base)).authenticated,false);
   assert.equal((await db.prepare('SELECT count(*) AS n FROM sessions').first('n')),0);
+  await t.test('Explore orders all listed rooms before splitting pages', async () => {
+    await db.prepare("INSERT INTO messages(id, room_id, author_user_id, body, created_at) VALUES('active','1','1','Hello',?)").bind(Date.now()).run();
+    const getPage = async (sort: string, page: number) => {
+      const res = await worker.dispatchFetch(root + '/api/explore/rooms?sort=' + sort + '&page=' + page);
+      assert.equal(res.status, 200);
+      return await res.json() as {rooms: {id:string}[]; more:boolean};
+    };
+    const newest = Array.from({length:24}, (_, i) => 'extra-' + i).sort();
+    for (const [sort, order] of [
+      ['popular', ['1', ...newest, '4']],
+      ['recent', [...newest, '1', '4']],
+    ] as const) {
+      const first = await getPage(sort, 1);
+      const second = await getPage(sort, 2);
+      assert.deepEqual(first.rooms.map(room => room.id), order.slice(0,24));
+      assert.deepEqual(second.rooms.map(room => room.id), order.slice(24));
+      assert.ok(first.more);
+      assert.equal(second.more, false);
+    }
+  });
 });

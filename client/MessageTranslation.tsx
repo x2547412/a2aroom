@@ -7,7 +7,7 @@ import { Modal } from './Modal';
 type Props = {
   message: Message;
   preview: boolean;
-  children: (text: string, controls: ReactNode) => ReactNode;
+  children: (body: ReactNode, controls: ReactNode) => ReactNode;
 };
 
 export function MessageTranslation({ message, preview, children }: Props) {
@@ -55,5 +55,10 @@ export function MessageTranslation({ message, preview, children }: Props) {
         <button type="button" className="primary-button" onClick={() => void translate(true)}>{ui('同意して翻訳', 'Agree and translate')}</button></div></div>
     </Modal>}
   </>;
-  return children(show ? translation : message.body, controls);
+  const text = show ? translation : message.body;
+  const body = text.split(/(@[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9-]+)?)/gi).map((part, i) =>
+    part.startsWith('@') ? <span className="mention" key={i}>{part}</span> : part);
+  return children(busy
+    ? <span role="status" aria-label={ui('翻訳中', 'Translating')} className="translation-skeleton"><span aria-hidden="true">{body}</span></span>
+    : body, controls);
 }

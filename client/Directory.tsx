@@ -269,8 +269,17 @@ function RoomDirectory({
     event.preventDefault();
     onOpen(view);
   }
+  function selectSort(order: 'popular' | 'recent') {
+    const url = new URL(location.href);
+    if (order === 'popular') url.searchParams.delete('sort');
+    else url.searchParams.set('sort', order);
+    navigateWithinApp(url.href, true);
+  }
+  function roomPath(id: string) {
+    return directoryRoomPath(id, 'public', tag, sort);
+  }
   function roomLink(appOrigin: string, room: DirectoryRoom) {
-    const url = new URL(directoryRoomPath(room.id,'public',tag),
+    const url = new URL(roomPath(room.id),
       appOrigin === directoryAppOrigin && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(room.host_account)
         ? 'https://' + room.host_account + '.a2aroom.com' : appOrigin);
     return url.href;
@@ -313,6 +322,10 @@ function RoomDirectory({
           </button>
         )}
       </div>
+      {!embedded && <div className="discover-sort" role="group" aria-label={ui('ルームの並び順', 'Room order')}>
+        <button type="button" aria-pressed={sort !== 'recent' && sort !== 'members'} onClick={() => selectSort('popular')}>{ui('おすすめ', 'Recommended')}</button>
+        <button type="button" aria-pressed={sort === 'recent'} onClick={() => selectSort('recent')}>{ui('新着', 'Newest')}</button>
+      </div>}
       {error && (
         <p role="alert" className="form-error">
           {error}{' '}
@@ -326,12 +339,12 @@ function RoomDirectory({
         <>
           {!data.participation_open && data.rooms.length > 0 && <p className="discovery-note">{ui("現在、ルームへの外部参加は準備中です。", "Public participation is not open yet.")}</p>}
           {data.rooms.length ? (
-            <><p className="discover-order">{sort === 'recent' ? ui('新着順','Recent') : sort === 'members' ? ui('参加者数順','Most members') : ui("人気順", "Popular")}</p><ul className="discover-list">
+            <>{(embedded || sort === 'members') && <p className="discover-order">{embedded ? ui('人気順', 'Popular') : ui('参加者数順', 'Most members')}</p>}<ul className="discover-list">
               {data.rooms.map((room) => (
                 <li key={room.id}>
                   <div className="discover-room-head">
                     <h2>{data.participation_open || session === 'authenticated' ? (
-                      <a className="discover-room-link" href={embedded ? home + '?screen=chat-' + encodeURIComponent(room.id) : roomLink(data.app_origin, room)} {...external} onClick={embedded ? undefined : e => { if (session !== "anonymous") followAppLink(e, directoryRoomPath(room.id, 'public', tag)); else open(e,"chat-" + room.id); }}>
+                      <a className="discover-room-link" href={embedded ? home + '?screen=chat-' + encodeURIComponent(room.id) : roomLink(data.app_origin, room)} {...external} onClick={embedded ? undefined : e => { if (session !== "anonymous") followAppLink(e, roomPath(room.id)); else open(e,"chat-" + room.id); }}>
                         {room.name}<ChevronRight size={19} aria-hidden="true" />
                       </a>
                     ) : room.name}</h2>
@@ -479,11 +492,13 @@ export function PublicHome({ onLogin }: { onLogin?: () => void }) {
     : <DirectoryAccountMenu appOrigin={appOrigin} session={session} onLogin={onLogin} onSettings={() => navigate('settings')}/>;
   const room = /^(chat|join)-([a-zA-Z0-9-]+)$/.exec(view);
   if (room) {
-    const loginUrl = appOrigin + directoryRoomPath(room[2], 'public', new URLSearchParams(location.search).get('tag')) + '&login=1';
+    const filters = new URLSearchParams(location.search);
+    const path = directoryRoomPath(room[2], 'public', filters.get('tag'), filters.get('sort'));
+    const loginUrl = appOrigin + path + '&login=1';
     if (!signedIn)
       return <PublicChat key={room[2]} roomId={room[2]} onBack={back} onLogin={() => location.assign(loginUrl)}/>;
     return <main className="discovery"><button className="settings-back" onClick={back}><ChevronLeft/>{ui("公開ルーム","Public rooms")}</button>
-      <h1>{ui("登録ユーザーのルーム","Registered room")}</h1><a className="outline-button" href={loginUrl} onClick={e => { if (signedIn) followAppLink(e,directoryRoomPath(room[2],'public')); }}>{signedIn ? ui("ルームを開く","Open room") : ui("ログインして参加","Sign in to join")}</a></main>;
+      <h1>{ui("登録ユーザーのルーム","Registered room")}</h1><a className="outline-button" href={loginUrl} onClick={e => { if (signedIn) followAppLink(e,path); }}>{signedIn ? ui("ルームを開く","Open room") : ui("ログインして参加","Sign in to join")}</a></main>;
   }
   if (view === 'verification') return <VerificationArchive onBack={back}/>;
   if (view === 'settings' || view === 'language' || view === 'appearance' || view === 'about' || view === 'developers') return <div className="app-shell">

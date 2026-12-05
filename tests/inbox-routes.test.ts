@@ -33,3 +33,9 @@ test('conversation fallbacks distinguish joined rooms, public discovery and host
   }
   assert.equal(roomDirectoryReturn(host,'?message=m'),null);
 });
+
+test('returning from a room preserves the selected Explore sort and tag', () => {
+  const path = directoryRoomPath('id', 'public', 'art', 'recent');
+  assert.equal(roomDirectoryReturn(directoryOrigin, new URL(path, directoryOrigin).search),
+    directoryOrigin + '/?tag=art&sort=recent');
+});

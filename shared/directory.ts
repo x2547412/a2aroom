@@ -17,9 +17,10 @@ export function publicRoomsUrl(origin: string, search = '') {
   return url.href;
 }
 
-export function directoryRoomPath(id: string, source: 'public' | 'my-rooms', tag?: string | null) {
+export function directoryRoomPath(id: string, source: 'public' | 'my-rooms', tag?: string | null, sort?: string | null) {
   const params = new URLSearchParams({ from: source });
   if (tag) params.set('tag', tag);
+  if (sort && Object.hasOwn(directorySorts, sort)) params.set('sort', sort);
   return '/rooms/' + encodeURIComponent(id) + '?' + params;
 }
 
