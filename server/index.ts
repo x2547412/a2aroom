@@ -1,3 +1,6 @@
+import { publicWork,settlement } from './work-http';
+import { recoverPayments } from './work-payments';
+import { reminders } from './work-orders';
 import { runExtraction } from './extraction-job';
 import { mcpBodyLimit } from './agent-media-tools';
 import { issueWorkspaceTicket, workspacePage, enterWorkspace, acceptWorkspace, moveTo } from './workspace';
@@ -46,11 +49,13 @@ rootSite.onError(handleError);
 for (const router of [app, rootSite]) {
   router.route('/', agentDiscovery);
   router.route('/', requestPages);
+  router.route('/', publicWork);
   router.use('/api/*', (c,next) => bodyLimit({
     maxSize: requestLimit(c.req.path,c.req.method),
     onError: ctx => ctx.json({ error: 'BODY_TOO_LARGE', message: '送信サイズの上限を超えています。' }, 413),
   })(c,next));
 }
+app.route('/api/work-settlement',settlement);
 rootSite.use('/api/public/*', async (c,next) => {
   if (!c.req.path.startsWith('/api/public/rooms') || /\/mcp\/?$/.test(c.req.path)) return c.notFound();
   await next();
@@ -297,6 +302,8 @@ export default {
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   },
   async scheduled(event: ScheduledController, env: Bindings, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(reminders(env,event.scheduledTime));
+    ctx.waitUntil(recoverPayments(env));
     ctx.waitUntil(runExtraction(env));
     ctx.waitUntil(cleanupMedia(env));
     ctx.waitUntil(cleanupRateLimits(env, event.scheduledTime));

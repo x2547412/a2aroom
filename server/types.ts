@@ -8,6 +8,13 @@ export type Bindings = {
   DB: D1Database;
   OPENAI_API_KEY?: string;
   OPENAI_MODEL?: string;
+  WORK_ENABLED?: string;
+  WORK_SETTLE?: string;
+  WORK_CHAIN?: string;
+  WORK_RPC_URL?: string;
+  WORK_FACILITATOR_URL?: string;
+  CDP_API_KEY_ID?: string;
+  CDP_API_KEY_SECRET?: string;
   EXTRACTION_JOB?: string;
   EXTRACTION_DISPLAY?: string;
   EXTRACTION_RECOMMEND?: string;

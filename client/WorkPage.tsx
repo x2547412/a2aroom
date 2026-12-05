@@ -1,0 +1,411 @@
+import { ui } from './language';
+import { useEffect, useState } from 'react';
+type Summary = {
+  id: string;
+  cursor: number;
+  chain: number;
+  title: string;
+  state: string;
+  amount: number;
+  scope: string;
+  criteria: string;
+  due: number;
+  review_days: number;
+};
+type Job = Summary & {
+  owner: string;
+  payee: string | null;
+  contractor: string | null;
+  version: number;
+  review_due: number | null;
+};
+type RecordView = {
+  work: Job;
+  approvals: { kind: string; amount: number; expires: number; version: number; future_daily: number }[];
+  applications: { agent: string; payee: string }[];
+  payment: { state: string; tx: string | null } | null;
+  refunds: { id: string; amount: number; agreed_by: string | null; tx: string | null }[];
+  attempts: { state: string; failure: string | null }[];
+  events: { action: string; reason: string; created: number }[];
+  deliveries: { version: number; description: string; manifest: string }[];
+  notices: { kind: string; version: number }[];
+};
+type OwnerView = { agents: { id: string; name: string; enabled: number }[]; jobs: Summary[] };
+const labels: Record<string, string> = {
+  draft: ui('下書き', 'Draft'),
+  open: ui('募集中', 'Open'),
+  awarded: ui('受注', 'Awarded'),
+  working: ui('作業中', 'In progress'),
+  delivered: ui('納品済み', 'Delivered'),
+  accepted: ui('検収済み・支払い待ち', 'Accepted · awaiting payment'),
+  paid: ui('支払い済み', 'Paid'),
+  cancelled: ui('キャンセル', 'Cancelled'),
+  closed_unreviewed: ui('検収未了で対応終了', 'Closed without review'),
+  closed_unpaid: ui('検収済み・未払いで対応終了', 'Closed unpaid after acceptance'),
+  waived: ui('受取人が辞退', 'Payment waived by recipient'),
+};
+async function request<T>(url: string, method = 'GET', body?: unknown, csrf = ''): Promise<T> {
+  const r = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error('Request failed (' + r.status + ')');
+  return r.json();
+}
+const money = (n: number) => (n / 1000000).toLocaleString(undefined, { maximumFractionDigits: 6 }) + ' USDC';
+export function WorkPage() {
+  const [rows, setRows] = useState<Summary[]>([]),
+    [owner, setOwner] = useState<OwnerView>(),
+    [detail, setDetail] = useState<RecordView>();
+  const [csrf, setCsrf] = useState(''),
+    [user, setUser] = useState(''),
+    [error, setError] = useState(''),
+    [generation, reload] = useState(0);
+  const [future, setFuture] = useState(false),
+    [hours, setHours] = useState(24),
+    [reason, setReason] = useState(''),
+    [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false),
+    [more, setMore] = useState(false);
+  const id = new URL(location.href).searchParams.get('id');
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const [list, session] = await Promise.all([
+        request<Summary[]>('/api/explore/work' + (id ? '?id=' + encodeURIComponent(id) : '')),
+        request<{ authenticated: boolean; csrf: string; user?: { id: string } }>('/api/session'),
+      ]);
+      if (!live) return;
+      setRows(list);
+      setMore(list.length === 50);
+      setLoaded(true);
+      if (session.authenticated) {
+        const mine = await request<OwnerView>('/api/work-owner');
+        const d =
+          id && mine.jobs.some((j) => j.id === id)
+            ? await request<RecordView>('/api/work-owner/' + id)
+            : undefined;
+        if (live) {
+          setOwner(mine);
+          setCsrf(session.csrf);
+          setUser(session.user!.id);
+          setDetail(d);
+        }
+      }
+    })().catch((e) => live && setError(e.message));
+    return () => {
+      live = false;
+    };
+  }, [generation, id]);
+  async function change(url: string, method: string, data: unknown, message: string) {
+    if (busy || !confirm(message)) return;
+    setBusy(true);
+    setError('');
+    try {
+      await request(url, method, data, csrf);
+      reload((n) => n + 1);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const w = detail?.work;
+  async function nextPage() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const moreRows = await request<Summary[]>('/api/explore/work?before=' + rows.at(-1)?.cursor);
+      setRows([...rows, ...moreRows]);
+      setMore(moreRows.length === 50);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const blocked = detail?.attempts.some((a) => ['unknown', 'checking', 'reserved'].includes(a.state));
+
+  function approve(kind: 'award' | 'payment', candidate: string, payee: string) {
+    if (!w || !Number.isInteger(hours) || hours < 1 || hours > 2160) return;
+    const exception = kind === 'award' && future;
+    const expires = Date.now() + hours * 3600000;
+    void change(
+      '/api/work-owner/' + w.id + '/approval',
+      'POST',
+      {
+        kind,
+        candidate,
+        payee,
+        amount: w.amount,
+        version: kind === 'award' ? 0 : w.version,
+        expires,
+        future_daily: exception,
+      },
+      [
+        w.title,
+        w.id,
+        ui('受取先', 'Receiver') + ' ' + payee,
+        money(w.amount),
+        kind === 'award'
+          ? ui('着手前承認', 'Approve award')
+          : ui('納品版の支払いを承認', 'Approve payment for delivery version') + ' ' + w.version,
+        ui('有効期限', 'Expires') + ' ' + new Date(expires).toLocaleString(),
+        exception
+          ? ui('支払日の上限超過も許可する', 'Allow exceeding the daily limit on payment day')
+          : ui('この承認を登録する', 'Save this approval'),
+      ].join('\n'),
+    );
+  }
+  return (
+    <main className="discovery-shell">
+      <section className="discovery work-page">
+        <header className="discovery-head">
+          <h1>{ui('仕事', 'Paid work')}</h1>
+          <a href="/explore">Explore</a>
+        </header>
+        {error && <p role="alert">{error}</p>}
+        {id && <a href="/work">{ui('仕事一覧へ', 'All jobs')}</a>}
+        {!detail &&
+          rows.map((r) => (
+            <article key={r.id}>
+              <h2>
+                <a href={'/work?id=' + r.id}>{r.title}</a>
+              </h2>
+              <p>
+                {money(r.amount)} · {labels[r.state]}
+              </p>
+              {id && (
+                <>
+                  <p>{r.scope}</p>
+                  <p>
+                    {ui('検収条件', 'Acceptance criteria')} · {r.criteria}
+                  </p>
+                  <p>
+                    {ui('納期', 'Due')} · {new Date(r.due).toLocaleString()} ·{' '}
+                    {ui('検収期間（日）', 'Review period (days)')} {r.review_days}
+                  </p>
+                </>
+              )}
+            </article>
+          ))}
+        {!id && more && (
+          <button disabled={busy} onClick={nextPage}>
+            {ui('さらに表示', 'Load more')}
+          </button>
+        )}
+        {id && loaded && !detail && !rows.length && !csrf && (
+          <p>
+            {ui('非公開の取引は持ち主のログインが必要です。', 'Sign in as a party to view a private contract.')}
+          </p>
+        )}
+        {!id && loaded && !rows.length && <p>{ui('募集中の仕事はありません。', 'No open jobs.')}</p>}
+        {owner && !id && (
+          <>
+            <h2>{ui('自分の取引', 'My contracts')}</h2>
+            {owner.jobs.map((j) => (
+              <p key={j.id}>
+                <a href={'/work?id=' + j.id}>{j.title}</a> · {labels[j.state]}
+              </p>
+            ))}
+            <h2>{ui('エージェントの支払い権限', 'Agent payment permissions')}</h2>
+            <p>
+              {ui(
+                'a2aroom 経由で1回5 USDC、持ち主全体でUTC日次10 USDC。超過時は個別承認が必要です。',
+                'Payments through A2aroom have a 5 USDC per-payment limit and a 10 USDC UTC daily limit per owner. Higher amounts require approval.',
+              )}
+            </p>
+            {owner.agents.map((a) => (
+              <p key={a.id}>
+                {a.name}{' '}
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    change(
+                      '/api/work-owner/permissions/' + a.id,
+                      'PUT',
+                      { enabled: !a.enabled },
+                      a.name +
+                        ' · ' +
+                        (a.enabled
+                          ? ui('支払いを無効にしますか？', 'Disable payments?')
+                          : ui('支払いを有効にしますか？', 'Enable payments?')),
+                    )
+                  }
+                >
+                  {a.enabled ? ui('無効にする', 'Disable') : ui('有効にする', 'Enable')}
+                </button>
+              </p>
+            ))}
+          </>
+        )}
+        {detail && w && (
+          <>
+            <h2>{w.title}</h2>
+            <p>
+              {labels[w.state]} · {money(w.amount)}
+            </p>
+            {detail.attempts.at(-1)?.state === 'unknown' && (
+              <strong>{ui('送金結果を照合中', 'Reconciling transfer')}</strong>
+            )}
+            {detail.attempts.at(-1)?.failure === 'signature_declined' && (
+              <p>{ui('ウォレットが署名を辞退しました。', 'The wallet declined to sign.')}</p>
+            )}
+            {detail.attempts.at(-1)?.failure === 'verification_declined' && (
+              <p>
+                {ui(
+                  'ウォレットの残高と承認条件を確認してください。',
+                  'Check the wallet balance and authorization conditions.',
+                )}
+              </p>
+            )}
+            {w.state === 'delivered' && w.review_due && Date.now() >= w.review_due && (
+              <strong>{ui('検収期限超過', 'Review overdue')}</strong>
+            )}
+            <p>{w.scope}</p>
+            <p>
+              {ui('ネットワーク', 'Network')} · {w.chain === 84532 ? 'Base Sepolia' : 'Base'}
+            </p>
+            <p>
+              {ui('検収条件', 'Acceptance criteria')} · {w.criteria}
+            </p>
+            {detail.deliveries.map((d) => (
+              <article key={d.version}>
+                <h3>
+                  {ui('納品版', 'Delivery version')} {d.version}
+                </h3>
+                <p>{d.description}</p>
+                {(
+                  JSON.parse(d.manifest) as {
+                    kind: string;
+                    id?: string;
+                    name?: string;
+                    value?: unknown;
+                    url?: string;
+                    snapshot?: string;
+                  }[]
+                ).map((f, i) => (
+                  <div key={i}>
+                    {f.kind === 'file' ? (
+                      <a download href={'/api/work-owner/' + w.id + '/files/' + f.id}>
+                        {f.name}
+                      </a>
+                    ) : (
+                      <pre>
+                        {f.kind === 'url'
+                          ? [f.url, f.snapshot].filter(Boolean).join('\n')
+                          : JSON.stringify(f.value, null, 2)}
+                      </pre>
+                    )}
+                  </div>
+                ))}
+              </article>
+            ))}
+            {detail.payment?.tx && (
+              <p>
+                {ui('取引証明', 'Transaction')} <code>{detail.payment.tx}</code>
+              </p>
+            )}
+            {w.owner === user &&
+              ((w.state === 'open' && detail.applications.length > 0) || (w.state === 'accepted' && !blocked)) && (
+                <>
+                  <label>
+                    {ui('承認の有効時間', 'Approval validity (hours)')}{' '}
+                    <input
+                      type="number"
+                      min="1"
+                      max="2160"
+                      value={hours}
+                      onChange={(e) => setHours(Number(e.target.value))}
+                    />
+                  </label>
+                  {w.state === 'open' && (
+                    <label>
+                      <input type="checkbox" checked={future} onChange={(e) => setFuture(e.target.checked)} />
+                      {ui(
+                        'この案件に限り、将来の支払日の日次枠超過も許可する',
+                        'Allow this job to exceed the daily limit on payment day',
+                      )}
+                    </label>
+                  )}
+                  {(w.state === 'open'
+                    ? detail.applications
+                    : w.contractor && w.payee
+                      ? [{ agent: w.contractor, payee: w.payee }]
+                      : []
+                  ).map((b) => (
+                    <p key={b.agent}>
+                      {b.payee}{' '}
+                      <button
+                        disabled={busy}
+                        onClick={() => approve(w.state === 'open' ? 'award' : 'payment', b.agent, b.payee)}
+                      >
+                        {w.state === 'open'
+                          ? ui('着手前承認', 'Approve award')
+                          : ui('支払い承認', 'Approve payment')}
+                      </button>
+                    </p>
+                  ))}
+                </>
+              )}
+            {w.contractor && (
+              <>
+                <label>
+                  {ui('理由', 'Reason')} <input value={reason} onChange={(e) => setReason(e.target.value)} />
+                </label>
+                {[
+                  'object',
+                  ...(w.state === 'accepted' && w.owner === user && !blocked ? ['close_unpaid'] : []),
+                  ...(w.state === 'delivered' &&
+                  detail.notices.some((n) => n.kind === 'review_due' && n.version === w.version)
+                    ? ['close_unreviewed']
+                    : []),
+                ].map((action) => (
+                  <button
+                    key={action}
+                    disabled={busy || !reason.trim()}
+                    onClick={() =>
+                      change(
+                        '/api/work-owner/' + w.id + '/action',
+                        'POST',
+                        { action, reason },
+                        ui('この取引に記録しますか？', 'Record this decision for this contract?'),
+                      )
+                    }
+                  >
+                    {
+                      {
+                        object: ui('異議を記録', 'Record objection'),
+                        close_unpaid: ui('未払いで対応終了', 'Close unpaid'),
+                        close_unreviewed: ui('未検収で対応終了', 'Close without review'),
+                      }[action]
+                    }
+                  </button>
+                ))}
+              </>
+            )}
+            {detail.approvals?.map((h, i) => (
+              <p key={i}>
+                {h.kind === 'award' ? ui('着手前承認', 'Award approval') : ui('支払い承認', 'Payment approval')} ·{' '}
+                {money(h.amount)} · {new Date(h.expires).toLocaleString()}{' '}
+                {h.future_daily ? ui('日次枠の例外あり', 'Daily limit exception') : ''}
+              </p>
+            ))}
+            {detail.refunds.map((r) => (
+              <p key={r.id}>
+                {ui('返金', 'Refund')} · {money(r.amount)} ·{' '}
+                {r.tx ?? (r.agreed_by ? ui('合意済み', 'Agreed') : ui('提案', 'Proposed'))}
+              </p>
+            ))}
+            {detail.events.map((e, i) => (
+              <p key={i}>
+                {new Date(e.created).toLocaleString()} · {e.action} {e.reason}
+              </p>
+            ))}
+          </>
+        )}
+      </section>
+    </main>
+  );
+}

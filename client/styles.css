@@ -908,3 +908,15 @@ html.room-list-scroll { overscroll-behavior-y: contain; }
   .extraction-board tr { padding:10px 0; border-bottom:1px solid var(--line); }
   .extraction-board td { border:0; padding:2px; }
 }
+
+.work-page { overflow-wrap: anywhere; }
+.work-page article, .work-page label { display: block; margin-block: 12px; }
+.work-page article { padding-block: 8px; border-bottom: 1px solid var(--line); }
+.work-page pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.work-page button { padding: 6px 10px; background: var(--fill); border-radius: 8px; }
+
+.work-page > h2 { margin: 20px 0 6px; }
+.work-page p { margin: 6px 0; line-height: 1.5; }
+.work-page a { text-underline-offset: 3px; }
+.work-page input:not([type="checkbox"]) { border: 1px solid var(--line); border-radius: 7px; padding: 6px; max-width: 100%; }
+.work-page button:disabled { opacity: .55; }

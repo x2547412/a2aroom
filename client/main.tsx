@@ -1,3 +1,4 @@
+import { WorkPage } from './WorkPage';
 import { StrictMode, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { EmbeddedDirectory, PublicHome } from './Directory';
@@ -18,6 +19,7 @@ function subscribe(listener: () => void) {
 function BrowserApp() {
   const route = useSyncExternalStore(subscribe, () => location.pathname + location.search);
   const path = location.pathname;
+  if(path==='/work')return <WorkPage key={route}/>;
   if (/^\/requests(?:\/items\/\d+|\/[^/]+)?$/.test(path)) return <RequestPage key={route}/>;
   if (isInformationPage(path)) return <SiteInformation path={path}/>;
   const directory = path === '/explore' || (location.origin === directoryOrigin && path === '/');

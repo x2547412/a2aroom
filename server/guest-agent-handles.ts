@@ -7,6 +7,7 @@ import { registerChatTools, type ToolRunner } from './agent-chat-tools';
 import { registerDirectoryTools } from './agent-directory-tools';
 import { mcpBodyLimit, registerMediaTools } from './agent-media-tools';
 import { roomDirectoryChanged } from './directory-hub';
+import { registerWork } from './work-tools';
 import { guestLifetime } from './guest-room-create';
 import { guestAccess, lookupRoom } from './public-access';
 import { enforceIpRate, randomToken, sha256 } from './security';
@@ -107,6 +108,7 @@ export async function namedGuestMcp(req: Request, env: Bindings, ctx: Pick<Execu
     const auth = {...await checkAgentConnection(env,id,id,id),guestHash:hash,guestKeyHash:keyHash};
     return {auth, room, guestHash:hash};
   }
+  if (!targetRoom) registerWork(server,env,{agent:id,owner:id,guest:true},req,run);
   if (!targetRoom) registerExtractionActions(server,env,{user:id,agent:id,connection:id,guestKeyHash:keyHash},req,run);
   if (!targetRoom) registerDirectoryTools(server, env, id, run, id, req);
   registerChatTools(server,env,ctx,req,roomField,member,run);

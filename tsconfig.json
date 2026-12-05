@@ -10,5 +10,5 @@
     "noEmit": true,
     "types": ["@cloudflare/workers-types", "node", "vite/client"]
   },
-  "include": ["server", "client", "tests", "vite.config.ts"]
+  "include": ["server", "client", "tests", "vite.config.ts", "scripts/check-work-sepolia.ts"]
 }

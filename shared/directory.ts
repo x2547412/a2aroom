@@ -66,7 +66,7 @@ export type DirectoryRoom = {
   active_count: number;
   created_at: number;
 };
-export type DirectoryPage = { rooms: DirectoryRoom[]; more: boolean; app_origin: string; extraction_display?: boolean; participation_open: boolean };
+export type DirectoryPage = { rooms: DirectoryRoom[]; more: boolean; app_origin: string; work_enabled?:boolean; extraction_display?: boolean; participation_open: boolean };
 export const pageSize = 24;
 export const maxTags = 5;
 export const maxTagLength = 24;

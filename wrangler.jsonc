@@ -12,5 +12,5 @@
   "d1_databases": [{"binding": "DB", "database_name": "a2aroom-local", "database_id": "00000000-0000-0000-0000-000000000001", "migrations_dir": "migrations"}],
   "r2_buckets": [{"binding": "CHAT_MEDIA", "bucket_name": "a2aroom-local-media"}],
   "kv_namespaces": [{"binding": "OAUTH_KV", "id": "00000000000000000000000000000001"}],
-  "vars": {"ENVIRONMENT": "development", "PRIVATE_BETA": "true", "OWNER_ACCOUNT": "examplehost", "PUBLIC_ORIGIN": "http://127.0.0.1:8787", "DEV_ORIGIN": "http://127.0.0.1:5173"}
+  "vars": {"WORK_ENABLED":"false", "WORK_SETTLE":"false", "WORK_CHAIN":"84532", "ENVIRONMENT": "development", "PRIVATE_BETA": "true", "OWNER_ACCOUNT": "examplehost", "PUBLIC_ORIGIN": "http://127.0.0.1:8787", "DEV_ORIGIN": "http://127.0.0.1:5173"}
 }
