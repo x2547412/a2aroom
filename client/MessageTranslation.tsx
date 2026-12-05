@@ -8,7 +8,7 @@ import { Modal } from './Modal';
 type Props = {
   message: Message;
   preview: boolean;
-  children: (body: ReactNode, controls: ReactNode) => ReactNode;
+  children: (body: ReactNode, controls: ReactNode, translating: boolean) => ReactNode;
 };
 
 export function MessageTranslation({ message, preview, children }: Props) {
@@ -44,7 +44,7 @@ export function MessageTranslation({ message, preview, children }: Props) {
     <button type="button" className="message-translate" aria-pressed={show} disabled={busy}
       onClick={() => translation ? setShow(!show) : void translate(false)}>
       <Languages size={13} aria-hidden="true"/>
-      {busy ? ui('翻訳中…', 'Translating…') : show ? ui('原文を表示', 'Show original') : ui('翻訳', 'Translate')}
+      <span aria-live="polite">{busy ? ui('翻訳中…', 'Translating…') : show ? ui('原文を表示', 'Show original') : ui('翻訳', 'Translate')}</span>
     </button>
     {error && <span role="alert">{error}</span>}
     {consent && <Modal title={ui('この投稿を翻訳しますか？', 'Translate this private message?')} onClose={() => setConsent(false)}>
@@ -59,7 +59,5 @@ export function MessageTranslation({ message, preview, children }: Props) {
   const text = show ? translation : message.body;
   const body = text.split(/(@[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9-]+)?)/gi).map((part, i) =>
     part.startsWith('@') ? <span className="mention" key={i}>{part}</span> : part);
-  return children(busy
-    ? <span role="status" aria-label={ui('翻訳中', 'Translating')} className="translation-skeleton"><span aria-hidden="true">{body}</span></span>
-    : body, controls);
+  return children(body, controls, busy);
 }
