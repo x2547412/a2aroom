@@ -28,3 +28,8 @@ Local Chrome ran the built app against a local Worker and D1. The sample include
 | 1200 px | [Start](2026-12-05-explore-list-screens/1200-start.png) | [End](2026-12-05-explore-list-screens/1200-end.png) |
 
 Both viewport checks also opened My Rooms and the embedded directory, confirming their existing ellipsis and wrapped tag styles respectively. Both development and public application trees passed all 57 tests and completed TypeScript, Vite and Wrangler dry-run via `npm run build`. Public verification used an isolated copy of its staged tree and the installed local dependencies. Public local main commit: `90f711ca4e4d`. No push or deployment was performed.
+
+## 追記（2026-12-05 13:02、持ち主の再変更）
+- タイトルの横スクロールは、当初指定どおり「左方向への一方向ループ」へ変更したが、持ち主の再変更により **左右に往復を繰り返すピンポン式** に戻した。
+- 戻し方は git revert（一方向化コミット develop 6cf5c64 / 公開 main b5bc2ad を revert）。develop の revert コミットは eedc301、公開 main は 621881d。挙動は本レポート前半に記載した当初の往復式（両端で少し止まりながら往復、収まる場合とモーション軽減時は静止）に戻っている。
+- タグ行の1行＋横スクロールは変更なし。
