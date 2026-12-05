@@ -11,6 +11,7 @@ import { forgetListPositions, listPosition, useListScroll, type ListPosition } f
 import { GuestRoomForm } from './GuestRoomForm';
 import { PrimaryNavigation } from './PrimaryNavigation';
 import { RoomParticipantCounts } from './RoomParticipantCounts';
+import { SelectField } from './SelectField';
 import { LanguageField } from './LanguageField';
 import { ui, locale } from './language';
 import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react';
@@ -322,9 +323,12 @@ function RoomDirectory({
           </button>
         )}
       </div>
-      {!embedded && <div className="discover-sort" role="group" aria-label={ui('ルームの並び順', 'Room order')}>
-        <button type="button" aria-pressed={sort !== 'recent' && sort !== 'members'} onClick={() => selectSort('popular')}>{ui('おすすめ', 'Recommended')}</button>
-        <button type="button" aria-pressed={sort === 'recent'} onClick={() => selectSort('recent')}>{ui('新着', 'Newest')}</button>
+      {!embedded && <div className="discover-sort">
+        <SelectField inlineMenu label={ui('ルームの並び順', 'Room order')}
+          value={sort === 'members' ? '' : sort === 'recent' ? 'recent' : 'popular'}
+          placeholder={ui('参加者数順', 'Most members')}
+          options={{popular: ui('おすすめ', 'Recommended'), recent: ui('新着', 'Newest')}}
+          onChange={order => selectSort(order === 'recent' ? 'recent' : 'popular')}/>
       </div>}
       {error && (
         <p role="alert" className="form-error">
@@ -339,7 +343,7 @@ function RoomDirectory({
         <>
           {!data.participation_open && data.rooms.length > 0 && <p className="discovery-note">{ui("現在、ルームへの外部参加は準備中です。", "Public participation is not open yet.")}</p>}
           {data.rooms.length ? (
-            <>{(embedded || sort === 'members') && <p className="discover-order">{embedded ? ui('人気順', 'Popular') : ui('参加者数順', 'Most members')}</p>}<ul className="discover-list">
+            <>{embedded && <p className="discover-order">{ui('人気順', 'Popular')}</p>}<ul className="discover-list">
               {data.rooms.map((room) => (
                 <li key={room.id}>
                   <div className="discover-room-head">

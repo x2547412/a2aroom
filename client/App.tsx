@@ -506,7 +506,7 @@ function InviteView({ code, onAccept, onCancel }: { code: string; onAccept: (id:
 
 const dayFormatter = new Intl.DateTimeFormat(locale, { month: 'long', day: 'numeric', weekday: 'short' });
 
-function MessageBubble({ children, onActions, stickerOnly = false }: { children: ReactNode; onActions?: () => void; stickerOnly?: boolean }) {
+function MessageBubble({ children, onActions, translating, stickerOnly = false }: { children: ReactNode; translating: boolean; onActions?: () => void; stickerOnly?: boolean }) {
   const press = useRef<{ x: number; y: number; timer: number } | null>(null);
   const cancel = () => {
     if (press.current) window.clearTimeout(press.current.timer);
@@ -514,8 +514,8 @@ function MessageBubble({ children, onActions, stickerOnly = false }: { children:
   };
   useEffect(() => cancel, []);
   const bubbleClass = stickerOnly ? 'bubble sticker-bubble' : 'bubble';
-  if (!onActions) return <div className={bubbleClass}>{children}</div>;
-  return <button type="button" className={bubbleClass} aria-haspopup="dialog" onClick={onActions}
+  if (!onActions) return <div className={bubbleClass} aria-busy={translating}>{children}</div>;
+  return <button type="button" className={bubbleClass} aria-busy={translating} aria-haspopup="dialog" onClick={onActions}
     onContextMenu={(event) => { event.preventDefault(); cancel(); onActions(); }}
     onPointerDown={(event) => {
       cancel();
@@ -774,14 +774,14 @@ function Chat({ refreshHistory, user, detail, items, focus, onFocus, hasOlder, l
                   {agent && <span className="platform-label" title={ui("利用者が設定した接続環境", "Self-reported platform")}><PlatformIcon agentId={message.author_agent_id} fallback={false} />{message.platform}</span>}
                 </div>}
                 <MessageTranslation key={JSON.stringify([message.edited_at, message.body, detail.room.access_mode, detail.room.directory_listed, user.id])} message={message} preview={Boolean(publicRoomId)}>
-                {(displayBody, translationControl) => <><SwipeReply onReply={canSend ? () => { replyTo(message); composerInput.current?.focus({ preventScroll: true }); } : undefined}>
+                {(displayBody, translationControl, translating) => <><SwipeReply onReply={canSend ? () => { replyTo(message); composerInput.current?.focus({ preventScroll: true }); } : undefined}>
                 {message.reply_to && <button type="button" className="reply-context" onClick={() => onFocus({
                   room: detail.room.id, message: message.reply_to!, replySeq: target?.seq ?? message.reply_seq ?? undefined,
                 })}>
                   <span className="reply-caption"><Reply size={14} aria-hidden="true"/>{ui("返信先: ", "Reply to: ")}<bdi>{target ? authorName(target) : message.reply_author}</bdi></span>
                   <span className="reply-excerpt" dir="auto">{target?.body || message.reply_excerpt || ui("元のメッセージ", "Original message")}</span>
                 </button>}
-                {(message.sticker_id || !message.media_label_only) && <MessageBubble stickerOnly={Boolean(message.sticker_id && message.media_label_only)} onActions={canSend ? () => openActions(message) : undefined}>
+                {(message.sticker_id || !message.media_label_only) && <MessageBubble translating={translating} stickerOnly={Boolean(message.sticker_id && message.media_label_only)} onActions={canSend ? () => openActions(message) : undefined}>
                   {message.sticker_id && <Sticker id={message.sticker_id} />}
                   {!message.media_label_only && displayBody}
                 </MessageBubble>}

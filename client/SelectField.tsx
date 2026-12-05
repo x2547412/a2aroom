@@ -16,10 +16,12 @@ type Props = {
   value?: string;
   defaultValue?: string;
   required?: boolean;
+  inlineMenu?: boolean;
+  placeholder?: string;
   onChange?: (value: string) => void;
 };
 
-export function SelectField({ id, name, label, options, value, defaultValue, required, onChange }: Props) {
+export function SelectField({ id, name, label, options, value, defaultValue, required, inlineMenu, placeholder, onChange }: Props) {
   const custom = useSyncExternalStore(subscribe, () => desktopSelect.matches);
   const entries = Object.entries(options);
   const [localValue, setLocalValue] = useState(defaultValue ?? entries[0]?.[0]);
@@ -31,7 +33,7 @@ export function SelectField({ id, name, label, options, value, defaultValue, req
     onChange?.(next);
   }
 
-  if (!custom) return <span className="room-select-native">
+  if (!custom && !inlineMenu) return <span className="room-select-native">
     <select id={id} name={name} aria-label={label} value={current} required={required} onChange={e => choose(e.currentTarget.value)}>
       {entries.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
     </select>
@@ -39,7 +41,7 @@ export function SelectField({ id, name, label, options, value, defaultValue, req
 
   return <Select.Root name={name} value={current} onValueChange={choose} required={required}>
     <Select.Trigger id={id} ref={attachTrigger} aria-label={label} className="room-select-trigger">
-      <Select.Value/><Select.Icon asChild><ChevronDown size={16} aria-hidden="true"/></Select.Icon>
+      <Select.Value placeholder={placeholder}/><Select.Icon asChild><ChevronDown size={16} aria-hidden="true"/></Select.Icon>
     </Select.Trigger>
     <Select.Portal container={dialog}>
       <Select.Content className="room-select-popup" position="popper" align="start" sideOffset={5} collisionPadding={8}>

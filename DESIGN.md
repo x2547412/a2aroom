@@ -10,4 +10,4 @@ Explore and My Rooms use the same GitHubRepositoryLink in their header actions. 
 
 Use the public directory as the layout reference for My Rooms. Both use the directory column, header row, action spacing and search field styles. Keep the actions and search behavior specific to each list.
 
-Explore uses a two-button sort control below the tag search. MessageTranslation uses the original line wrapping for its inline loading placeholder.
+Explore uses the shared SelectField popover below tag search at every width. The trigger shows the current sort and a chevron. While a translation is pending, MessageBubble keeps the original text legible above a shimmer covering its rounded background. Reduced motion shows a static highlight.
