@@ -599,16 +599,20 @@ a.menu-action { overflow-wrap: anywhere; }
 .explore-room-list .discover-room-head h2 { min-width: 0; }
 .explore-room-list .discover-room-link, .explore-title { display: block; }
 .explore-title { overflow: hidden; white-space: nowrap; }
-.explore-title-text { display: block; width: max-content; }
-@keyframes explore-title-pan {
-  0%, 18% { transform: translateX(0); }
-  82%, 100% { transform: translateX(var(--title-offset)); }
+.explore-title-track { display: flex; width: max-content; }
+.explore-title-track > [aria-hidden] { display: none; }
+@keyframes explore-title-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .explore-title-text[data-overflow] {
-    animation-name: explore-title-pan; animation-timing-function: ease-in-out;
-    animation-iteration-count: infinite; animation-direction: alternate;
+  .explore-title-track[data-overflow] {
+    animation-name: explore-title-marquee;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
   }
+  .explore-title-track[data-overflow] > span { margin-right: var(--title-gap); }
+  .explore-title-track > [aria-hidden] { display: block; }
 }
 .explore-room-list .discover-tags {
   position: relative; width: fit-content; max-width: 100%; flex-wrap: nowrap;

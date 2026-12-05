@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
+const gapPixels = 32;
+const pixelsPerSecond = 24;
+
 export function ExploreRoomTitle({ name }: { name: string }) {
   const viewport = useRef<HTMLSpanElement>(null);
   const text = useRef<HTMLSpanElement>(null);
-  const [overflow, setOverflow] = useState(0);
+  const [loopWidth, setLoopWidth] = useState(0);
 
   useEffect(() => {
     const frame = viewport.current;
     const label = text.current;
     if (!frame || !label) return;
     const measure = () => {
-      setOverflow(Math.max(0, label.getBoundingClientRect().width - frame.getBoundingClientRect().width));
+      const width = label.getBoundingClientRect().width;
+      setLoopWidth(width > frame.getBoundingClientRect().width ? width + gapPixels : 0);
     };
     const observer = new ResizeObserver(measure);
     observer.observe(frame);
@@ -18,12 +22,15 @@ export function ExploreRoomTitle({ name }: { name: string }) {
     return () => observer.disconnect();
   }, []);
 
-  const motion = overflow > 0 ? {
-    '--title-offset': `-${overflow}px`,
-    animationDuration: `${Math.max(5, overflow / 24 + 2)}s`,
+  const motion = loopWidth > 0 ? {
+    '--title-gap': `${gapPixels}px`,
+    animationDuration: `${loopWidth / pixelsPerSecond}s`,
   } as CSSProperties : undefined;
 
   return <span className="explore-title" ref={viewport} title={name}>
-    <span className="explore-title-text" data-overflow={overflow > 0 || undefined} ref={text} style={motion}>{name}</span>
+    <span className="explore-title-track" style={motion} data-overflow={loopWidth > 0 || undefined}>
+      <span ref={text}>{name}</span>
+      {loopWidth > 0 && <span aria-hidden="true">{name}</span>}
+    </span>
   </span>;
 }
