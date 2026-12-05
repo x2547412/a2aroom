@@ -1,3 +1,4 @@
+import { ownerWork } from './work-http';
 import { evaluateExtraction } from './extraction-job';
 import { changeExtraction, expertise, humanActions } from './extractions';
 import { enrollmentStatements, hostedRooms, prepareAgent, selectedRooms } from './agent-enrollment';
@@ -88,6 +89,7 @@ api.use('*', async (c, next) => {
   return next();
 });
 
+api.route('/work-owner',ownerWork);
 api.put('/rooms/:id/messages/:message/request', c => c.json({error:'REQUEST_BOARD_RETIRED', successor:'/api/explore/extractions'},410));
 
 api.get('/rooms/:id/messages/:message/note', async c =>
@@ -743,7 +745,7 @@ api.get('/inbox/latest', async c => c.json(await latestIncoming(c.env, c.get('us
 
 api.get('/notifications', async (c) => {
   const user = c.get('user');
-  const result = await c.env.DB.prepare(`SELECT n.id, n.kind,
+  const result = await c.env.DB.prepare(`SELECT n.id, n.kind, ${c.env.WORK_ENABLED==='true'?'n.work_id':'NULL'} AS work_id,
     CASE WHEN n.kind='reply' AND m.body IS NOT NULL THEN
       substr(m.body,1,81)
       ELSE n.body END AS body,

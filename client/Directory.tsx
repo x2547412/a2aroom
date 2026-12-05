@@ -305,6 +305,7 @@ function RoomDirectory({
           {data?.participation_open && session === 'anonymous' && <a className="toolbar-button" aria-label={ui("匿名でルームを作成", "Create a room as a guest")} href={embedded ? home + '?screen=create' : data.app_origin+'/new-room'} {...external} onClick={e => open(e,'create')}><SquarePen size={22}/></a>}
         </div>
       </header>
+      {!embedded && data?.work_enabled && <a className="text-button" href="/work">{ui("仕事", "Paid work")}</a>}
       {!embedded && (data?.extraction_display || extractionContent) && <div onClick={event=>{
         const a=event.target instanceof Element ? event.target.closest('a') : null;
         if(a)followAppLink(event,a.href);

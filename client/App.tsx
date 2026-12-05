@@ -1223,6 +1223,9 @@ export function App() {
   const unreadNotices = notifications.some((notice) => !notice.read_at);
   async function openNotice(item: Notice) {
     const markRead = () => run(request(`/notifications/${item.id}/read`, { method: 'POST' }).then(loadNotifications));
+    if (item.kind==='work' && item.work_id) {
+      await markRead(); location.assign('/work?id='+encodeURIComponent(item.work_id)); return;
+    }
     if (item.kind !== 'reply') markRead();
     const room = item.room_id;
     if (!room) { setMenu(null); return; }

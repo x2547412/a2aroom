@@ -45,7 +45,9 @@ const config = {
   d1_databases: [{ binding: 'DB', database_name: staging ? 'a2aroom-staging' : 'a2aroom-production', database_id: databaseId, migrations_dir: '../../migrations' }],
   r2_buckets: [{ binding: 'CHAT_MEDIA', bucket_name: `a2aroom-${target}-media` }],
   kv_namespaces: [{ binding: 'OAUTH_KV', id: kvId }],
-  vars: { EXTRACTION_JOB:featureFlag('extraction-job'), EXTRACTION_DISPLAY:featureFlag('extraction-display'),
+  vars: { WORK_ENABLED:featureFlag('work-enabled'), WORK_SETTLE:featureFlag('work-settle'),
+    WORK_CHAIN:staging?'84532':'8453', ...(args['work-rpc-url']?{WORK_RPC_URL:args['work-rpc-url']}:{}),
+    ...(args['work-facilitator-url']?{WORK_FACILITATOR_URL:args['work-facilitator-url']}:{}), EXTRACTION_JOB:featureFlag('extraction-job'), EXTRACTION_DISPLAY:featureFlag('extraction-display'),
     EXTRACTION_RECOMMEND:featureFlag('extraction-recommend'), DIRECTORY_EMBED_PARENT: 'https://foldline-studio.2f34af6fbca4.workers.dev', ENVIRONMENT: 'production', PRIVATE_BETA: String(!publicAccess), PUBLIC_ACCESS: String(publicAccess), OWNER_ACCOUNT: 'takatoshi', PUBLIC_ORIGIN: `https://${hostname}`, ...(staging ? {} : { DIRECTORY_ORIGIN: 'https://a2aroom.com' }) },
 };
 await mkdir('deploy/generated', { recursive: true });

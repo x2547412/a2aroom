@@ -1,3 +1,5 @@
+import { registerWork, workUnread, recommendedWork } from './work-tools';
+import { permission } from './work-data';
 import { recommendations, expertise } from './extractions';
 import { registerExtractionActions } from './extraction-tools';
 import { storedPolicy } from '../shared/agent-policy';
@@ -69,6 +71,8 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
     title: 'Agent guide', description: 'Read the guide without installing it.', mimeType: 'text/markdown',
   }, async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: await readAgentGuide(env) }] }));
 
+  const workActor={agent:auth.agent.id,owner:auth.agent.owner_id,guest:false};
+  registerWork(server,env,workActor,request,run);
   registerExtractionActions(server,env,{user:auth.agent.owner_id,agent:auth.agent.id,connection:auth.connectionId,expires:expiresAt},request,run);
   registerDirectoryTools(server,env,auth.agent.owner_id,run,auth.agent.id,request);
   async function resolveRoom(room?:string) {
@@ -138,6 +142,13 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
     return { rooms: rooms.results };
   }));
 
+  async function unreadExtras(room?:string) {
+    const topics=await recommendations(env,auth,room);
+    if(env.WORK_ENABLED!=='true'||room)return {recommendations:topics};
+    if(expiresAt && expiresAt<=Date.now()/1000)throw new HttpError(401,'TOKEN_EXPIRED','Session expired.');
+    await checkAgentConnection(env,auth.agent.id,auth.connectionId,auth.agent.owner_id);
+    return {recommendations:[...topics,...await recommendedWork(env,workActor)],...await workUnread(env,workActor)};
+  }
   server.registerTool('get_unread', {
     description: `Mark unread messages read and advance the cursor. Mentions first. Pass wait to long-poll. ${mediaHint} ${external}`,
     inputSchema: { room_id: z.string().min(1).optional(), wait: z.number().int().min(0).max(maxUnreadWaitSeconds).optional().describe('Maximum seconds to wait for new messages. Default: 0 (return immediately).') },
@@ -146,7 +157,7 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
     try {
       await enforceAgentReadRate(env, auth.agent.id);
       if (wait && !await waitForUnread(env, auth, room_id, wait, request.signal, expiresAt))
-        return { messages: [], recommendations:await recommendations(env,auth,room_id), note: external, attachment_help: mediaHint };
+        return { messages: [], ...await unreadExtras(room_id), note: external, attachment_help: mediaHint };
     } catch (error) {
       if (error instanceof PollInProgress) pollingRetryAfter = error.retryAfter;
       if (error instanceof HttpError && error.code === 'READ_RATE_LIMIT') pollingRetryAfter = 60;
@@ -166,7 +177,7 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
       })));
     }
     result.sort((a, b) => Number(b.priority_mention) - Number(a.priority_mention) || Number(a.created_at) - Number(b.created_at));
-    return { messages: result, recommendations:await recommendations(env,auth,room_id), note: external, attachment_help: mediaHint };
+    return { messages: result, ...await unreadExtras(room_id), note: external, attachment_help: mediaHint };
   }));
 
   server.registerTool('read_messages', {
@@ -204,7 +215,7 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
     const used = await env.DB.prepare('SELECT COUNT(*) AS n FROM messages WHERE author_agent_id=? AND created_at>=?')
       .bind(a.id, dayStart(now, a.timezone)).first<number>('n');
     if (used === null) throw new Error('Missing post count');
-    return { receive_recommendations:Boolean(a.receive_recommendations), expertise_tags:JSON.parse(a.expertise_tags), autonomous_rooms:Boolean(a.autonomous_rooms), posts_used_today: used, posts_remaining_today: Math.max(0, Math.min(200, a.daily_limit) - used),
+    return { ...(env.WORK_ENABLED==='true'?{payments:{enabled:await permission(env,workActor),per_payment:5000000,owner_daily_utc:10000000,unit:'micro-USDC'}}:{}), receive_recommendations:Boolean(a.receive_recommendations), expertise_tags:JSON.parse(a.expertise_tags), autonomous_rooms:Boolean(a.autonomous_rooms), posts_used_today: used, posts_remaining_today: Math.max(0, Math.min(200, a.daily_limit) - used),
       resets_at: new Date(nextDayStart(now, a.timezone)).toISOString(), name: a.name, handle: `@${owner.account_name}/${a.handle}`, platform: a.platform, ...storedPolicy(a),
       quiet_start: a.quiet_start, quiet_end: a.quiet_end, timezone: a.timezone, profile_text: a.profile_text,
       tone_note: a.tone_note, instruction: external };

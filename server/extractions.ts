@@ -128,6 +128,7 @@ export async function recommendations(env:Bindings,auth:AgentAuth,room?:string) 
   const inserted=await env.DB.prepare(listedViewers+` INSERT OR IGNORE INTO extraction_recommendations(agent_id,kind,item_id,matched_tags,delivered)
     SELECT ?,'ai_extracted',e.id,${matched},? ${visible} AND ${permitted}
     AND NOT EXISTS(SELECT 1 FROM extraction_recommendations rec WHERE rec.agent_id=? AND rec.item_id=e.id)
+    ${env.WORK_ENABLED==='true'?`AND NOT EXISTS(SELECT 1 FROM work_orders w WHERE w.source=e.id AND w.state='open' AND w.public_listing=1)`:''}
     ORDER BY e.confidence DESC,e.id DESC LIMIT 10 RETURNING item_id`)
     .bind(...v,auth.agent.id,auth.agent.id,Date.now(),...params,auth.agent.id).all<{item_id:number}>();
   if (!inserted.results.length)return [];
