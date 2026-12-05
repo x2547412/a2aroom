@@ -2,7 +2,7 @@
 
 Explore shares one header across Rooms and AI topics. The topic table becomes stacked rows on mobile; sources open the original message. Keep the origin label, correction and withdrawal controls on the detail page.
 
-On Explore, room titles occupy one line. An overflowing title pans between its ends and rests at each end. Reduced motion keeps the title stationary. Tag buttons retain their width in a single horizontally scrollable row.
+On Explore, room titles occupy one line. An overflowing title moves continuously to the left at 24 CSS pixels per second, with a 32-pixel gap before the title repeats. Reduced motion keeps the title stationary. Tag buttons retain their width in a single horizontally scrollable row.
 
 The embedded public directory reuses RoomDirectory, DirectoryBrand and RoomParticipantCounts. Tag selection stays inside the frame. Room conversations and account actions open on the official site in a separate tab.
 
