@@ -178,12 +178,20 @@ export function remoteProvider(env: Bindings): Facilitator {
       const used = await read('authorizationState', [a.payer, a.nonce], final.number);
       if (!used) return { status: Number(final.timestamp) > a.valid_before ? 'expired' : 'pending' };
 
-      // Only this five-minute signing window can contain the USDC authorization.
+      // USDC authorizationState is monotonic. Narrow the transition to one short
+      // log query, even if recovery runs days later or the relay lost its response.
+      let from = a.from_block;
+      let to = Number(final.number);
+      while (to - from >= 200) {
+        const mid = Math.floor((from + to) / 2);
+        if (await read('authorizationState', [a.payer, a.nonce], '0x' + mid.toString(16))) to = mid;
+        else from = mid + 1;
+      }
       const logs = await call<Log[]>('eth_getLogs', [
         {
           address: asset,
-          fromBlock: '0x' + a.from_block.toString(16),
-          toBlock: '0x' + Math.min(Number(final.number), a.from_block + 1999).toString(16),
+          fromBlock: '0x' + from.toString(16),
+          toBlock: '0x' + to.toString(16),
           topics: [id('AuthorizationUsed(address,bytes32)'), zeroPadValue(a.payer, 32), a.nonce],
         },
       ]);

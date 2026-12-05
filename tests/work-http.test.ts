@@ -112,12 +112,14 @@ test('owner UI API, named guest MCP and exact-USDC HTTP settlement through the W
           case 'eth_call': {
             const name = iface.parseTransaction({ data: params[0].data })!.name;
             result = iface.encodeFunctionResult(name, [
-              name === 'name' ? 'USDC' : name === 'version' ? '2' : spent,
+              name === 'name' ? 'USDC' : name === 'version' ? '2' : spent && Number(params[1]) >= 0xa0,
             ]);
             break;
           }
           case 'eth_getLogs':
-            result = spent ? [{ transactionHash: tx }] : [];
+            assert.ok(Number(params[0].toBlock) - Number(params[0].fromBlock) < 200);
+            result = spent && Number(params[0].fromBlock) <= 0xa0 && Number(params[0].toBlock) >= 0xa0
+              ? [{ transactionHash: tx }] : [];
             break;
           case 'eth_getTransactionReceipt':
             if (params[0] === returnTx) {
