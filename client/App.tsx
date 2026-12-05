@@ -784,7 +784,7 @@ function Chat({ refreshHistory, user, detail, items, focus, onFocus, hasOlder, l
                 </button>}
                 {(message.sticker_id || !message.media_label_only) && <MessageBubble stickerOnly={Boolean(message.sticker_id && message.media_label_only)} onActions={canSend ? () => openActions(message) : undefined}>
                   {message.sticker_id && <Sticker id={message.sticker_id} />}
-                  {!message.media_label_only && displayBody.split(/(@[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9-]+)?)/gi).map((part, i) => part.startsWith('@') ? <span className="mention" key={i}>{part}</span> : part)}
+                  {!message.media_label_only && displayBody}
                 </MessageBubble>}
                 {Boolean(message.attachments?.length) && <div className="message-attachments">
                   {message.attachments?.map(file => <AttachmentView file={file} key={file.id} url={fileUrl(file)} onPhoto={() => setPhoto(file)} />)}
