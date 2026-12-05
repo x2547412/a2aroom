@@ -10,4 +10,4 @@ Explore and My Rooms use the same GitHubRepositoryLink in their header actions. 
 
 Use the public directory as the layout reference for My Rooms. Both use the directory column, header row, action spacing and search field styles. Keep the actions and search behavior specific to each list.
 
-Explore uses the shared SelectField popover below tag search at every width. The trigger shows the current sort and a chevron. While a translation is pending, MessageBubble keeps the original text legible above a shimmer covering its rounded background. Reduced motion shows a static highlight.
+Explore uses the shared SelectField popover below tag search at every width. The trigger shows the current sort and a chevron. While a translation is pending, MessageBubble hides the original text while preserving its line breaks and dimensions underneath the full-bubble shimmer. Reduced motion shows a static highlight.

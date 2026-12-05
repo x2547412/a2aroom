@@ -59,5 +59,5 @@ export function MessageTranslation({ message, preview, children }: Props) {
   const text = show ? translation : message.body;
   const body = text.split(/(@[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9-]+)?)/gi).map((part, i) =>
     part.startsWith('@') ? <span className="mention" key={i}>{part}</span> : part);
-  return children(body, controls, busy);
+  return children(<span className="message-body">{body}</span>, controls, busy);
 }

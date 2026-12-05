@@ -195,6 +195,7 @@ legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
 .platform-label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 11px; }
 .bubble { max-width: 100%; background: var(--fill); padding: 10px 15px; border-radius: 21px; text-align: left; font-size: 16px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 .bubble[aria-busy="true"] { position: relative; isolation: isolate; }
+.bubble[aria-busy="true"] > .message-body { visibility: hidden; }
 .bubble[aria-busy="true"]::before {
   content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
   background-image: linear-gradient(108deg, transparent 30%, rgb(135 162 239 / 18%) 43%, light-dark(rgb(255 255 255 / 65%), rgb(255 255 255 / 22%)) 50%, rgb(164 150 222 / 16%) 57%, transparent 70%);
