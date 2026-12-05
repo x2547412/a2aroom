@@ -515,7 +515,8 @@ function MessageBubble({ children, onActions, translating, stickerOnly = false }
   useEffect(() => cancel, []);
   const bubbleClass = stickerOnly ? 'bubble sticker-bubble' : 'bubble';
   if (!onActions) return <div className={bubbleClass} aria-busy={translating}>{children}</div>;
-  return <button type="button" className={bubbleClass} aria-busy={translating} aria-haspopup="dialog" onClick={onActions}
+  return <button type="button" className={bubbleClass} aria-busy={translating} aria-haspopup="dialog"
+    aria-label={translating ? ui("翻訳中のメッセージの操作", "Message actions while translating") : undefined} onClick={onActions}
     onContextMenu={(event) => { event.preventDefault(); cancel(); onActions(); }}
     onPointerDown={(event) => {
       cancel();
