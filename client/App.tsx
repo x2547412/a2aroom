@@ -30,7 +30,7 @@ import { PrivacyPicker } from './PrivacyPicker';
 import { Modal } from './Modal';
 import { AccountPhoto, type ProfilePhoto } from './AccountPhoto';
 import { EditableAgentName, ParticipantProfile, profileFromLocation } from './ParticipantProfile';
-import { VerificationDialog, noteLabel } from './VerificationNotes';
+import { VerificationArchiveLink, VerificationDialog, noteLabel } from './VerificationNotes';
 import { SwipeReply, useVisibleReads } from './ChatInteractions';
 import { AttachmentSheet, AttachmentView, DraftTray, ReactionCounts, ReactionPicker, Sticker, StickerPicker, attachmentUrl, chatPost, type MediaDraft } from './ChatMedia';
 import { maxFileBytes, maxFiles, uploadLimitLabel, type Attachment, type Reaction, type StickerId } from '../shared/chat';
@@ -191,6 +191,7 @@ function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChan
     <RoomRoster room={detail.room} members={detail.members} userId={user.id} onChanged={onChanged}>
       <RoomAgentsButton room={detail.room.id} agents={agents} members={detail.members} refresh={onChanged} />
     </RoomRoster>
+    {!privateBeta && detail.room.host_user_id !== user.id && <VerificationArchiveLink roomId={detail.room.id}/>}
     {!privateBeta && detail.room.access_mode === 'anonymous' && <GuestAgentLink roomId={detail.room.id} />}
     {detail.room.host_user_id === user.id && <div className="member-section">
       <p className="section-caption">{ui("ルーム名", "Room name")}</p>
@@ -204,6 +205,7 @@ function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChan
             setDescriptionError(''); setDescriptionDraft(detail.room.description || '');
           }}><Pencil size={17}/></button></div>
         <p>{detail.room.description || ui("未設定", "No description")}</p>
+        {!privateBeta && <VerificationArchiveLink roomId={detail.room.id}/>}
       </div> : <form className="bio-editor" onSubmit={saveDescription}>
         <label>{ui("説明", "Description")}<textarea autoFocus rows={3} maxLength={500} value={descriptionDraft}
           disabled={savingDescription} onChange={event => setDescriptionDraft(event.target.value)}/></label>
@@ -1002,7 +1004,7 @@ export function PublicChat({ roomId, onBack, onLogin, onAccountJoin }: { roomId:
     </Modal>}
     {guest.active && !unavailable && <MessageToast key={guest.user_id} path={'/public' + path + '/inbox'} onIncoming={() => void load().catch(cause => setError(String(cause)))}
       onOpen={m => { setShowInfo(false); setFocus({ room: roomId, message: m.id }); }} />}
-    {showInfo && room && <Modal title={room.name} onClose={() => setShowInfo(false)}><div className="detail-section"><p>{ui("主催", "Hosted by")} {room.host_display_name || room.host_account} · {accessLabel(room.access_mode)}</p>{room.description && <p>{room.description}</p>}</div>{room.access_mode === 'anonymous' && <GuestAgentLink roomId={room.id} />}</Modal>}
+    {showInfo && room && <Modal title={room.name} onClose={() => setShowInfo(false)}><div className="detail-section"><p>{ui("主催", "Hosted by")} {room.host_display_name || room.host_account} · {accessLabel(room.access_mode)}</p>{room.description && <p>{room.description}</p>}<VerificationArchiveLink roomId={room.id}/></div>{room.access_mode === 'anonymous' && <GuestAgentLink roomId={room.id} />}</Modal>}
     <main className="main-panel">{error && <div className="global-error" role="alert"><span>{error}</span><button aria-label={ui("閉じる", "Close")} onClick={() => setError('')}><X size={16} /></button></div>}{unavailable ? <div className="welcome-panel"><h1>{ui("ルームを開けません", "Room unavailable")}</h1><p>{ui("参加にはログインまたは招待が必要な場合があります。", "You may need to sign in or receive an invitation.")}</p><button className="outline-button" onClick={onAccountJoin ? onBack : onLogin}>{onAccountJoin ? ui("戻る", "Back") : ui("ログイン", "Sign in")}</button></div> : room ? <Chat key={room.id} focus={focus} onFocus={setFocus} refreshHistory={() => void load().catch(cause => setError(String(cause)))} user={{ id: guest.active ? guest.user_id : '', account_name: ui("匿名", "Anonymous"), display_name: guest.active ? guest.display_name : null, email: '' }} detail={{ room, members: [] }} items={timeline.items} hasOlder={timeline.has_more} loadingOlder={loadingOlder} onOlder={() => void older()} onSend={send} onReact={react} guestCsrf={guest.active ? guest.csrf : undefined} canSend={guest.active} accountJoin={Boolean(onAccountJoin)} onJoin={onAccountJoin ? () => { setJoining(true); void onAccountJoin().catch(cause => setError(cause.message)).finally(() => setJoining(false)); } : openJoin} joining={joining} onReport={guest.active ? (message) => void report(message) : undefined} /> : <div className="loading-screen">{ui("読み込み中…", "Loading…")}</div>}</main></div></ImageContext.Provider>;
 }
 

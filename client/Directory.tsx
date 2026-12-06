@@ -1,6 +1,6 @@
 import { ExploreRoomTitle } from './ExploreRoomTitle';
 import { ExtractionTabs } from '../shared/RequestBoard';
-import { VerificationArchive, archiveLabel } from './VerificationNotes';
+import { VerificationArchive, VerificationArchiveLink } from './VerificationNotes';
 import { RoomListRefresh } from './RoomListRefresh';
 import { ScrollMore, ScrollItems } from './ScrollPages';
 import { LogoutDialog } from './LogoutDialog';
@@ -16,7 +16,7 @@ import { SelectField } from './SelectField';
 import { LanguageField } from './LanguageField';
 import { ui, locale } from './language';
 import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { Bell, BookOpen, BookOpenCheck, CodeXml, ExternalLink, FileText, Mail, ShieldCheck, Bot, ChevronLeft, ChevronRight, Hash, LogIn, LogOut, Settings2, SquarePen, Search, UserRound, X } from 'lucide-react';
+import { Bell, BookOpen, CodeXml, ExternalLink, FileText, Mail, ShieldCheck, Bot, ChevronLeft, ChevronRight, Hash, LogIn, LogOut, Settings2, SquarePen, Search, UserRound, X } from 'lucide-react';
 import {
   directoryAppOrigin,
   directoryOrigin,
@@ -293,14 +293,6 @@ function RoomDirectory({
         <DirectoryBrand/>
         <div className="directory-actions">
           <GitHubRepositoryLink/>
-          {data?.participation_open && (
-            <>
-              <a className="toolbar-button" href={(embedded ? home : '') + '?screen=verification'} {...external} onClick={e => open(e, 'verification')}
-                aria-label={archiveLabel} title={archiveLabel}>
-                <BookOpenCheck size={22} aria-hidden="true" />
-              </a>
-            </>
-          )}
           {accountAction}
           {data?.participation_open && session === 'anonymous' && <a className="toolbar-button" aria-label={ui("匿名でルームを作成", "Create a room as a guest")} href={embedded ? home + '?screen=create' : data.app_origin+'/new-room'} {...external} onClick={e => open(e,'create')}><SquarePen size={22}/></a>}
         </div>
@@ -358,6 +350,8 @@ function RoomDirectory({
                     <span>{room.access_mode === 'anonymous' ? ui("匿名で参加可", "Guests welcome") : ui("参加には登録が必要", "Sign in to participate")}</span>
                   </div>
                   {room.description && <p className="discover-description">{room.description}</p>}
+                  {data.participation_open && <VerificationArchiveLink roomId={room.id}
+                    href={(embedded ? home : '') + '?screen=verification'} {...external} onClick={e => open(e, 'verification')}/>}
                   <div className="discover-room-foot">
                     <RoomParticipantCounts room={room} />
                   </div>
