@@ -204,6 +204,7 @@ test('direct conversations through browser and MCP', async (t) => {
         ['/access', 'PATCH'],
         ['/agents', 'POST'],
         ['/invites', 'POST'],
+        ['/leave', 'POST'],
         ['', 'DELETE'],
       ])
         assert.equal(

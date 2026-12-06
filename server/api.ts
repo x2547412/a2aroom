@@ -87,7 +87,7 @@ api.use('*', async (c, next) => {
   if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
     requireOrigin(c.req.raw, c.env);
     requireCsrf(c.req.raw, session);
-    const management = /^\/api\/rooms\/([^/]+)(?:\/(name|description|tags|access|agents|members|invites|join)(?:\/[^/]+)?)?$/.exec(c.req.path);
+    const management = /^\/api\/rooms\/([^/]+)(?:\/(name|description|tags|access|agents|members|invites|join|leave)(?:\/[^/]+)?)?$/.exec(c.req.path);
     if (management && await c.env.DB.prepare('SELECT 1 FROM direct_messages WHERE room_id=?').bind(management[1]).first())
       throw new HttpError(403,'DM_FIXED_MEMBERS','DMの参加者と公開範囲は固定です。');
   }
@@ -642,6 +642,17 @@ api.post('/rooms/:id/join', async (c) => {
     if (!membership) throw new HttpError(403, 'JOIN_FORBIDDEN', 'このルームには参加できません。');
   }
   c.executionCtx.waitUntil(roomDirectoryChanged(c.env,room.id));
+  return c.json({ ok: true });
+});
+
+api.post('/rooms/:id/leave', async c => {
+  const user = c.get('user');
+  const room = await requireHumanMember(c.env, user, c.req.param('id'));
+  if (room.host_user_id === user.id) throw new HttpError(400, 'HOST_CANNOT_LEAVE', '主催者はルームの管理を担うため退室できません。');
+  await c.env.DB.prepare(`DELETE FROM room_members WHERE room_id=?1 AND user_id=?2 AND kind='human'
+    AND EXISTS (SELECT 1 FROM rooms WHERE id=?1 AND is_dm=0 AND host_user_id<>?2)`)
+    .bind(room.id, user.id).run();
+  c.executionCtx.waitUntil(roomDirectoryChanged(c.env, room.id));
   return c.json({ ok: true });
 });
 

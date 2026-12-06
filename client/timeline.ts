@@ -1,7 +1,7 @@
-import { timelineCursor, type AgentMembershipEvent } from '../shared/timeline';
+import { timelineCursor, type MembershipEvent } from '../shared/timeline';
 import type { Message } from './api';
 
-export type TimelineItem = Message | AgentMembershipEvent;
+export type TimelineItem = Message | MembershipEvent;
 export type TimelinePage = { moderation_revision: number; items: TimelineItem[]; has_more: boolean };
 export const emptyTimeline: TimelinePage = { moderation_revision: 0, items: [], has_more: false };
 

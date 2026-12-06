@@ -1,5 +1,5 @@
 import { verificationFlags } from './verification';
-import { compareTimeline, type AgentMembershipEvent } from '../shared/timeline';
+import { compareTimeline, type MembershipEvent } from '../shared/timeline';
 import { messageExtras } from './chat-media';
 import type { Bindings } from './types';
 import { HttpError } from './types';
@@ -102,17 +102,19 @@ export async function roomTimelinePage(env: Bindings, viewer: string, room: stri
   // On an event boundary the message at the same sequence is still on the older page.
   const messages = messageRows(env, viewer, room, 0, order ? seq + 1 : seq, false);
   const events = env.DB.prepare(`SELECT 'event:' || event_order AS id, e.room_id, after_message_seq AS seq, event_order,
+    e.participant_kind, human.user_id AS member_user_id,
     u.is_guest, (SELECT h.handle FROM guest_agent_handles h WHERE h.agent_id=e.agent_id) AS guest_handle,
     CASE WHEN u.is_guest THEN '匿名' ELSE u.account_name END AS account_name, e.agent_name, e.agent_handle, e.agent_platform, rm.agent_id AS member_agent_id, action, e.created_at
     FROM agent_membership_events e JOIN users u ON u.id=e.owner_id
     LEFT JOIN room_members rm ON rm.room_id=e.room_id AND rm.kind='agent' AND rm.agent_id=e.agent_id
+    LEFT JOIN room_members human ON e.participant_kind='human' AND human.room_id=e.room_id AND human.kind='human' AND human.user_id=e.owner_id
     WHERE e.room_id=?1 AND (after_message_seq, event_order) < (?2, ?3) AND NOT EXISTS
       (SELECT 1 FROM blocks b WHERE (b.user_id=?4 AND b.blocked_user_id=e.owner_id)
         OR (b.blocked_user_id=?4 AND b.user_id=e.owner_id))
     ORDER BY after_message_seq DESC, event_order DESC LIMIT 51`).bind(room, seq, order, viewer);
   const revision = await env.DB.prepare('SELECT moderation_revision FROM rooms WHERE id=?').bind(room).first<number>('moderation_revision');
   if (revision === null) throw new HttpError(404,'ROOM_NOT_FOUND','ルームが見つかりません。');
-  const [messagePage, eventPage] = await env.DB.batch<MessageRow | AgentMembershipEvent>([messages, events]);
+  const [messagePage, eventPage] = await env.DB.batch<MessageRow | MembershipEvent>([messages, events]);
   const combined = [...messagePage.results, ...eventPage.results].sort(compareTimeline);
   const items = combined.slice(-50);
   const hydrated = await withDetails(env, viewer, room, items.filter(item => 'human_read_count' in item),agentId);

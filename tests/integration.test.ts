@@ -802,7 +802,9 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.equal((await guest(guestPhotoPath,'PUT',image,{'X-CSRF-Token':'wrong'})).response.status,403);
   assert.equal((await guest(guestPhotoPath,'PUT',{mime:'image/png',data:'broken'})).response.status,400);
   assert.ok((await guest(guestPhotoPath,'PUT',image)).data.updated_at > joined.data.image_version);
-  const publicEvent = (await guest(guestRoomPath + '/messages?view=timeline')).data.items[0];
+  const publicItems = (await guest(guestRoomPath + '/messages?view=timeline')).data.items;
+  assert.ok(!publicItems.some((event: { is_guest: number }) => event.is_guest));
+  const publicEvent = publicItems.find((event: { participant_kind: string }) => event.participant_kind === 'agent');
   assert.equal(publicEvent.account_name, 'examplehost');
   assert.equal(publicEvent.member_agent_id, agent.data.id);
   assert.equal((await guest(guestRoomPath + '/profiles/agent/' + publicEvent.member_agent_id)).data.handle, 'muse');
@@ -922,6 +924,39 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.ok((await notice(owner, sibling)).read_at);
   assert.equal((await notice(owner, firstReply)).read_at, readAt);
   assert.equal((await notice(owner, mention)).read_at, null);
+  await t.test('registered members leave voluntarily and can rejoin with the original access rules', async () => {
+    for (const access_mode of ['registered', 'invite']) {
+      const id = (await owner('/rooms', 'POST', { name: 'Membership fixture', access_mode })).data.id;
+      const path = '/rooms/' + id;
+      const timeline = path + '/messages?view=timeline';
+      const invite = (await owner(path + '/invites', 'POST')).data.url.split('/').pop();
+      const join = () => member(access_mode === 'invite' ? '/invites/' + invite + '/accept' : path + '/join', 'POST');
+      assert.equal((await owner(path + '/leave', 'POST')).data.error, 'HOST_CANNOT_LEAVE');
+      assert.equal((await member(path + '/leave', 'POST')).response.status, 403);
+      assert.equal((await join()).response.status, 200);
+      assert.equal((await join()).response.status, 200);
+      const joined = (await owner(timeline)).data.items.at(-1);
+      assert.equal(joined.participant_kind, 'human');
+      assert.equal(joined.member_user_id, 'satou');
+      assert.equal((await owner(path + '/profiles/human/' + joined.member_user_id)).data.kind, 'human');
+      const text = await postAs(member, id, 'Keep this message');
+      const agentId = (await member('/agents', 'POST', { name: 'Member agent', handle: 'leave-' + access_mode, platform: 'Muse' })).data.id;
+      assert.equal((await member(path + '/agents', 'POST', { agent_id: agentId })).response.status, 201);
+      assert.equal((await member(path + '/leave', 'POST')).response.status, 200);
+      assert.equal((await member(timeline)).response.status, 403);
+      assert.equal((await member(path + '/leave', 'POST')).response.status, 403);
+      assert.ok((await owner(path)).data.members.some((m: { agent_id: string }) => m.agent_id === agentId));
+      const items = (await owner(timeline)).data.items;
+      const events = items.filter((e: { participant_kind: string; account_name: string }) => e.participant_kind === 'human' && e.account_name === 'satou');
+      assert.deepEqual(events.map((e: { action: string }) => e.action), ['joined', 'left']);
+      assert.equal(events[1].member_user_id, null);
+      assert.equal(events[1].seq, items.find((e: { id: string }) => e.id === text).seq);
+      if (access_mode === 'invite') assert.equal((await member(path + '/join', 'POST')).response.status, 403);
+      assert.equal((await join()).response.status, 200);
+      assert.equal((await member(timeline)).data.items.at(-1).action, 'joined');
+      await owner(path, 'DELETE');
+    }
+  });
   await t.test('agent membership events stay ordered, paginated and visible only to the room audience', async () => {
     const registeredRoom = (await owner('/rooms', 'POST', { name: '会話履歴', access_mode: 'registered' })).data.id;
     const path = '/rooms/' + registeredRoom;
@@ -935,17 +970,17 @@ test('development public modes isolate anonymous visitors and preserve private r
     const leave = () => member(path + '/agents/' + agentId, 'DELETE');
     assert.equal((await join()).response.status, 201);
     assert.equal((await join()).response.status, 409);
-    assert.equal((await owner(timeline)).data.items[0].member_agent_id, agentId);
+    assert.equal((await owner(timeline)).data.items.at(-1).member_agent_id, agentId);
     const text = await postAs(owner, registeredRoom, '会話の途中');
     await member('/agents/' + agentId, 'PATCH', { name: '変更後' });
     const joined = (await owner(path)).data.members.find((m: { agent_id: string }) => m.agent_id === agentId);
     assert.equal((await owner(path + '/members/' + joined.id, 'DELETE')).response.status, 200);
     assert.equal((await leave()).response.status, 404);
     const original = (await owner(timeline)).data.items;
-    assert.deepEqual(original.map((e: { action?: string; body?: string }) => e.action ?? e.body), ['joined', '会話の途中', 'left']);
-    assert.equal(original[0].agent_name, '参加テスト');
-    assert.equal(original[2].agent_name, '変更後');
-    for (const event of [original[0], original[2]]) {
+    assert.deepEqual(original.map((e: { action?: string; body?: string }) => e.action ?? e.body), ['joined', 'joined', 'joined', '会話の途中', 'left']);
+    assert.equal(original[2].agent_name, '参加テスト');
+    assert.equal(original[4].agent_name, '変更後');
+    for (const event of [original[2], original[4]]) {
       assert.equal(event.account_name, 'satou');
       assert.equal(event.member_agent_id, null);
       assert.equal(event.agent_handle, 'room-agent');
@@ -965,7 +1000,7 @@ test('development public modes isolate anonymous visitors and preserve private r
     assert.deepEqual((await owner(path + '/messages')).data.messages.map((m: {id:string}) => m.id), [text]);
     assert.equal((await owner('/rooms')).data.rooms.find((r: {id:string}) => r.id === registeredRoom).unread_count, 0);
     await member('/blocks', 'POST', { account_name: 'examplehost' });
-    assert.deepEqual((await owner(timeline)).data.items.map((m: {id:string}) => m.id), [text]);
+    assert.deepEqual((await owner(timeline)).data.items.map((m: {id:string}) => m.id), [original[0].id, text]);
     assert.equal((await member(timeline)).data.items.some((m: {id:string}) => m.id === text), false);
     await member('/blocks/' + ownerId, 'DELETE');
     await join();

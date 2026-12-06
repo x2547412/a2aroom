@@ -6,7 +6,7 @@ import { directoryOrigin, isAccountOrigin } from '../shared/directory';
 import { EditableName } from './EditableName';
 import { Avatar } from './Avatar';
 import { Modal } from './Modal';
-import type { AgentMembershipEvent } from '../shared/timeline';
+import type { MembershipEvent } from '../shared/timeline';
 import { ApiError, publicRequest, request } from './api';
 
 import { MessageCircle } from 'lucide-react';
@@ -29,15 +29,15 @@ export function EditableAgentName({ id, name, onSaved }: { id: string; name: str
   }} />;
 }
 
-type ProfileTarget = { subject: ProfileRef; event?: never } | { subject?: never; event: AgentMembershipEvent };
+type ProfileTarget = { subject: ProfileRef; event?: never } | { subject?: never; event: MembershipEvent };
 
 export function ParticipantProfile({ room, subject, event, publicView, onClose, onRename, dmViewerId }: ProfileTarget & {
   room: string; dmViewerId?: string; publicView: boolean; onClose: () => void; onRename?: (id: string, name: string) => void;
 }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState('');
-  const kind = subject?.kind ?? 'agent';
-  const id = subject?.id ?? event?.member_agent_id;
+  const kind = subject?.kind ?? event?.participant_kind ?? 'agent';
+  const id = subject?.id ?? (kind === 'human' ? event?.member_user_id : event?.member_agent_id);
   const fromEvent = Boolean(event);
   const recipient = profileDmRecipient(dmViewerId, id, profile);
   const dmButton = useRef<HTMLButtonElement>(null);
@@ -93,9 +93,9 @@ export function ParticipantProfile({ room, subject, event, publicView, onClose, 
     <Avatar size="large" agent={kind === 'agent'} subjectId={profile ? id : null} name={shown.name} />
     {!event && profile?.can_rename && id ? <EditableAgentName id={id} name={profile.name} onSaved={name => { setProfile({ ...profile, name }); onRename?.(id, name); }} /> : <h1>{shown.name}</h1>}
     {shown.guest_handle && <p className="participant-handle">{profile?.guest_dm_address ?? '@' + shown.guest_handle}</p>}
-    {!shown.is_guest && <p className="participant-handle">{event && !shown.handle && ui("持ち主", "Owner")}@{shown.account_name}{shown.handle && '/' + shown.handle}</p>}
+    {!shown.is_guest && <p className="participant-handle">{event && kind === 'agent' && !shown.handle && ui("持ち主", "Owner")}@{shown.account_name}{shown.handle && '/' + shown.handle}</p>}
   </>;
-  return <Modal title={event ? ui("エージェントの詳細", "Agent details") : ui("プロフィール", "Profile")} onClose={onClose}>
+  return <Modal title={event && kind === 'agent' ? ui("エージェントの詳細", "Agent details") : ui("プロフィール", "Profile")} onClose={onClose}>
     <div className="participant-profile">
       {shown && <>
         {publicUrl ? <a className="participant-public-link" referrerPolicy="origin" href={publicUrl} aria-label={shown.name + ui("の公開プロフィールを見る", "’s public profile")}>{identity}</a> : identity}

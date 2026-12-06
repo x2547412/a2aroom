@@ -150,11 +150,25 @@ function GuestAgentLink({roomId}: {roomId:string}) {
 
 type RoomSettingsPatch = Partial<Pick<Room, 'description' | 'name' | 'tags' | 'access_mode' | 'visibility' | 'directory_listed'>>;
 
-function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChanged, onSettingsSaved, onDeleted }: { title: string; detail: RoomDetail; agents: Agent[]; user: User; privateBeta: boolean; onClose: () => void; onChanged: () => Promise<void>; onSettingsSaved: (patch: RoomSettingsPatch) => void; onDeleted: () => void }) {
+function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChanged, onSettingsSaved, onDeleted, onLeft }: { onLeft: () => void; title: string; detail: RoomDetail; agents: Agent[]; user: User; privateBeta: boolean; onClose: () => void; onChanged: () => Promise<void>; onSettingsSaved: (patch: RoomSettingsPatch) => void; onDeleted: () => void }) {
   const [error, setError] = useState(''); const [invite, setInvite] = useState(''); const [copied, setCopied] = useState(false);
   const [descriptionDraft, setDescriptionDraft] = useState<string | null>(null);
   const [savingDescription, setSavingDescription] = useState(false);
   const [descriptionError, setDescriptionError] = useState('');
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const cancelLeave = useRef<HTMLButtonElement>(null);
+  async function leave() {
+    if (leaving) return;
+    setLeaving(true);
+    setError('');
+    try {
+      await request(`/rooms/${detail.room.id}/leave`, { method: 'POST' });
+      onLeft();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : ui('退室できませんでした。', 'Could not leave the room.'));
+    } finally { setLeaving(false); }
+  }
   async function saveDescription(event: FormEvent) {
     event.preventDefault();
     if (descriptionDraft === null || savingDescription) return;
@@ -192,6 +206,19 @@ function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChan
     onSettingsSaved({ access_mode: mode, visibility: mode === 'invite' ? 'invite' : 'public', directory_listed: Number(listed) });
     await onChanged();
   }
+  if (confirmLeave) return <Modal key="leave" title={ui('このルームから退室しますか？', 'Leave this room?')}
+    subtitle={detail.room.name} initialFocus={cancelLeave} closeDisabled={leaving} onClose={() => { setError(''); setConfirmLeave(false); }}>
+    <div className="detail-section confirmation-body">
+      <p>{detail.room.access_mode === 'invite'
+        ? ui('再参加には有効な招待リンクが必要です。', 'You will need a valid invitation to rejoin.')
+        : ui('退室後も、このルームが公開されている間は再参加できます。', 'You can rejoin while this room is public.')}</p>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="dialog-actions">
+        <button ref={cancelLeave} className="outline-button" disabled={leaving} onClick={() => { setError(''); setConfirmLeave(false); }}>{ui('キャンセル', 'Cancel')}</button>
+        <button className="primary-button agent-delete-submit" disabled={leaving} onClick={() => void leave()}>{ui('退室する', 'Leave room')}</button>
+      </div>
+    </div>
+  </Modal>;
   return <Modal title={title} onClose={() => { if (!tags.busy && !savingDescription) onClose(); }}>
     <RoomRoster room={detail.room} members={detail.members} userId={user.id} onChanged={onChanged}>
       <RoomAgentsButton room={detail.room.id} agents={agents} members={detail.members} refresh={onChanged} />
@@ -222,6 +249,10 @@ function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChan
     </div>}
     {detail.room.host_user_id === user.id && <div className="member-section"><p className="section-caption">{ui("招待リンク", "Invite link")}</p>{privateBeta && <p className="empty-inline">{ui("本人限定の利用期間中は、ほかの人は参加できません。", "Only the owner can join during the private beta.")}</p>}<div className="invite-actions"><button className="outline-button compact" onClick={() => void inviteMember()}><Link2 size={14} /> {ui("リンクを発行", "Create link")}</button><button className="text-button" onClick={() => void revokeInvites()}>{ui("すべて失効", "Revoke all")}</button></div>{invite && <div className="copy-field"><code>{invite}</code><button aria-label={ui("招待リンクをコピー", "Copy invite link")} onClick={() => { void navigator.clipboard.writeText(invite).then(() => setCopied(true)); }}>{copied ? <Check size={16} /> : <Copy size={16} />}</button></div>}</div>}
     {detail.room.host_user_id === user.id && <div className="member-section"><button className="text-button" onClick={() => void deleteRoom()}>{ui("ルームを削除", "Delete room")}</button></div>}
+    <div className="member-section">{detail.room.host_user_id === user.id
+      ? <p className="empty-inline">{ui('主催者はルームの管理を担うため退室できません。', 'The host must stay in the room to manage it.')}</p>
+      : <button className="outline-button compact" onClick={() => { setError(''); setConfirmLeave(true); }}><LogOut size={16}/>{ui('ルームから退室', 'Leave room')}</button>}
+    </div>
     {error && <p className="form-error pad-x" role="alert">{error}</p>}
   </Modal>;
 }
@@ -757,7 +788,7 @@ function Chat({ dmFooter, refreshHistory, dmViewerId, user, detail, items, focus
           const day = showDay && <div className="date-divider"><time dateTime={new Date(message.created_at).toISOString()}>{dayFormatter.format(message.created_at)}</time></div>;
           if (!isMessage(message)) return <div data-timeline-item="" key={message.id}>
             {day}
-            <p className="membership-event"><button type="button" aria-haspopup="dialog" onClick={() => setMembershipEventId(message.id)}>{!message.is_guest && <><bdi>{message.account_name}</bdi>{ui("の", "’s ")}</>}<bdi>{message.agent_name}</bdi></button>{message.action === 'joined' ? ui("が参加しました", " joined") : ui("が退室しました", " left")}</p>
+            <p className="membership-event"><button type="button" aria-haspopup="dialog" onClick={() => setMembershipEventId(message.id)}>{message.participant_kind !== 'human' && !message.is_guest && <><bdi>{message.account_name}</bdi>{ui("の", "’s ")}</>}<bdi>{message.agent_name}</bdi></button>{message.action === 'joined' ? ui("が参加しました", " joined") : ui("が退室しました", " left")}</p>
           </div>;
           const agent = Boolean(message.author_agent_id);
           const own = !agent && message.author_user_id === user.id;
@@ -837,7 +868,7 @@ function Chat({ dmFooter, refreshHistory, dmViewerId, user, detail, items, focus
     {readError && <p className="receipt-error" role="status">{readError}</p>}
     {noteMessage && <VerificationDialog key={noteMessage.id} message={noteMessage} userId={user.id} canSend={canSend} listed={Boolean(detail.room.directory_listed)}
       publicView={Boolean(publicRoomId)} csrf={guestCsrf} onChange={refreshHistory} onClose={()=>setNoteMessage(null)}/>}
-    {membershipEvent && <ParticipantProfile dmViewerId={dmViewerId} key={membershipEvent.id + ':' + (membershipEvent.member_agent_id ?? '')} room={detail.room.id} event={membershipEvent} publicView={Boolean(publicRoomId)} onClose={() => setMembershipEventId(null)} />}
+    {membershipEvent && <ParticipantProfile dmViewerId={dmViewerId} key={membershipEvent.id + ':' + (membershipEvent.member_agent_id ?? membershipEvent.member_user_id ?? '')} room={detail.room.id} event={membershipEvent} publicView={Boolean(publicRoomId)} onClose={() => setMembershipEventId(null)} />}
     {profile && <ParticipantProfile dmViewerId={dmViewerId} key={profile.kind + profile.id} room={detail.room.id} subject={profile} publicView={Boolean(publicRoomId)} onClose={closeProfile} onRename={onAgentChanged} />}
     {sheet === 'attachments' && <Modal title={ui("ライブラリ", "Library")} onClose={() => setSheet(null)}>
       <AttachmentSheet error={fileError} onFiles={addFiles} onStickers={() => setSheet('stickers')} onMention={mentionable.length ? () => { setSheet(null); startMention(); } : undefined} />
@@ -1328,6 +1359,6 @@ export function App() {
     {addingAgent && <AgentForm onClose={() => setAddingAgent(false)} onCreate={(id) => { setAddingAgent(false); run(loadAgents()); openAgent(id); }} />}
     {dmList && <DirectMessages onClose={()=>setDmList(false)} onOpen={id=>{setDmList(false);openRoom(id);}}/>}
     {newRoom && <NewRoom privateBeta={session.privateBeta} onClose={() => setNewRoom(false)} onCreate={(id) => { setNewRoom(false); run(loadRooms()); openRoom(id); }} />}
-    {membersOpen && currentDetail && <RoomMembers title={membersOpen === 'トーク設定' ? ui('トーク設定', 'Chat settings') : ui('メンバー', 'Members')} detail={currentDetail} onSettingsSaved={patch => applyRoomSettings(currentDetail.room.id, patch)} agents={agents} user={session.user} privateBeta={session.privateBeta} onClose={() => setMembersOpen(null)} onChanged={() => loadRoom(currentDetail.room.id)} onDeleted={() => { setMembersOpen(null); openInbox(); }} />}
+    {membersOpen && currentDetail && <RoomMembers title={membersOpen === 'トーク設定' ? ui('トーク設定', 'Chat settings') : ui('メンバー', 'Members')} detail={currentDetail} onSettingsSaved={patch => applyRoomSettings(currentDetail.room.id, patch)} agents={agents} user={session.user} privateBeta={session.privateBeta} onClose={() => setMembersOpen(null)} onChanged={() => loadRoom(currentDetail.room.id)} onLeft={() => { setRooms(previous => previous.filter(room => room.id !== currentDetail.room.id)); navigateWithinApp('/inbox', true); }} onDeleted={() => { setMembersOpen(null); openInbox(); }} />}
   </div></ImageContext.Provider>;
 }
