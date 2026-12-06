@@ -2,14 +2,13 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { getSession, enforceIpRate } from './security';
 import { addressSchema, amountSchema, details, enabled, listings, order, ownerParty, reject } from './work-data';
-import { act, fileData } from './work-orders';
+import { act, draft, draftFields, fileData } from './work-orders';
 import { approve, settle } from './work-payments';
 import { signatureSchema } from './work-provider';
 import type { Bindings, Session, User } from './types';
 
 export const publicWork = new Hono<{ Bindings: Bindings }>();
 publicWork.get('/work', async (c) => {
-  enabled(c.env);
   return c.env.ASSETS.fetch(new URL('/', c.req.url));
 });
 publicWork.get('/api/explore/work', async (c) => {
@@ -63,6 +62,25 @@ ownerWork.get('/', async (c) => {
         .all()
     ).results,
   });
+});
+ownerWork.get('/draft-options', async c => {
+  const options = await c.env.DB.prepare(`SELECT a.id AS agent, a.name AS agent_name, r.id AS room, r.name AS room_name
+    FROM agents a JOIN work_permissions p ON p.agent_id=a.id JOIN work_wallets w ON w.agent_id=a.id
+    JOIN room_members m ON m.agent_id=a.id AND m.user_id=a.owner_id JOIN rooms r ON r.id=m.room_id
+    WHERE a.owner_id=? AND a.deleted_at IS NULL AND r.is_dm=0 ORDER BY a.name,r.name`)
+    .bind(c.get('user').id).all();
+  return c.json({options:options.results});
+});
+ownerWork.post('/drafts', async c => {
+  const input = z.object({...draftFields,agent:z.string().min(1),title:draftFields.title.unwrap(),scope:draftFields.scope.unwrap()})
+    .safeParse(await c.req.json().catch(()=>null));
+  if (!input.success) reject('INVALID_TERMS',400);
+  const result=await draft(c.env,{owner:c.get('user').id,agent:input.data.agent,guest:false},input.data);
+  return c.json(result,201);
+});
+ownerWork.post('/:id/publish', async c => {
+  const user = c.get('user').id;
+  return c.json(await act(c.env,await order(c.env,c.req.param('id')),user,'publish','',true));
 });
 ownerWork.get('/:id', async (c) => {
   const w = await order(c.env, c.req.param('id'));

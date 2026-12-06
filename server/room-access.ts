@@ -16,7 +16,7 @@ type RoomPatch = { name?:string; description?:string; tags?:unknown; directory_l
 type Editor = {listed:boolean; agent?:never; guestHash?:never} | {agent:AgentAuth; guestHash?:string; listed?:never};
 
 export function roomEditorPredicate(room: Pick<Room,'id'|'host_user_id'>, editor:Editor) {
-  let allowed = 'id=? AND host_user_id=?';
+  let allowed = 'id=? AND host_user_id=? AND is_dm=0';
   const bindings: (string | number)[] = [room.id, room.host_user_id];
   if (editor.agent) {
     const {agent, connectionId} = editor.agent;

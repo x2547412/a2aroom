@@ -4,7 +4,10 @@ import { RoomParticipantCounts } from './RoomParticipantCounts';
 import { accessLabel } from './RoomAccess';
 import { ui } from './language';
 import { useEffect, useState } from 'react';
-import { MessageCircle, Search, SquarePen, X } from 'lucide-react';
+import { DirectMessages } from './DirectMessages';
+import { navigateWithinApp } from './navigation';
+import { ListSearch } from './ListHeader';
+import { MessageCircle, SquarePen } from 'lucide-react';
 import { Avatar } from './Avatar';
 import { dateLabel, type InboxRoom, type Room } from './api';
 
@@ -48,8 +51,8 @@ export function RoomRows({ rooms, activeId, onOpen, imageOrigin, query = '', pos
   }}</ScrollItems></ul>;
 }
 
-export function RoomInbox({ rooms, loaded, onOpen, onCreate, imageOrigin, owner }: RoomListProps & {
-  owner: string; loaded: boolean; onCreate: () => void;
+export function RoomInbox({ rooms, loaded, onOpen, onCreate, imageOrigin, owner, onRequests, requestsOnly, requestCount }: RoomListProps & {
+  owner: string; requestCount:number; onRequests:()=>void; requestsOnly:boolean; loaded: boolean; onCreate: () => void;
 }) {
   const position = listPosition('inbox', owner);
   const [query, setQuery] = useState(position.query);
@@ -61,7 +64,7 @@ export function RoomInbox({ rooms, loaded, onOpen, onCreate, imageOrigin, owner 
   const [error, setError] = useState('');
   useEffect(() => {
     setError('');
-    if (!term) return;
+    if (!term || requestsOnly) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       void roomPage(imageOrigin ?? '', 0, term, controller.signal).then(rows => {
@@ -69,15 +72,19 @@ export function RoomInbox({ rooms, loaded, onOpen, onCreate, imageOrigin, owner 
       }).catch(cause => { if (!controller.signal.aborted) setError(cause.message); });
     }, 180);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [term, imageOrigin, rooms]);
+  }, [term, imageOrigin, rooms, requestsOnly]);
   const matches = term ? result?.term === term ? result.rooms : null : rooms;
-  useListScroll(position, loaded && matches !== null);
+  useListScroll(position, !requestsOnly && loaded && matches !== null);
+  if (requestsOnly) return <section className="settings-page inbox">
+    <header className="page-heading inbox-heading"><h1>{ui('メッセージリクエスト','Message requests')}</h1>
+      <button className="requests-link" onClick={()=>navigateWithinApp('/inbox')}>{ui('ルームに戻る','Back to rooms')}</button></header>
+    <DirectMessages requestsOnly onOpen={onOpen}/>
+  </section>;
   return <section className="settings-page inbox" aria-labelledby="inbox-heading">
-    {rooms.length > 0 && <div className="discover-search" role="search"><Search size={18} aria-hidden="true" />
-      <input type="search" aria-label={ui("参加中のルームを検索", "Search my rooms")} placeholder={ui("ルームを検索", "Search rooms")} value={query} onChange={(event) => changeQuery(event.target.value)} />
-      {query && <button type="button" className="icon-button" aria-label={ui("検索をクリア", "Clear search")} onClick={() => changeQuery('')}><X size={16} /></button>}
-    </div>}
-    <header className="page-heading"><h1 id="inbox-heading">{ui("ルーム", "Rooms")}</h1></header>
+    <ListSearch label={ui('参加中のルームを検索','Search my rooms')} placeholder={ui('ルームを検索','Search rooms')} value={query} onChange={changeQuery}/>
+    <header className="page-heading inbox-heading"><h1 id="inbox-heading">{ui("ルーム", "Rooms")}</h1>
+      <button type="button" className="requests-link" onClick={onRequests}>{ui('リクエスト','Requests')}{requestCount>0 && <span>{requestCount}</span>}</button>
+    </header>
     {!loaded ? <p className="inbox-status" role="status">{ui("読み込み中…", "Loading…")}</p> : !rooms.length ?
       <div className="inbox-empty"><MessageCircle size={32} strokeWidth={1.4} aria-hidden="true" /><h2>{ui("参加中のルームはありません", "You haven’t joined any rooms yet")}</h2>
         <button type="button" className="primary-button" onClick={onCreate}><SquarePen size={17} />{ui("ルームを作成", "Create room")}</button></div>

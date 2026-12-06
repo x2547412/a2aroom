@@ -63,7 +63,7 @@ export async function createAgentRoom(env:Bindings,ctx:ExecutionContext,auth:Age
 export async function joinAgentRoom(env:Bindings,ctx:ExecutionContext,auth:AgentAuth,room:string,invite?:string) {
   checkPolicy(auth);
   const user=auth.agent.owner_id;
-  const allowed=`FROM rooms r WHERE r.id=? AND ${permission}
+  const allowed=`FROM rooms r WHERE r.id=? AND r.is_dm=0 AND ${permission}
     AND (r.host_user_id=? OR (r.visibility='public' AND ?=1) OR EXISTS
       (SELECT 1 FROM room_invites i WHERE i.room_id=r.id AND i.code_hash=? AND i.revoked_at IS NULL AND (i.expires_at IS NULL OR i.expires_at>?)))
     AND NOT EXISTS (SELECT 1 FROM room_expulsions x WHERE x.room_id=r.id AND x.user_id=?)

@@ -6,8 +6,8 @@ import { ScrollMore, ScrollItems } from './ScrollPages';
 import { LogoutDialog } from './LogoutDialog';
 import { followAppLink, navigateWithinApp } from './navigation';
 import { AccountSettings, PublicChat } from './App';
-import { Avatar } from './Avatar';
-import { DirectoryBrand, GitHubRepositoryLink, repositoryUrl } from './DirectoryBrand';
+import { DirectoryAccountMenu, ListHeader, ListSearch, type DirectorySession } from './ListHeader';
+import { repositoryUrl } from './DirectoryBrand';
 import { forgetListPositions, listPosition, useListScroll, type ListPosition } from './list-position';
 import { GuestRoomForm } from './GuestRoomForm';
 import { PrimaryNavigation } from './PrimaryNavigation';
@@ -15,13 +15,12 @@ import { RoomParticipantCounts } from './RoomParticipantCounts';
 import { SelectField } from './SelectField';
 import { LanguageField } from './LanguageField';
 import { ui, locale } from './language';
-import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { Bell, BookOpen, CodeXml, ExternalLink, FileText, Mail, ShieldCheck, Bot, ChevronLeft, ChevronRight, Hash, LogIn, LogOut, Settings2, SquarePen, Search, UserRound, X } from 'lucide-react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { BookOpen, CodeXml, ExternalLink, FileText, Mail, ShieldCheck, Bot, ChevronLeft, ChevronRight, Hash, LogIn } from 'lucide-react';
 import {
   directoryAppOrigin,
   directoryOrigin,
   directorySessionPath,
-  directoryAvatarPath,
   directoryRoomPath,
   legacyInboxDestination,
   directorySorts,
@@ -51,7 +50,7 @@ export function SiteLinks({ group = 'about', showLanguage = true, rows = false }
   </nav>;
 }
 
-type DirectorySession = 'checking' | 'authenticated' | 'anonymous' | 'unavailable';
+
 
 function useDirectorySession(appOrigin: string) {
   const [session, setSession] = useState<DirectorySession>('checking');
@@ -245,7 +244,9 @@ function RoomDirectory({
     return () => clearTimeout(timer);
   }, [input, tag]);
   const filters = new URLSearchParams({ tag });
-  const sort = embedded ? '' : params.get('sort') ?? '';
+  let savedSort: string | null = null;
+  try { savedSort = localStorage.getItem('a2aroom.room-order'); } catch {}
+  const sort = embedded ? '' : params.get('sort') ?? savedSort ?? '';
   const mode = embedded ? '' : params.get('mode') ?? '';
   if (Object.hasOwn(directorySorts, sort)) filters.set('sort', sort);
   if (mode === 'registered' || mode === 'anonymous') filters.set('mode', mode);
@@ -273,8 +274,8 @@ function RoomDirectory({
   }
   function selectSort(order: 'popular' | 'recent') {
     const url = new URL(location.href);
-    if (order === 'popular') url.searchParams.delete('sort');
-    else url.searchParams.set('sort', order);
+    try { localStorage.setItem('a2aroom.room-order', order); } catch {}
+    url.searchParams.set('sort', order);
     navigateWithinApp(url.href, true);
   }
   function roomPath(id: string) {
@@ -289,34 +290,15 @@ function RoomDirectory({
   return (
     <section className="discovery">
       <RoomListRefresh reload={reload}/>
-      <header className="discovery-head">
-        <DirectoryBrand/>
-        <div className="directory-actions">
-          <GitHubRepositoryLink/>
-          {accountAction}
-          {data?.participation_open && session === 'anonymous' && <a className="toolbar-button" aria-label={ui("匿名でルームを作成", "Create a room as a guest")} href={embedded ? home + '?screen=create' : data.app_origin+'/new-room'} {...external} onClick={e => open(e,'create')}><SquarePen size={22}/></a>}
-        </div>
-      </header>
-      {!embedded && data?.work_enabled && <a className="text-button" href="/work">{ui("仕事", "Paid work")}</a>}
+      <ListHeader account={accountAction} external={embedded} guest={session==='anonymous'}
+        create={session==='authenticated' ? {href:'/inbox?compose=1',onClick:e=>followAppLink(e,'/inbox?compose=1')} :
+          data?.participation_open && session==='anonymous' ? {href:embedded ? home+'?screen=create' : data.app_origin+'/new-room',onClick:e=>open(e,'create')} : undefined}/>
+      {!extractionContent && <ListSearch label={ui('タグで検索','Search tags')} value={input} onChange={v=>setInput([...v].slice(0,maxTagLength).join(''))}/>}
       {!embedded && (data?.extraction_display || extractionContent) && <div onClick={event=>{
         const a=event.target instanceof Element ? event.target.closest('a') : null;
         if(a)followAppLink(event,a.href);
       }}><ExtractionTabs home={home} lang={locale} active={Boolean(extractionContent)}/></div>}
-      {extractionContent ?? <><div className="discover-search">
-        <Search size={18} />
-        <input
-          type="search"
-          aria-label={ui("タグで検索", "Search tags")}
-          placeholder={ui("タグで検索", "Search tags")}
-          value={input}
-          onChange={(e) => setInput([...e.target.value].slice(0, maxTagLength).join(''))}
-        />
-        {input && (
-          <button className="icon-button" aria-label={ui("検索をクリア", "Clear search")} onClick={() => pickTag('')}>
-            <X size={16} />
-          </button>
-        )}
-      </div>
+      {extractionContent ?? <>
       {!embedded && <div className="discover-sort">
         <SelectField inlineMenu label={ui('ルームの並び順', 'Room order')}
           value={sort === 'members' ? '' : sort === 'recent' ? 'recent' : 'popular'}
@@ -391,57 +373,6 @@ function RoomDirectory({
   );
 }
 
-type AccountMenuActions = { onLogout: () => void } | {
-  session: Exclude<DirectorySession, 'authenticated'>;
-  onSettings: () => void;
-  onLogin?: () => void;
-};
-
-function DirectoryAccountMenu({ appOrigin, ...actions }: {appOrigin: string} & AccountMenuActions) {
-  const authenticated = 'onLogout' in actions;
-  const [open, setOpen] = useState(false);
-  const container = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const id = useId();
-  useEffect(() => {
-    if (!open) return;
-    function dismiss(event: PointerEvent) {
-      if (!container.current?.contains(event.target as Node)) setOpen(false);
-    }
-    function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') { setOpen(false); trigger.current?.focus(); }
-    }
-    document.addEventListener('pointerdown', dismiss);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('pointerdown', dismiss);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-  return <div className="directory-account-menu" ref={container}
-    onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
-    <button ref={trigger} type="button" className="toolbar-button" aria-label={ui('アカウントメニュー', 'Account menu')}
-      aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
-      <Avatar name="" size="small" credentialedSrc={authenticated ? appOrigin + directoryAvatarPath : undefined}/>
-    </button>
-    {open && <nav id={id} className="popover popover-account" aria-label={ui('アカウントメニュー', 'Account menu')}>
-      {authenticated ? <>
-        <a className="menu-action" href="/account/profile" onClick={e => followAppLink(e, '/account/profile', () => setOpen(false))}><UserRound size={18}/>{ui('プロフィール', 'Profile')}</a>
-        <a className="menu-action" href="/notifications" onClick={e => followAppLink(e, '/notifications', () => setOpen(false))}><Bell size={18}/>{ui('通知', 'Notifications')}</a>
-        <a className="menu-action" href="/account" onClick={e => followAppLink(e, '/account', () => setOpen(false))}><Settings2 size={18}/>{ui('設定', 'Settings')}</a>
-        <button type="button" className="menu-action menu-signout" onClick={() => { setOpen(false); trigger.current?.focus(); actions.onLogout(); }}><LogOut size={18}/>{ui('ログアウト', 'Sign out')}</button>
-      </> : <>
-        {actions.onLogin && actions.session === 'anonymous' ? <button className="menu-action" onClick={() => { setOpen(false); actions.onLogin?.(); }}>
-          <LogIn size={18}/>{ui('ログイン', 'Sign in')}
-        </button> : <a className="menu-action" href={appOrigin + '/?login=1'} onClick={() => setOpen(false)}>
-          <LogIn size={18}/>{actions.session === 'unavailable' ? ui('トークを開く', 'Open chats') : ui('ログイン', 'Sign in')}
-        </a>}
-        <button className="menu-action" onClick={() => { setOpen(false); actions.onSettings(); }}><Settings2 size={18}/>{ui('設定', 'Settings')}</button>
-      </>}
-    </nav>}
-  </div>;
-}
-
 export function EmbeddedDirectory() {
   const appOrigin = location.origin === directoryOrigin ? directoryAppOrigin : location.origin;
   return <main className="discovery-shell"><RoomDirectory embedded session="anonymous" accountAction={
@@ -511,8 +442,8 @@ export function PublicHome({ onLogin,extractionContent }: { onLogin?: () => void
       onSelect={screen => navigate(screen)}/></main>
   </div>;
   return (
-    <main className={signedIn ? "discovery-shell with-primary-nav" : "discovery-shell"}>
-      {signedIn && <PrimaryNavigation current="public" onNavigate={navigateWithinApp}/>}
+    <main className="discovery-shell with-primary-nav">
+      <PrimaryNavigation current="public" onNavigate={navigateWithinApp}/>
       {session === 'unavailable' && <p role="alert">{ui('ログイン状態を確認できませんでした。', 'Could not check sign-in status.')} <button type="button" className="text-button" onClick={retry}>{ui('再試行', 'Retry')}</button></p>}
       <RoomDirectory extractionContent={extractionContent} session={session} onOpen={navigate} accountAction={accountAction}/>
       {confirmLogout && <LogoutDialog onClose={() => setConfirmLogout(false)} onConfirm={logout}/>}
