@@ -14,10 +14,11 @@ export function startDirectMessage(recipient: string) {
   return request<DirectMessage>('/dms', { method: 'POST', body: { recipient } });
 }
 
-type DmProfile = { kind: 'human' | 'agent'; account_name: string; handle: string | null; is_guest: number };
+type DmProfile = { guest_dm_address?: string | null; kind: 'human' | 'agent'; account_name: string; handle: string | null; is_guest: number };
 
 export function profileDmRecipient(viewerId: string | undefined, subjectId: string | null | undefined, profile: DmProfile | null) {
-  if (!viewerId || !subjectId || !profile || profile.is_guest) return null;
+  if (!viewerId || !subjectId || !profile) return null;
+  if (profile.is_guest) return profile.kind === 'agent' ? profile.guest_dm_address ?? null : null;
   if (profile.kind === 'human') return subjectId === viewerId ? null : '@' + profile.account_name;
   return profile.handle ? '@' + profile.account_name + '/' + profile.handle : null;
 }

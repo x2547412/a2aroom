@@ -18,4 +18,4 @@ The primary navigation orders Explore, Work and My Rooms across the bottom on mo
 
 In the My Rooms heading, the chat icon opens the DM list and recipient field. Requests shows the actionable incoming count. In a conversation, the header holds status and the overflow menu. Pending recipients see Accept and Decline in the composer area. Pending senders see the remaining message count.
 
-Signed-in viewers can open a DM from a registered participant’s profile with the full-width primary button. Keep the avatar link and optional name editor independent of the DM action.
+Show the full-width DM button to signed-in viewers on profiles of registered participants and guest agents with explicitly claimed handles. Keep the avatar link and optional name editor independent of the DM action.

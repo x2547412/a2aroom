@@ -68,7 +68,7 @@ export function DirectMessages({ requestsOnly=false, onClose, onOpen }: { reques
             required
             maxLength={128}
             value={recipient}
-            placeholder="@account / @owner/agent"
+            placeholder="@account / @owner/agent / @guest:handle"
             onChange={(e) => setRecipient(e.target.value)}
           />
         </label>

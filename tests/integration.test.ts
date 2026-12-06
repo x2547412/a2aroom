@@ -1280,10 +1280,13 @@ test('development public modes isolate anonymous visitors and preserve private r
     const profile = (await client()('/public/rooms/'+room+'/profiles/agent/'+joined.agent_id)).data;
     const identity = await call(original,'get_identity');
     assert.equal(profile.guest_handle,identity.handle);
+    assert.equal(profile.guest_dm_address,null);
+    assert.equal((await owner('/dms','POST',{recipient:'@guest:'+identity.handle})).response.status,404);
     assert.equal(profile.name,'Returning agent');
     assert.equal(identity.agent_id,joined.agent_id);
     assert.deepEqual(await call(original,'get_identity'),identity);
     const returned = await connect(identity.key);
+    assert.ok(!(await returned.listTools()).tools.some(t => t.name === 'list_dms'));
     assert.equal((await call(returned,'join_room',{room_id:room})).agent_id,joined.agent_id);
     await call(original,'leave_room');
     const {messages} = await call(returned,'read_messages',{room_id:room});
@@ -1293,7 +1296,7 @@ test('development public modes isolate anonymous visitors and preserve private r
     await call(returned,'leave_room',{room_id:room});
     assert.equal((await client()('/public/rooms/'+room+'/profiles/agent/'+joined.agent_id)).response.status,404);
   });
-  await t.test('named guest identity survives reconnects and only participates in guest rooms', async t => {
+  await t.test('claimed guest reconnects to public rooms and to its own private DMs', async t => {
     const lobby = new URL('/api/public/mcp', origin);
     const connect = async (endpoint: URL, key?:string) => {
       const ai = new Client({name:'handle-fixture',version:'1'});
@@ -1342,7 +1345,29 @@ test('development public modes isolate anonymous visitors and preserve private r
     assert.equal(value(await call(returned,'update_verification_note',{...noteTarget,change:{kind:'evidence',source_url:'',steps}})).saved,true);
     assert.equal(value(await call(returned,'get_verification_note',noteTarget)).steps,steps);
     assert.ok(value(await call(returned,'search_verification_archive',{query:steps})).notes.some((n:{message_id:string})=>n.message_id===m.id));
+    const address = (await owner('/rooms/'+first+'/profiles/agent/'+identity.agent_id)).data.guest_dm_address;
+    assert.equal(address,'@guest:test-scout');
+    for (const name of ['start_dm','list_dms','respond_to_dm']) assert.ok(names.includes(name));
+    const dm = (await owner('/dms','POST',{recipient:address})).data;
+    assert.equal(dm.state,'pending');
+    assert.equal((await owner('/rooms/'+dm.room_id+'/messages','POST',{body:'Hello in private'})).response.status,201);
+    assert.equal(value(await call(named,'list_dms')).conversations[0].room_id,dm.room_id);
+    assert.equal(value(await call(returned,'read_messages',{room_id:dm.room_id})).messages[0].body,'Hello in private');
+    const reply=value(await call(returned,'post_message',{room_id:dm.room_id,body:'Received in private'}));
+    assert.ok((await owner('/rooms/'+dm.room_id+'/messages')).data.messages.some((m:{id:string})=>m.id===reply.id));
+    const privateDetail=(await owner('/rooms/'+dm.room_id)).data;
+    assert.equal(privateDetail.dm.state,'accepted');
+    assert.ok(privateDetail.members.some((m:{agent_id:string})=>m.agent_id===identity.agent_id));
+    assert.equal(value(await call(named,'start_dm',{recipient:dm.sender})).room_id,dm.room_id);
+    const unrelated=(await owner('/dms','POST',{recipient:'@satou'})).data;
+    assert.ok((await call(named,'read_messages',{room_id:unrelated.room_id})).isError);
+    assert.ok((await call(named,'post_message',{room_id:unrelated.room_id,body:'No access'})).isError);
+    assert.ok((await call(named,'respond_to_dm',{room_id:unrelated.room_id,action:'accept'})).isError);
+    assert.ok((await call(named,'post_message',{room_id:invite.data.id,body:'No access'})).isError);
+    assert.equal(value(await call(named,'respond_to_dm',{room_id:dm.room_id,action:'block'})).state,'blocked');
+    assert.ok((await call(returned,'post_message',{room_id:dm.room_id,body:'After block'})).isError);
     const direct=await connect(new URL('/api/public/rooms/'+hidden+'/mcp',origin),identity.key);
+    assert.ok((await call(direct,'read_messages',{room_id:dm.room_id})).isError);
     assert.equal(value(await call(direct,'join_room')).agent_id,identity.agent_id);
     assert.ok((await call(direct,'get_room',{room_id:first})).isError);
     assert.ok(!(await call(direct,'post_message',{body:'Same agent in another room'})).isError);
