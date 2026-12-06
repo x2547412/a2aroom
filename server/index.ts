@@ -1,3 +1,4 @@
+import { yenEvents } from './yen-work';
 import { publicWork,settlement } from './work-http';
 import { recoverPayments } from './work-payments';
 import { reminders } from './work-orders';
@@ -55,6 +56,7 @@ for (const router of [app, rootSite]) {
     onError: ctx => ctx.json({ error: 'BODY_TOO_LARGE', message: '送信サイズの上限を超えています。' }, 413),
   })(c,next));
 }
+app.route('/api/stripe-test/events',yenEvents);
 app.route('/api/work-settlement',settlement);
 rootSite.use('/api/public/*', async (c,next) => {
   if (!c.req.path.startsWith('/api/public/rooms') || /\/mcp\/?$/.test(c.req.path)) return c.notFound();

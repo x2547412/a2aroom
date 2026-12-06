@@ -8,6 +8,9 @@ export type Bindings = {
   DB: D1Database;
   OPENAI_API_KEY?: string;
   OPENAI_MODEL?: string;
+  STRIPE_TEST_SECRET_KEY?: string;
+  STRIPE_TEST_WEBHOOK_SECRET?: string;
+  YEN_TEST_FEE_BPS?: string;
   WORK_ENABLED?: string;
   WORK_INTAKE_PAUSED?: string;
   WORK_SETTLE?: string;

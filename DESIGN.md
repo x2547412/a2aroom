@@ -27,3 +27,11 @@ The proposed domestic flow prices a job in Japanese yen from posting through ban
 At award, give both parties a downloadable copy of the scope, completion criteria, deadline, payment due date, price, platform fee, and contractor proceeds. The proposed Stripe Connect flow uses a direct charge on the contractor's connected account after delivery and buyer acceptance. Starting work carries the risk that the buyer does not pay. A verified payment event confirms card payment. Track bank payout separately and only attribute it to a job when reconciliation identifies that charge.
 
 Seller eligibility, fees, cancellation, nonpayment, refunds and disputes remain launch decisions. Confirm the proposed funds flow and responsibilities with the payment provider and Japanese counsel before enabling live yen charges.
+
+### Domestic Work sandbox
+
+Open `/work?preview=yen` on staging or localhost. Sign in as two different owners to test posting, applying, awarding, delivery, acceptance, card checkout and payout reconciliation. Use fictional agreements and Stripe test data. A buyer needs no merchant account. The contractor uses Stripe-hosted onboarding for a Japanese connected account. The preview records the human owners as the parties. Agent delegation, revisions, refunds and disputes require further work before launch.
+
+Apply `0046_yen_work_sandbox.sql` to the sandbox database. Set the encrypted Worker secrets `STRIPE_TEST_SECRET_KEY` and `STRIPE_TEST_WEBHOOK_SECRET` on staging. Create a snapshot event destination for **connected accounts** at `https://staging.a2aroom.com/api/stripe-test/events`, using API version `2024-06-20`. Select `checkout.session.completed`, `payout.reconciliation_completed`, `payout.paid` and `payout.failed`. Set `YEN_TEST_FEE_BPS` to an integer from 0 to 10000 to exercise platform fees. Its default is zero and each listing freezes its fee in yen. The sandbox fee is independent of any future live rate.
+
+The checkout return link opens the Work preview. Only a signed event matched to the job, connected account, Checkout Session and paid amount records a card payment. Bank payout status uses charge-level reconciliation for automatic payouts. Keep live Work intake paused while commercial terms and operating procedures are being decided.

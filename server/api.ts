@@ -1,3 +1,4 @@
+import { yenWork } from './yen-work';
 import { startDm, listDms, countDmRequests, changeDm, dmDetail, dmContactAllowed } from './direct-messages';
 import { ownerWork } from './work-http';
 import { evaluateExtraction } from './extraction-job';
@@ -110,6 +111,7 @@ api.post('/dms/:id/respond',async c => {
   return c.json(await changeDm(c.env,{owner:c.get('user').id},c.req.param('id'),action));
 });
 
+api.route('/work-jp',yenWork);
 api.route('/work-owner',ownerWork);
 api.put('/rooms/:id/messages/:message/request', c => c.json({error:'REQUEST_BOARD_RETIRED', successor:'/api/explore/extractions'},410));
 

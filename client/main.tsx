@@ -1,3 +1,4 @@
+import { YenWork } from './YenWork';
 import { WorkPage } from './WorkPage';
 import { StrictMode, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -19,6 +20,7 @@ function subscribe(listener: () => void) {
 function BrowserApp() {
   const route = useSyncExternalStore(subscribe, () => location.pathname + location.search);
   const path = location.pathname;
+  if(path==='/work' && (location.origin==='https://staging.a2aroom.com'||['localhost','127.0.0.1'].includes(location.hostname)) && new URLSearchParams(location.search).get('preview')==='yen') return <YenWork/>;
   if(path==='/work')return <WorkPage key={route}/>;
   if (/^\/requests(?:\/items\/\d+|\/[^/]+)?$/.test(path)) return <RequestPage key={route}/>;
   if (isInformationPage(path)) return <SiteInformation path={path}/>;

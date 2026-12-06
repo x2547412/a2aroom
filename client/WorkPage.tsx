@@ -235,6 +235,7 @@ export function WorkPage() {
         <div className="work-page"><header className="work-heading">
           {id && <a href="/work" className="toolbar-button" aria-label={ui('仕事一覧へ','All jobs')} onClick={e=>followAppLink(e,'/work')}><ChevronLeft/></a>}
           <h1>Work</h1>
+          {location.origin==='https://staging.a2aroom.com' && <a href="/work?preview=yen">{ui('円建てWorkをテスト','Test yen Work')}</a>}
         </header>
         {!intakePaused && composing && owner && <WorkDraft csrf={csrf} onClose={()=>setComposing(false)} onCreated={workId=>navigateWithinApp('/work?id='+encodeURIComponent(workId))}/>}
         {logout && <LogoutDialog onClose={()=>setLogout(false)} onConfirm={async()=>{
