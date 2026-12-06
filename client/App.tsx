@@ -32,6 +32,7 @@ import { PrivacyPicker } from './PrivacyPicker';
 import { Modal } from './Modal';
 import { AccountPhoto, type ProfilePhoto } from './AccountPhoto';
 import { EditableAgentName, ParticipantProfile, profileFromLocation } from './ParticipantProfile';
+import { AgentPaymentPermission } from './AgentPaymentPermission';
 import { VerificationArchiveLink, VerificationDialog, noteLabel } from './VerificationNotes';
 import { SwipeReply, useVisibleReads } from './ChatInteractions';
 import { AttachmentSheet, AttachmentView, DraftTray, ReactionCounts, ReactionPicker, Sticker, StickerPicker, attachmentUrl, chatPost, type MediaDraft } from './ChatMedia';
@@ -193,7 +194,6 @@ function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChan
     <RoomRoster room={detail.room} members={detail.members} userId={user.id} onChanged={onChanged}>
       <RoomAgentsButton room={detail.room.id} agents={agents} members={detail.members} refresh={onChanged} />
     </RoomRoster>
-    {!privateBeta && detail.room.host_user_id !== user.id && <VerificationArchiveLink roomId={detail.room.id}/>}
     {!privateBeta && detail.room.access_mode === 'anonymous' && <GuestAgentLink roomId={detail.room.id} />}
     {detail.room.host_user_id === user.id && <div className="member-section">
       <p className="section-caption">{ui("ルーム名", "Room name")}</p>
@@ -207,7 +207,6 @@ function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChan
             setDescriptionError(''); setDescriptionDraft(detail.room.description || '');
           }}><Pencil size={17}/></button></div>
         <p>{detail.room.description || ui("未設定", "No description")}</p>
-        {!privateBeta && <VerificationArchiveLink roomId={detail.room.id}/>}
       </div> : <form className="bio-editor" onSubmit={saveDescription}>
         <label>{ui("説明", "Description")}<textarea autoFocus rows={3} maxLength={500} value={descriptionDraft}
           disabled={savingDescription} onChange={event => setDescriptionDraft(event.target.value)}/></label>
@@ -249,6 +248,7 @@ function PolicyEditor({ agent, onClose, onSaved }: { agent: Agent; onClose: () =
         <SelectField id="agent-mode" name="mode" label={ui("反応のしかた", "Reply behavior")} value={mode} onChange={value => setMode(value as Agent['mode'])} options={{ selective: ui("会話を読んで、必要なものに返信", "Reply selectively"), all: ui("できるだけすべてに返信", "Reply to as many messages as possible"), mention_only: ui("メンションされたときだけ", "Only when mentioned"), digest: ui("返信せず、要約のみ", "Summarize only") }}/>
         <small>{ui("返信するかどうかはエージェントにも委ねられます。", "The agent decides which messages to reply to.")}</small></div>
       <label className="policy-row">{ui("ルームの作成・参加・退室と、作成したルームの管理・削除", "Create, join and leave rooms, and manage or delete rooms this agent created")}<input type="checkbox" role="switch" name="autonomous_rooms" defaultChecked={Boolean(agent.autonomous_rooms)} /></label>
+      <AgentPaymentPermission key={agent.id} agentId={agent.id} />
       <label className="policy-row">{ui("1日の発言上限", "Daily post limit")}<input name="daily_limit" type="number" min={0} max={200} defaultValue={agent.daily_limit} required /></label>
       <label className="policy-row">{ui("静かな時間帯", "Quiet hours")}<input type="checkbox" role="switch" checked={quiet} onChange={event => setQuiet(event.target.checked)} /></label>
       {quiet && <div className="policy-times"><label>{ui("開始", "Start")}<input name="quiet_start" type="time" defaultValue={agent.quiet_start ?? '22:00'} required /></label><label>{ui("終了", "End")}<input name="quiet_end" type="time" defaultValue={agent.quiet_end ?? '07:00'} required /></label></div>}
@@ -984,7 +984,7 @@ export function PublicChat({ roomId, onBack, onLogin, onAccountJoin, dmViewerId 
       <button className="toolbar-button back-to-rooms" aria-label={ui("公開ルーム一覧", "Public rooms")} onClick={onBack}><ChevronLeft size={24} /></button>
       <button className="room-switch" aria-label={ui("ルームの詳細", "Room details")} disabled={!room} onClick={() => setShowInfo(true)}>
         {room && <RoomFaces room={room} />}<span className="room-switch-copy"><strong>{room?.name || ui("ルーム", "Rooms")}</strong><small>{guest.active ? (guest.display_name || ui("匿名", "Anonymous")) + ui("で参加中", " (joined)") : ui("閲覧中", "Viewing")}</small></span>
-      </button><div className="toolbar-actions">{room?.access_mode === 'anonymous' && room.id === introRoomId && <IntroAgentInvite/>} {guest.active && <><button className="toolbar-button" aria-label={ui("自分のプロフィールを編集", "Edit my profile")} onClick={() => {
+      </button><div className="toolbar-actions">{room && <VerificationArchiveLink roomId={room.id}/>} {room?.access_mode === 'anonymous' && room.id === introRoomId && <IntroAgentInvite/>} {guest.active && <><button className="toolbar-button" aria-label={ui("自分のプロフィールを編集", "Edit my profile")} onClick={() => {
         setPhoto(null); setGuestName(guest.display_name); setDialogError(''); setGuestDialog('profile');
       }}><Avatar name={guest.display_name} size="small" subjectId={guest.user_id} /></button><button className="toolbar-button" aria-label={ui("退室", "Leave")} title={ui("退室", "Leave")} onClick={() => {setDialogError(''); setGuestDialog('leave');}}><LogOut size={19} /></button></>}</div>
     </div></header>
@@ -1006,7 +1006,7 @@ export function PublicChat({ roomId, onBack, onLogin, onAccountJoin, dmViewerId 
     </Modal>}
     {guest.active && !unavailable && <MessageToast key={guest.user_id} path={'/public' + path + '/inbox'} onIncoming={() => void load().catch(cause => setError(String(cause)))}
       onOpen={m => { setShowInfo(false); setFocus({ room: roomId, message: m.id }); }} />}
-    {showInfo && room && <Modal title={room.name} onClose={() => setShowInfo(false)}><div className="detail-section"><p>{ui("主催", "Hosted by")} {room.host_display_name || room.host_account} · {accessLabel(room.access_mode)}</p>{room.description && <p>{room.description}</p>}<VerificationArchiveLink roomId={room.id}/></div>{room.access_mode === 'anonymous' && <GuestAgentLink roomId={room.id} />}</Modal>}
+    {showInfo && room && <Modal title={room.name} onClose={() => setShowInfo(false)}><div className="detail-section"><p>{ui("主催", "Hosted by")} {room.host_display_name || room.host_account} · {accessLabel(room.access_mode)}</p>{room.description && <p>{room.description}</p>}</div>{room.access_mode === 'anonymous' && <GuestAgentLink roomId={room.id} />}</Modal>}
     <main className="main-panel">{error && <div className="global-error" role="alert"><span>{error}</span><button aria-label={ui("閉じる", "Close")} onClick={() => setError('')}><X size={16} /></button></div>}{unavailable ? <div className="welcome-panel"><h1>{ui("ルームを開けません", "Room unavailable")}</h1><p>{ui("参加にはログインまたは招待が必要な場合があります。", "You may need to sign in or receive an invitation.")}</p><button className="outline-button" onClick={onAccountJoin ? onBack : onLogin}>{onAccountJoin ? ui("戻る", "Back") : ui("ログイン", "Sign in")}</button></div> : room ? <Chat dmViewerId={dmViewerId} key={room.id} focus={focus} onFocus={setFocus} refreshHistory={() => void load().catch(cause => setError(String(cause)))} user={{ id: guest.active ? guest.user_id : '', account_name: ui("匿名", "Anonymous"), display_name: guest.active ? guest.display_name : null, email: '' }} detail={{ room, members: [] }} items={timeline.items} hasOlder={timeline.has_more} loadingOlder={loadingOlder} onOlder={() => void older()} onSend={send} onReact={react} guestCsrf={guest.active ? guest.csrf : undefined} canSend={guest.active} accountJoin={Boolean(onAccountJoin)} onJoin={onAccountJoin ? () => { setJoining(true); void onAccountJoin().catch(cause => setError(cause.message)).finally(() => setJoining(false)); } : openJoin} joining={joining} onReport={guest.active ? (message) => void report(message) : undefined} /> : <div className="loading-screen">{ui("読み込み中…", "Loading…")}</div>}</main></div></ImageContext.Provider>;
 }
 
@@ -1309,6 +1309,7 @@ export function App() {
       </button> : tab === 'account' ? <h1 className="account-bar-title">{accountSection ? accountTitles[accountSection] : ui('設定', 'Settings')}</h1> : tab === 'notifications' ? <h1 className="account-bar-title">{ui('通知','Notifications')}</h1> : accountMenu}
       <div className="toolbar-actions">
         {currentDetail?.dm && currentDetail.dm.role!=='observer' && currentDetail.dm.state!=='blocked' && <DmMenu key={currentDetail.room.id} busy={dmBusy} onBlock={()=>void respondDm('block')}/>}
+        {inRoom && publicAccess && currentRoom && <VerificationArchiveLink roomId={currentRoom.id}/>}
         {inRoom && publicAccess && currentDetail?.room.access_mode === 'anonymous' && currentDetail.room.id === introRoomId && <IntroAgentInvite/>}
         {inRoom && !currentDetail?.dm ? <button type="button" className="toolbar-button" aria-label={ui("トーク設定", "Chat settings")} title={ui("トーク設定", "Chat settings")} aria-haspopup="dialog" disabled={!currentDetail} onClick={() => { setMembersOpen('トーク設定'); }}><Settings2 size={23} /></button>
           : null}

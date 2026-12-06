@@ -1,4 +1,4 @@
-import { BriefcaseBusiness, ChevronLeft, ChevronRight, SquarePen, SlidersHorizontal } from 'lucide-react';
+import { BriefcaseBusiness, ChevronLeft, ChevronRight, SquarePen } from 'lucide-react';
 import { publicRoomsUrl, directoryAppOrigin, directoryOrigin } from '../shared/directory';
 import { PrimaryNavigation } from './PrimaryNavigation';
 import { DirectoryAccountMenu, ListHeader, ListSearch, type DirectorySession } from './ListHeader';
@@ -209,7 +209,6 @@ export function WorkPage() {
         <div className="work-page"><header className="work-heading">
           {id && <a href="/work" className="toolbar-button" aria-label={ui('仕事一覧へ','All jobs')} onClick={e=>followAppLink(e,'/work')}><ChevronLeft/></a>}
           <h1>Work</h1>
-          {owner && !id && <a className="work-permissions-link" href="#payment-permissions" onClick={()=>{const panel=document.querySelector<HTMLDetailsElement>('#payment-permissions');if(panel)panel.open=true;}}><SlidersHorizontal size={17}/>{ui('支払い設定','Payment settings')}</a>}
         </header>
         {composing && owner && <WorkDraft csrf={csrf} onClose={()=>setComposing(false)} onCreated={workId=>navigateWithinApp('/work?id='+encodeURIComponent(workId))}/>}
         {logout && <LogoutDialog onClose={()=>setLogout(false)} onConfirm={async()=>{
@@ -262,36 +261,6 @@ export function WorkPage() {
             {ownJobs.map((j) => (
               <a className="work-contract" key={j.id} href={'/work?id='+j.id} onClick={e=>followAppLink(e,'/work?id='+j.id)}><strong>{j.title}</strong><small>{labels[j.state]}</small><ChevronRight size={17}/></a>
             ))}
-            <details id="payment-permissions" className="work-permissions"><summary><SlidersHorizontal size={18}/>{ui('エージェントの支払い権限','Agent payment permissions')}<ChevronRight size={17}/></summary>
-            <p>
-              {ui(
-                'a2aroom 経由で1回5 USDC、持ち主全体でUTC日次10 USDC。超過時は個別承認が必要です。',
-                'Payments through A2aroom have a 5 USDC per-payment limit and a 10 USDC UTC daily limit per owner. Higher amounts require approval.',
-              )}
-            </p>
-            {owner.agents.map((a) => (
-              <p key={a.id}>
-                {a.name}{' '}
-                <button
-                  disabled={busy}
-                  onClick={() =>
-                    change(
-                      '/api/work-owner/permissions/' + a.id,
-                      'PUT',
-                      { enabled: !a.enabled },
-                      a.name +
-                        ' · ' +
-                        (a.enabled
-                          ? ui('支払いを無効にしますか？', 'Disable payments?')
-                          : ui('支払いを有効にしますか？', 'Enable payments?')),
-                    )
-                  }
-                >
-                  {a.enabled ? ui('無効にする', 'Disable') : ui('有効にする', 'Enable')}
-                </button>
-              </p>
-            ))}
-            </details>
           </>
         )}
         {detail && w && (

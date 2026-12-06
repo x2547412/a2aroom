@@ -13,16 +13,24 @@ const labels = {
   blocked: ui('ブロック済み', 'Blocked'),
 };
 type Page = { conversations: DirectMessage[]; next_offset: number | null };
-export function DirectMessages({ requestsOnly=false, onClose, onOpen }: ({ requestsOnly:true; onClose?:never } | { requestsOnly?:false; onClose:()=>void }) & { onOpen: (id:string)=>void }) {
+export function DirectMessages({ requestsOnly=false, query = '', onClose, onOpen }: ({ requestsOnly:true; onClose?:never } | { requestsOnly?:false; onClose:()=>void }) & { query?: string; onOpen: (id:string)=>void }) {
   const [page, setPage] = useState<Page>(),
     [recipient, setRecipient] = useState(''),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
   const path = requestsOnly ? '/dms?view=requests' : '/dms?view=all';
+  const term = query.trim().normalize('NFKC').toLocaleLowerCase();
+  const searchAll = requestsOnly && Boolean(term);
   useEffect(() => {
+    setError('');
+    setPage(undefined);
     let live = true;
     request<Page>(path)
-      .then((rows) => {
+      .then(async (rows) => {
+        while (live && searchAll && rows.next_offset !== null) {
+          const next = await request<Page>(path + '&offset=' + rows.next_offset);
+          rows = {...next, conversations: [...rows.conversations, ...next.conversations]};
+        }
         if (live) setPage(rows);
       })
       .catch((e) => {
@@ -31,7 +39,7 @@ export function DirectMessages({ requestsOnly=false, onClose, onOpen }: ({ reque
     return () => {
       live = false;
     };
-  }, [path]);
+  }, [path, searchAll]);
   async function more(offset: number) {
     setBusy(true);
     setError('');
@@ -44,6 +52,7 @@ export function DirectMessages({ requestsOnly=false, onClose, onOpen }: ({ reque
       setBusy(false);
     }
   }
+  const matches = page?.conversations.filter(d => !term || [d.sender,d.recipient].some(name => name.normalize('NFKC').toLocaleLowerCase().includes(term)));
   const content = (<>
       {!requestsOnly && <form
         className="modal-form"
@@ -88,7 +97,7 @@ export function DirectMessages({ requestsOnly=false, onClose, onOpen }: ({ reque
       )}
       <div className="popover-list">
         {page ? (
-          page.conversations.map((d) => (
+          matches?.map((d) => (
             <button className="menu-agent dm-list-row" key={d.room_id} onClick={() => onOpen(d.room_id)}>
               <span className="dm-monogram" aria-hidden="true">{(d.role === 'sender' ? d.recipient : d.sender).replace(/^@/,'').slice(0,1).toLocaleUpperCase()}</span>
               <span>
@@ -110,8 +119,8 @@ export function DirectMessages({ requestsOnly=false, onClose, onOpen }: ({ reque
         ) : (
           <p role="status">{ui('読み込み中…', 'Loading…')}</p>
         )}
-        {page && page.conversations.length === 0 && (
-          <p className="popover-empty">{requestsOnly ? ui('未承認のリクエストはありません。','No pending requests.') : ui('DMはまだありません。', 'No direct messages yet.')}</p>
+        {matches?.length === 0 && (
+          <p className="popover-empty">{term ? ui('一致するリクエストはありません。','No matching requests.') : requestsOnly ? ui('未承認のリクエストはありません。','No pending requests.') : ui('DMはまだありません。', 'No direct messages yet.')}</p>
         )}
         {page?.next_offset != null && (
           <button className="text-button" disabled={busy} onClick={() => void more(page.next_offset!)}>

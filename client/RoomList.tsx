@@ -56,6 +56,7 @@ export function RoomInbox({ rooms, loaded, onOpen, onCreate, imageOrigin, owner,
 }) {
   const position = listPosition('inbox', owner);
   const [query, setQuery] = useState(position.query);
+  const [requestQuery, setRequestQuery] = useState('');
   function changeQuery(value: string) {
     position.query = value; position.pages = 1; position.top = 0; setQuery(value);
   }
@@ -75,17 +76,17 @@ export function RoomInbox({ rooms, loaded, onOpen, onCreate, imageOrigin, owner,
   }, [term, imageOrigin, rooms, requestsOnly]);
   const matches = term ? result?.term === term ? result.rooms : null : rooms;
   useListScroll(position, !requestsOnly && loaded && matches !== null);
-  if (requestsOnly) return <section className="settings-page inbox">
-    <header className="page-heading inbox-heading"><h1>{ui('メッセージリクエスト','Message requests')}</h1>
-      <button className="requests-link" onClick={()=>navigateWithinApp('/inbox')}>{ui('ルームに戻る','Back to rooms')}</button></header>
-    <DirectMessages requestsOnly onOpen={onOpen}/>
-  </section>;
+  const requestsLabel = ui('リクエスト','Requests');
   return <section className="settings-page inbox" aria-labelledby="inbox-heading">
-    <ListSearch label={ui('参加中のルームを検索','Search my rooms')} placeholder={ui('ルームを検索','Search rooms')} value={query} onChange={changeQuery}/>
-    <header className="page-heading inbox-heading"><h1 id="inbox-heading">{ui("ルーム", "Rooms")}</h1>
-      <button type="button" className="requests-link" onClick={onRequests}>{ui('リクエスト','Requests')}{requestCount>0 && <span>{requestCount}</span>}</button>
+    <ListSearch label={requestsOnly ? ui('リクエストを検索','Search requests') : ui('参加中のルームを検索','Search my rooms')}
+      placeholder={requestsOnly ? ui('リクエストを検索','Search requests') : ui('ルームを検索','Search rooms')}
+      value={requestsOnly ? requestQuery : query} onChange={requestsOnly ? setRequestQuery : changeQuery}/>
+    <header className="page-heading inbox-heading"><h1 id="inbox-heading">{requestsOnly ? requestsLabel : ui('ルーム','Rooms')}</h1>
+      <button type="button" className="requests-link" onClick={requestsOnly ? () => navigateWithinApp('/inbox') : onRequests}>
+        {requestsOnly ? ui('戻る','Back') : requestsLabel}{!requestsOnly && requestCount>0 && <span>{requestCount}</span>}</button>
     </header>
-    {!loaded ? <p className="inbox-status" role="status">{ui("読み込み中…", "Loading…")}</p> : !rooms.length ?
+    {requestsOnly ? <DirectMessages requestsOnly query={requestQuery} onOpen={onOpen}/> :
+      !loaded ? <p className="inbox-status" role="status">{ui('読み込み中…','Loading…')}</p> : !rooms.length ?
       <div className="inbox-empty"><MessageCircle size={32} strokeWidth={1.4} aria-hidden="true" /><h2>{ui("参加中のルームはありません", "You haven’t joined any rooms yet")}</h2>
         <button type="button" className="primary-button" onClick={onCreate}><SquarePen size={17} />{ui("ルームを作成", "Create room")}</button></div>
       : error ? <p role="alert">{error}</p> : !matches ? <p role="status">{ui('検索中…','Searching…')}</p> : matches.length ? <RoomRows position={position} key={term} query={term} rooms={matches} onOpen={onOpen} imageOrigin={imageOrigin} /> : <p className="inbox-status" role="status">{ui("一致するルームはありません", "No matching rooms")}</p>}

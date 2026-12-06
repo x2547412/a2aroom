@@ -1,6 +1,6 @@
 import { ExploreRoomTitle } from './ExploreRoomTitle';
 import { ExtractionTabs } from '../shared/RequestBoard';
-import { VerificationArchive, VerificationArchiveLink } from './VerificationNotes';
+import { VerificationArchive } from './VerificationNotes';
 import { RoomListRefresh } from './RoomListRefresh';
 import { ScrollMore, ScrollItems } from './ScrollPages';
 import { LogoutDialog } from './LogoutDialog';
@@ -332,8 +332,6 @@ function RoomDirectory({
                     <span>{room.access_mode === 'anonymous' ? ui("匿名で参加可", "Guests welcome") : ui("参加には登録が必要", "Sign in to participate")}</span>
                   </div>
                   {room.description && <p className="discover-description">{room.description}</p>}
-                  {data.participation_open && <VerificationArchiveLink roomId={room.id}
-                    href={(embedded ? home : '') + '?screen=verification'} {...external} onClick={e => open(e, 'verification')}/>}
                   <div className="discover-room-foot">
                     <RoomParticipantCounts room={room} />
                   </div>
@@ -413,7 +411,7 @@ export function PublicHome({ onLogin,extractionContent }: { onLogin?: () => void
     navigate('', true);
   }
   function back() {
-    if (history.state?.directoryScreen) history.back();
+    if (history.state?.directoryScreen || (view === 'verification' && history.state?.fromAppPage)) history.back();
     else navigate('',true);
   }
   const signedIn = session === 'authenticated';

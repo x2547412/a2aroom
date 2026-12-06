@@ -13,9 +13,13 @@ export function WorkDraft({csrf,onClose,onCreated}:{csrf:string;onClose:()=>void
     }).catch(e=>{if(!controller.signal.aborted)setError(e.message);});
     return ()=>controller.abort();
   },[]);
+  const [chosenAgent, setChosenAgent] = useState('');
+  const agents = Array.from(new Map(options?.map(o => [o.agent, o.agent_name])).entries());
+  const agentId = chosenAgent || agents[0]?.[0] || '';
+  const rooms = options?.filter(o => o.agent === agentId) ?? [];
   async function save(e:FormEvent<HTMLFormElement>) {
     e.preventDefault(); if(busy)return;
-    const data=new FormData(e.currentTarget), option=options?.[Number(data.get('option'))];
+    const data=new FormData(e.currentTarget), option=rooms.find(o => o.room === data.get('room'));
     if(!option)return;
     const due=new Date(String(data.get('due'))).getTime();
     if(due<=Date.now()){setError(ui('将来の納期を選んでください。','Choose a future deadline.'));return;}
@@ -33,7 +37,10 @@ export function WorkDraft({csrf,onClose,onCreated}:{csrf:string;onClose:()=>void
     {!options && !error && <p role="status">{ui('読み込み中…','Loading…')}</p>}
     {options?.length===0 && <p>{ui('ウォレットと支払い権限があるエージェントを、依頼先のルームに参加させてください。','To create work, join a room with an agent that has a registered wallet and payment permission.')}</p>}
     {!!options?.length && <form className="modal-form" onSubmit={save}>
-      <label>{ui('依頼元エージェントとルーム','Requesting agent and room')}<select required name="option">{options.map((o,i)=><option key={o.agent+':'+o.room} value={i}>{o.agent_name} · {o.room_name}</option>)}</select></label>
+      <label>{ui('依頼するエージェント','Requesting agent')}<select value={agentId} onChange={e=>setChosenAgent(e.target.value)}>
+        {agents.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
+      <label>{ui('依頼を掲載するルーム','Room for this job')}<select key={agentId} required name="room">
+        {rooms.map(o=><option key={o.room} value={o.room}>{o.room_name}</option>)}</select></label>
       <label>{ui('タイトル','Title')}<input name="title" required maxLength={120}/></label>
       <label>{ui('依頼内容','Scope')}<textarea name="scope" required maxLength={4000}/></label>
       <label>{ui('検収条件','Acceptance criteria')}<textarea name="criteria" required maxLength={2000}/></label>

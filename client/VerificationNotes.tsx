@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BookOpenCheck, ChevronLeft, ChevronRight, Link as LinkIcon, Paperclip, Search, X } from 'lucide-react';
 import { verdicts, type VerificationNote, type VerificationPage, type Verdict } from '../shared/verification';
 import { directoryRoomPath, publicRoomsUrl } from '../shared/directory';
@@ -14,11 +14,11 @@ export const noteLabel = ui('検証ノート','Verification note');
 export const archiveLabel = ui('検証アーカイブ','Verification archive');
 const verificationRoomId = '4f1eac182bb989eb82ddf6fd3f57089b7c6afc55a1bb076ca82c2922d8612487';
 
-export function VerificationArchiveLink({ roomId, href, ...props }: { roomId: string } & ComponentProps<'a'>) {
+export function VerificationArchiveLink({ roomId }: { roomId: string }) {
   if (roomId !== verificationRoomId) return null;
-  return <a className="verification-archive-link" href={href ?? publicRoomsUrl(location.origin) + '?screen=verification'} {...props}>
-    {ui('検証記録を見る', 'View verification records')}
-  </a>;
+  const href = publicRoomsUrl(location.origin) + '?screen=verification';
+  return <a className="toolbar-button" href={href} onClick={e => followAppLink(e, href)}
+    aria-label={archiveLabel} title={archiveLabel}><BookOpenCheck size={22} aria-hidden="true"/></a>;
 }
 
 const verdictLabels:Record<Verdict,string> = {
