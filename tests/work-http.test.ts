@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { build } from 'esbuild';
 import { Wallet, Interface, verifyTypedData } from 'ethers';
 import { readFile, readdir } from 'node:fs/promises';
@@ -8,7 +8,16 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { unstable_splitSqlQuery } from 'wrangler';
 import { transferTypes } from '../server/work-provider';
 
-test('owner UI API, named guest MCP and exact-USDC HTTP settlement through the Worker', async (t) => {
+for (const knownHash of [true, false]) {
+  test(`Worker recovers a finalized exact-USDC payment with ${knownHash ? 'a stored tx' : 'a lost settlement response'}`,
+    (t) => checkSettlement(t, knownHash));
+}
+
+async function checkSettlement(t: TestContext, knownHash: boolean) {
+  const fromBlock = 66706364, transferBlock = 66706615;
+  let finalized = transferBlock - 1;
+  const rpcCalls: string[] = [];
+  const hex = (n: number) => '0x' + n.toString(16);
   const origin = 'https://app.a2aroom.com',
     wallet = Wallet.createRandom(),
     seller = Wallet.createRandom(),
@@ -91,47 +100,48 @@ test('owner UI API, named guest MCP and exact-USDC HTTP settlement through the W
           if (req.url.endsWith('/verify')) return Response.json({ isValid: true });
           sends++;
           spent = true;
-          return new Response(null, { status: 504 });
+          return knownHash ? Response.json({ success: true, transaction: tx }) : new Response(null, { status: 504 });
         }
         const { method, params } = (await req.json()) as { method: string; params: any[] };
+        rpcCalls.push(method);
         let result: unknown;
         switch (method) {
           case 'eth_chainId':
             result = fault === 'chain' ? '0x2105' : '0x14a34';
             break;
           case 'eth_blockNumber':
-            result = '0x10';
+            result = hex(fromBlock);
             break;
           case 'eth_getBlockByNumber':
             result = {
               hash: block,
-              number: '0x100',
+              number: params[0] === 'finalized' ? hex(finalized) : params[0],
               timestamp: fault === 'old_refund' ? '0x1' : '0x' + Math.floor(Date.now() / 1000).toString(16),
             };
             break;
           case 'eth_call': {
             const name = iface.parseTransaction({ data: params[0].data })!.name;
             result = iface.encodeFunctionResult(name, [
-              name === 'name' ? 'USDC' : name === 'version' ? '2' : spent && Number(params[1]) >= 0xa0,
+              name === 'name' ? 'USDC' : name === 'version' ? '2' : spent && Number(params[1]) >= transferBlock,
             ]);
             break;
           }
           case 'eth_getLogs':
             assert.ok(Number(params[0].toBlock) - Number(params[0].fromBlock) < 200);
-            result = spent && Number(params[0].fromBlock) <= 0xa0 && Number(params[0].toBlock) >= 0xa0
+            result = spent && Number(params[0].fromBlock) <= transferBlock && Number(params[0].toBlock) >= transferBlock
               ? [{ transactionHash: tx }] : [];
             break;
           case 'eth_getTransactionReceipt':
             if (params[0] === returnTx) {
               const transfer = iface.encodeEventLog(iface.getEvent('Transfer')!, [seller.address, wallet.address, 50]);
-              result = { status: '0x1', blockNumber: '0xa1', blockHash: block, transactionHash: returnTx,
+              result = { status: '0x1', blockNumber: hex(transferBlock + 1), blockHash: block, transactionHash: returnTx,
                 logs: [{ ...transfer, address: asset, logIndex: '0x2' }] };
               break;
             }
             result = {
               status: fault === 'status' ? '0x0' : '0x1',
-              blockNumber: '0xa0',
-              blockHash: block,
+              blockNumber: hex(fault === 'prior_block' ? fromBlock - 1 : transferBlock),
+              blockHash: fault === 'fork' ? tx : block,
               transactionHash: tx,
               logs: [
                 iface.encodeEventLog(iface.getEvent('AuthorizationUsed')!, [
@@ -294,12 +304,24 @@ test('owner UI API, named guest MCP and exact-USDC HTTP settlement through the W
   assert.equal(((await (await send()).json()) as { state: string }).state, 'unknown');
   assert.equal(((await (await send()).json()) as { state: string }).state, 'unknown');
   assert.equal(sends, 1);
-  for (fault of ['status', 'asset', 'payer', 'payee', 'amount', 'nonce', 'chain']) {
+  const recover = () => mf.dispatchFetch(origin + '/fixture/recover');
+  const attempt = () => db.prepare('SELECT state,tx FROM work_attempts WHERE nonce=?').bind(nonce).first();
+  await recover();
+  assert.deepEqual(await attempt(), { state: 'unknown', tx: knownHash ? tx : null });
+  assert.equal((await tool('get_work', { id })).payment.state, 'waiting');
+  finalized = 66711414; // The next cron tick is already thousands of blocks past the transfer.
+  for (fault of ['fork', 'prior_block', 'status', 'asset', 'payer', 'payee', 'amount', 'nonce', 'chain']) {
     await mf.dispatchFetch(origin + '/fixture/recover');
     assert.equal((await tool('get_work', { id })).work.state, 'accepted');
   }
   fault = '';
-  await mf.dispatchFetch(origin + '/fixture/recover');
+  rpcCalls.length = 0;
+  await recover();
+  assert.equal(rpcCalls.includes('eth_getLogs'), !knownHash);
+  assert.equal(rpcCalls.includes('eth_call'), !knownHash);
+  assert.deepEqual(await attempt(), { state: 'paid', tx });
+  assert.equal((await tool('get_work', { id })).payment.state, 'paid');
+  await recover();
   assert.equal((await tool('get_work', { id }, true)).payment.tx, tx);
   assert.equal((await tool('get_work', { id })).work.state, 'paid');
   async function agreedRefund() {
@@ -315,4 +337,4 @@ test('owner UI API, named guest MCP and exact-USDC HTTP settlement through the W
   await assert.rejects(tool('record_work_refund', await agreedRefund(), true));
   assert.equal((await tool('get_work', { id })).payment.tx, tx);
   assert.equal(sends, 1);
-});
+}

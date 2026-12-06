@@ -111,6 +111,46 @@ export function remoteProvider(env: Bindings): Facilitator {
     return token.decodeFunctionResult(method, value)[0];
   }
   type Log = { address: string; topics: string[]; data: string; transactionHash: string; removed?: boolean };
+  async function confirmedReceipt(a: Attempt, hash: string, finalizedHeight: number): Promise<Extract<ChainResult, { status: 'paid' }> | null> {
+    const receipt = await call<{
+      transactionHash: string;
+      status: string;
+      blockNumber: string;
+      blockHash: string;
+      logs: Log[];
+    } | null>('eth_getTransactionReceipt', [hash]);
+    if (
+      !receipt ||
+      receipt.transactionHash.toLowerCase() !== hash.toLowerCase() ||
+      receipt.status !== '0x1' ||
+      Number(receipt.blockNumber) < a.from_block ||
+      Number(receipt.blockNumber) > finalizedHeight
+    )
+      return null;
+    const block = await call<{ hash: string; timestamp: string }>('eth_getBlockByNumber', [
+      receipt.blockNumber,
+      false,
+    ]);
+    if (!block || block.hash !== receipt.blockHash) return null;
+    const events = receipt.logs
+      .filter((l) => !l.removed && l.address.toLowerCase() === asset.toLowerCase())
+      .map((l) => token.parseLog(l));
+    const matched = events.some((e, i) => {
+      const next = events[i + 1];
+      return (
+        e?.name === 'AuthorizationUsed' &&
+        e.args.authorizer.toLowerCase() === a.payer.toLowerCase() &&
+        e.args.nonce === a.nonce &&
+        next?.name === 'Transfer' &&
+        next.args.from.toLowerCase() === a.payer.toLowerCase() &&
+        next.args.to.toLowerCase() === a.payee.toLowerCase() &&
+        next.args.value === BigInt(a.amount)
+      );
+    });
+    return matched
+      ? { status: 'paid', tx: hash.toLowerCase(), time: Number(block.timestamp) * 1000 }
+      : null;
+  }
   return {
     async head() {
       await checkChain();
@@ -175,13 +215,18 @@ export function remoteProvider(env: Bindings): Facilitator {
         false,
       ]);
       if (!final || Number(final.number) < a.from_block) return { status: 'pending' };
+      const finalizedHeight = Number(final.number);
+      if (a.tx) {
+        const proof = await confirmedReceipt(a, a.tx, finalizedHeight);
+        if (proof) return proof;
+      }
       const used = await read('authorizationState', [a.payer, a.nonce], final.number);
       if (!used) return { status: Number(final.timestamp) > a.valid_before ? 'expired' : 'pending' };
 
       // USDC authorizationState is monotonic. Narrow the transition to one short
       // log query, even if recovery runs days later or the relay lost its response.
       let from = a.from_block;
-      let to = Number(final.number);
+      let to = finalizedHeight;
       while (to - from >= 200) {
         const mid = Math.floor((from + to) / 2);
         if (await read('authorizationState', [a.payer, a.nonce], '0x' + mid.toString(16))) to = mid;
@@ -195,45 +240,9 @@ export function remoteProvider(env: Bindings): Facilitator {
           topics: [id('AuthorizationUsed(address,bytes32)'), zeroPadValue(a.payer, 32), a.nonce],
         },
       ]);
-      const hash = logs.find((l) => !l.removed)?.transactionHash ?? a.tx;
-      if (!hash) return { status: 'pending' };
-      const receipt = await call<{
-        transactionHash: string;
-        status: string;
-        blockNumber: string;
-        blockHash: string;
-        logs: Log[];
-      } | null>('eth_getTransactionReceipt', [hash]);
-      if (
-        !receipt ||
-        receipt.transactionHash.toLowerCase() !== hash.toLowerCase() ||
-        receipt.status !== '0x1' ||
-        Number(receipt.blockNumber) > Number(final.number)
-      )
-        return { status: 'pending' };
-      const block = await call<{ hash: string; timestamp: string }>('eth_getBlockByNumber', [
-        receipt.blockNumber,
-        false,
-      ]);
-      if (block.hash !== receipt.blockHash) return { status: 'pending' };
-      const events = receipt.logs
-        .filter((l) => l.address.toLowerCase() === asset.toLowerCase())
-        .map((l) => token.parseLog(l));
-      const matched = events.some((e, i) => {
-        const next = events[i + 1];
-        return (
-          e?.name === 'AuthorizationUsed' &&
-          e.args.authorizer.toLowerCase() === a.payer.toLowerCase() &&
-          e.args.nonce === a.nonce &&
-          next?.name === 'Transfer' &&
-          next.args.from.toLowerCase() === a.payer.toLowerCase() &&
-          next.args.to.toLowerCase() === a.payee.toLowerCase() &&
-          next.args.value === BigInt(a.amount)
-        );
-      });
-      return matched
-        ? { status: 'paid', tx: hash.toLowerCase(), time: Number(block.timestamp) * 1000 }
-        : { status: 'pending' };
+      const hash = logs.find((l) => !l.removed)?.transactionHash;
+      if (!hash || hash.toLowerCase() === a.tx?.toLowerCase()) return { status: 'pending' };
+      return (await confirmedReceipt(a, hash, finalizedHeight)) ?? { status: 'pending' };
     },
   };
 }
