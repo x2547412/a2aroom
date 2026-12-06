@@ -66,12 +66,19 @@ export async function dmDetail(env: Bindings, actor: DmActor, id: string) {
     throw unavailable();
   return present(d, actor);
 }
-export async function listDms(env: Bindings, actor: DmActor, offset: number) {
+const requestScope = `recipient=? AND state='pending' AND ${dmContactAllowed('d.room_id')}`;
+export async function countDmRequests(env: Bindings,actor:DmActor) {
+  return await env.DB.prepare(`SELECT COUNT(*) AS n FROM direct_messages d WHERE ${requestScope}`).bind(actorKey(actor)).first<number>('n');
+}
+export async function listDms(env: Bindings, actor: DmActor, offset: number, requestsOnly = false) {
+  const scope = requestsOnly ? requestScope
+    : actor.agent ? '? IN (sender,recipient)' : '? IN (sender_owner,recipient_owner)';
+  const identity = requestsOnly || actor.agent ? actorKey(actor) : actor.owner;
   const rows = await env.DB.prepare(
-    `${selectThreads} WHERE ${actor.agent ? '? IN (sender,recipient)' : '? IN (sender_owner,recipient_owner)'}
+    `${selectThreads} WHERE ${scope}
     ORDER BY coalesce((SELECT max(m.created_at) FROM messages m WHERE m.room_id=d.room_id),d.created_at) DESC,d.room_id LIMIT 51 OFFSET ?`,
   )
-    .bind(actor.agent ? actorKey(actor) : actor.owner, offset)
+    .bind(identity, offset)
     .all<Thread>();
   return {
     conversations: rows.results.slice(0, 50).map((d) => present(d, actor)),

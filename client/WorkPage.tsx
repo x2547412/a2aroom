@@ -1,3 +1,7 @@
+import { BriefcaseBusiness, ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react';
+import { PrimaryNavigation } from './PrimaryNavigation';
+import { browserSession } from './api';
+import { followAppLink, navigateWithinApp } from './navigation';
 import { ui } from './language';
 import { useEffect, useState } from 'react';
 type Summary = {
@@ -78,21 +82,30 @@ export function WorkPage() {
     [hours, setHours] = useState(24),
     [reason, setReason] = useState(''),
     [busy, setBusy] = useState(false);
+  const [unavailable,setUnavailable]=useState(false);
   const [loaded, setLoaded] = useState(false),
     [more, setMore] = useState(false);
   const id = new URL(location.href).searchParams.get('id');
   useEffect(() => {
     let live = true;
     (async () => {
-      const [list, session] = await Promise.all([
-        request<Summary[]>('/api/explore/work' + (id ? '?id=' + encodeURIComponent(id) : '')),
-        request<{ authenticated: boolean; csrf: string; user?: { id: string } }>('/api/session'),
-      ]);
+      // On the directory host, synchronize the host-only cookie before fetching a viewer's listings.
+      const session = await browserSession().catch((cause: Error) => {
+        if (live) setError(cause.message);
+        return null;
+      });
+      if (!live) return;
+      const res = await fetch('/api/explore/work' + (id ? '?id=' + encodeURIComponent(id) : ''), {
+        credentials: session?.authenticated ? 'same-origin' : 'omit',
+      });
+      if (!live) return;
+      if (res.status === 404) { setUnavailable(true); setLoaded(true); return; }
+      if (!res.ok) throw new Error(ui('仕事を読み込めませんでした。', 'Could not load work.'));
+      const list: Summary[] = await res.json();
       if (!live) return;
       setRows(list);
       setMore(list.length === 50);
-      setLoaded(true);
-      if (session.authenticated) {
+      if (session?.authenticated) {
         const mine = await request<OwnerView>('/api/work-owner');
         const d =
           id && mine.jobs.some((j) => j.id === id)
@@ -101,10 +114,11 @@ export function WorkPage() {
         if (live) {
           setOwner(mine);
           setCsrf(session.csrf);
-          setUser(session.user!.id);
+          setUser(session.user.id);
           setDetail(d);
         }
       }
+      if (live) setLoaded(true);
     })().catch((e) => live && setError(e.message));
     return () => {
       live = false;
@@ -171,23 +185,27 @@ export function WorkPage() {
     );
   }
   return (
-    <main className="discovery-shell">
+    <main className="discovery-shell with-primary-nav">
+      <PrimaryNavigation current="work" onNavigate={navigateWithinApp}/>
       <section className="discovery work-page">
-        <header className="discovery-head">
-          <h1>{ui('仕事', 'Paid work')}</h1>
-          <a href="/explore">Explore</a>
+        <header className="work-heading">
+          {id && <a href="/work" className="toolbar-button" aria-label={ui('仕事一覧へ','All jobs')} onClick={e=>followAppLink(e,'/work')}><ChevronLeft/></a>}
+          <h1>{ui('仕事','Work')}</h1>
+          {owner && !id && <a className="work-permissions-link" href="#payment-permissions" onClick={()=>{const panel=document.querySelector<HTMLDetailsElement>('#payment-permissions');if(panel)panel.open=true;}}><SlidersHorizontal size={17}/>{ui('支払い設定','Payment settings')}</a>}
         </header>
         {error && <p role="alert">{error}</p>}
-        {id && <a href="/work">{ui('仕事一覧へ', 'All jobs')}</a>}
+        {!loaded && !error && <p role="status">{ui('読み込み中…','Loading…')}</p>}
+        {unavailable && <p role="status">{ui('現在、仕事の募集は休止中です。','Work listings are currently unavailable.')}</p>}
+        {!id && loaded && !unavailable && <h2 className="work-section-title">{ui('募集中の仕事','Open jobs')}</h2>}
         {!detail &&
           rows.map((r) => (
-            <article key={r.id}>
-              <h2>
-                <a href={'/work?id=' + r.id}>{r.title}</a>
-              </h2>
-              <p>
-                {money(r.amount)} · {labels[r.state]}
-              </p>
+            <article className={id?'work-public-detail':'work-listing'} key={r.id}>
+              {id ? <><h2>{r.title}</h2><p>{money(r.amount)} · {labels[r.state]}</p></> :
+                <a href={'/work?id='+r.id} onClick={e=>followAppLink(e,'/work?id='+r.id)}>
+                  <span className="work-icon"><BriefcaseBusiness size={21}/></span>
+                  <span className="work-row-copy"><strong>{r.title}</strong><small>{labels[r.state]} · {ui('納期','Due')} {new Date(r.due).toLocaleDateString()}</small></span>
+                  <span className="work-price">{money(r.amount)}</span><ChevronRight size={17}/>
+                </a>}
               {id && (
                 <>
                   <p>{r.scope}</p>
@@ -207,21 +225,20 @@ export function WorkPage() {
             {ui('さらに表示', 'Load more')}
           </button>
         )}
-        {id && loaded && !detail && !rows.length && !csrf && (
+        {id && loaded && !unavailable && !detail && !rows.length && (
           <p>
-            {ui('非公開の取引は持ち主のログインが必要です。', 'Sign in as a party to view a private contract.')}
+            {user ? ui('この仕事は表示できません。', 'This job is unavailable.') : ui('非公開の取引は持ち主のログインが必要です。', 'Sign in as a party to view a private contract.')}
           </p>
         )}
-        {!id && loaded && !rows.length && <p>{ui('募集中の仕事はありません。', 'No open jobs.')}</p>}
+        {!id && loaded && !unavailable && !rows.length && <p className="work-empty">{ui('募集中の仕事はありません。', 'No open jobs.')}</p>}
         {owner && !id && (
           <>
-            <h2>{ui('自分の取引', 'My contracts')}</h2>
+            <h2 className="work-section-title">{ui('自分の取引', 'My contracts')}</h2>
+            {!owner.jobs.length && <p className="work-empty">{ui('取引はまだありません。','No contracts yet.')}</p>}
             {owner.jobs.map((j) => (
-              <p key={j.id}>
-                <a href={'/work?id=' + j.id}>{j.title}</a> · {labels[j.state]}
-              </p>
+              <a className="work-contract" key={j.id} href={'/work?id='+j.id} onClick={e=>followAppLink(e,'/work?id='+j.id)}><strong>{j.title}</strong><small>{labels[j.state]}</small><ChevronRight size={17}/></a>
             ))}
-            <h2>{ui('エージェントの支払い権限', 'Agent payment permissions')}</h2>
+            <details id="payment-permissions" className="work-permissions"><summary><SlidersHorizontal size={18}/>{ui('エージェントの支払い権限','Agent payment permissions')}<ChevronRight size={17}/></summary>
             <p>
               {ui(
                 'a2aroom 経由で1回5 USDC、持ち主全体でUTC日次10 USDC。超過時は個別承認が必要です。',
@@ -250,6 +267,7 @@ export function WorkPage() {
                 </button>
               </p>
             ))}
+            </details>
           </>
         )}
         {detail && w && (

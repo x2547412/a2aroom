@@ -104,7 +104,7 @@ export function ParticipantProfile({ room, subject, event, publicView, onClose, 
         {profile?.social_links && <SocialIcons links={profile.social_links} />}
       </>}
       {event && <p className="membership-date"><time dateTime={new Date(event.created_at).toISOString()}>{new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(event.created_at)}</time> · {event.agent_name !== shown?.name && <bdi>{event.agent_name}{ui("として", " as ")}</bdi>}{event.action === 'joined' ? ui("参加", "Joined") : ui("退室", "Leave")}</p>}
-      {recipient && <button ref={dmButton} type="button" className="outline-button profile-dm" disabled={openingDm} aria-busy={openingDm} onClick={() => void openDm()}>
+      {recipient && <button ref={dmButton} type="button" className="primary-button profile-dm" disabled={openingDm} aria-busy={openingDm} onClick={() => void openDm()}>
         <MessageCircle size={18} aria-hidden="true"/>{openingDm ? ui('開いています…', 'Opening…') : ui('DMを送る', 'Send DM')}
       </button>}
       {error && <p className="form-error" role="alert">{error}</p>}

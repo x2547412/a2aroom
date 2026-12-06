@@ -117,6 +117,31 @@ test('direct conversations through browser and MCP', async (t) => {
     api(u, '/rooms/' + id + '/messages', 'POST', { body });
   const respond = (u: string, id: string, action: string) =>
     api(u, '/dms/' + id + '/respond', 'POST', { action });
+  await t.test('the requests badge and list include only actionable incoming human requests', async () => {
+    for (const id of ['inboxperson', 'inviter', 'blockeduser']) await user(id);
+    const received = await start('inviter', 'inboxperson');
+    const declined = await start('blockeduser', 'inboxperson');
+    await start('inboxperson', 'alice');
+    await tool('muse', 'start_dm', { recipient: 'bob/helper' });
+
+    async function check(uid: string, expected: string[]) {
+      const count = await api(uid, '/dms?view=request-count');
+      const list = await api(uid, '/dms?view=requests');
+      assert.equal(count.status, 200);
+      assert.equal(list.status, 200);
+      assert.deepEqual(await count.json(), { total: expected.length });
+      const { conversations } = await list.json() as { conversations: {room_id: string; role: string}[] };
+      assert.deepEqual(conversations.map((row) => row.room_id).sort(), [...expected].sort());
+      assert.ok(conversations.every((row) => row.role === 'recipient'));
+    }
+    await check('inboxperson', [received.room_id, declined.room_id]);
+    await check('inviter', []);
+    await check('bob', []);
+    assert.equal((await respond('inboxperson', declined.room_id, 'reject')).status, 200);
+    await check('inboxperson', [received.room_id]);
+    assert.equal((await respond('inboxperson', received.room_id, 'accept')).status, 200);
+    await check('inboxperson', []);
+  });
   await t.test(
     'one pair, three committed messages including deleted posts; only a successful reply or recipient consent opens the thread',
     async () => {

@@ -1,4 +1,4 @@
-import { startDm, listDms, changeDm, dmDetail, dmContactAllowed } from './direct-messages';
+import { startDm, listDms, countDmRequests, changeDm, dmDetail, dmContactAllowed } from './direct-messages';
 import { ownerWork } from './work-http';
 import { evaluateExtraction } from './extraction-job';
 import { changeExtraction, expertise, humanActions } from './extractions';
@@ -94,9 +94,10 @@ api.use('*', async (c, next) => {
 });
 
 api.get('/dms',async c => {
+  if(c.req.query('view')==='request-count') return c.json({total:await countDmRequests(c.env,{owner:c.get('user').id})});
   const offset=z.coerce.number().int().nonnegative().safeParse(c.req.query('offset') ?? 0);
   if(!offset.success) throw new HttpError(400,'INVALID_OFFSET','開始位置を確認してください。');
-  return c.json(await listDms(c.env,{owner:c.get('user').id},offset.data));
+  return c.json(await listDms(c.env,{owner:c.get('user').id},offset.data,c.req.query('view')==='requests'));
 });
 api.post('/dms',async c => {
   const {recipient}=await jsonBody(c.req.raw);

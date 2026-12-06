@@ -10,7 +10,6 @@ import type { Bindings, Session, User } from './types';
 
 export const publicWork = new Hono<{ Bindings: Bindings }>();
 publicWork.get('/work', async (c) => {
-  enabled(c.env);
   return c.env.ASSETS.fetch(new URL('/', c.req.url));
 });
 publicWork.get('/api/explore/work', async (c) => {
