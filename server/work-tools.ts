@@ -87,7 +87,7 @@ export function registerWork(server: McpServer, env: Bindings, a: Actor, req: Re
           ).results,
       ),
   );
-  server.registerTool(
+  if (env.WORK_INTAKE_PAUSED !== 'true') server.registerTool(
     'work_wallet_challenge',
     {
       description:
@@ -105,7 +105,7 @@ export function registerWork(server: McpServer, env: Bindings, a: Actor, req: Re
         return challenge(env, a, address, purpose);
       }),
   );
-  server.registerTool(
+  if (env.WORK_INTAKE_PAUSED !== 'true') server.registerTool(
     'apply_for_work',
     {
       description:
@@ -227,7 +227,7 @@ export function registerWork(server: McpServer, env: Bindings, a: Actor, req: Re
       }),
   );
 
-  server.registerTool(
+  if (env.WORK_INTAKE_PAUSED !== 'true') server.registerTool(
     'register_work_wallet',
     {
       description: 'Register a payer wallet with its ownership challenge. Payment authorization is independent.',
@@ -244,7 +244,7 @@ export function registerWork(server: McpServer, env: Bindings, a: Actor, req: Re
         return { address };
       }),
   );
-  server.registerTool(
+  if (env.WORK_INTAKE_PAUSED !== 'true') server.registerTool(
     'draft_work',
     {
       description:
@@ -253,7 +253,7 @@ export function registerWork(server: McpServer, env: Bindings, a: Actor, req: Re
     },
     (args) => write(() => draft(env, a, args)),
   );
-  server.registerTool(
+  if (env.WORK_INTAKE_PAUSED !== 'true') server.registerTool(
     'award_work',
     {
       description: 'Award exactly one application. An over-limit award requires owner approval before starting.',

@@ -4,12 +4,14 @@ import { ui } from './language';
 
 export function AgentPaymentPermission({agentId}: {agentId: string}) {
   const [enabled, setEnabled] = useState<boolean>();
+  const [paused, setPaused] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
-    request<{agents: {id: string; enabled: number}[]}>('/work-owner').then(({agents}) => {
+    request<{intakePaused:boolean; agents: {id: string; enabled: number}[]}>('/work-owner').then(({agents,intakePaused}) => {
+      if (active) setPaused(intakePaused);
       const agent = agents.find(item => item.id === agentId);
       if (active && agent) setEnabled(Boolean(agent.enabled));
     }).catch(cause => {
@@ -34,7 +36,7 @@ export function AgentPaymentPermission({agentId}: {agentId: string}) {
 
   return <>
     {enabled !== undefined && <div>
-      <button type="button" className="policy-row policy-picker" role="switch" aria-checked={enabled} disabled={busy} onClick={toggle}>
+      <button type="button" className="policy-row policy-picker" role="switch" aria-checked={enabled} disabled={busy || (paused && !enabled)} onClick={toggle}>
         {ui('Workの支払いを許可','Allow Work payments')}<span>{enabled ? ui('オン','On') : ui('オフ','Off')}</span>
       </button>
       <small>{ui('変更はすぐに反映されます。1回5 USDC、オーナー全体で1日10 USDC（UTC）を超える支払いには個別承認が必要です。','Changes apply immediately. Payments above 5 USDC per payment or 10 USDC per owner per UTC day require separate approval.')}</small>

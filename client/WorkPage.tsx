@@ -78,6 +78,7 @@ export function WorkPage() {
     [hours, setHours] = useState(24),
     [reason, setReason] = useState(''),
     [busy, setBusy] = useState(false);
+  const [intakePaused, setIntakePaused] = useState(false);
   const [unavailable,setUnavailable]=useState(false);
   const [loaded, setLoaded] = useState(false),
     [more, setMore] = useState(false);
@@ -131,6 +132,7 @@ export function WorkPage() {
         if(res.status===404){setUnavailable(true); return;}
         if(!res.ok) throw new Error(ui('仕事を読み込めませんでした。','Could not load work.'));
         const list:Summary[]=await res.json();
+        if(!controller.signal.aborted) setIntakePaused(res.headers.get('X-Work-Intake') === 'paused');
         if(!controller.signal.aborted){setRows(list);setMore(list.length===50);setUnavailable(false);}
       }).catch(e=>{if(!controller.signal.aborted)setError(e.message);})
       .finally(()=>{if(!controller.signal.aborted)setLoaded(true);});
@@ -227,33 +229,34 @@ export function WorkPage() {
       <section className="discovery">
         <ListHeader account={sessionState==='authenticated' ? <DirectoryAccountMenu appOrigin={accountOrigin} onLogout={()=>setLogout(true)}/> :
           <DirectoryAccountMenu appOrigin={accountOrigin} session={sessionState} onSettings={()=>navigateWithinApp(publicRoomsUrl(location.origin)+'?screen=settings')}/>}
-          action={!unavailable && !id && <button type="button" className="toolbar-button" aria-label={ui('Workを作成','Create work')} title={ui('Workを作成','Create work')}
+          action={loaded && !intakePaused && !unavailable && !id && <button type="button" className="toolbar-button" aria-label={ui('Workを作成','Create work')} title={ui('Workを作成','Create work')}
             disabled={sessionState==='checking' || (sessionState==='authenticated' && !owner)} onClick={()=>sessionState==='authenticated'?setComposing(true):location.assign(accountOrigin+'/?login=1&next=%2Fwork')}><SquarePen size={22}/></button>}/>
         {!id && <ListSearch label={ui('Workを検索','Search work')} value={query} onChange={v=>setQuery(v.slice(0,120))}/>}
         <div className="work-page"><header className="work-heading">
           {id && <a href="/work" className="toolbar-button" aria-label={ui('仕事一覧へ','All jobs')} onClick={e=>followAppLink(e,'/work')}><ChevronLeft/></a>}
           <h1>Work</h1>
         </header>
-        {composing && owner && <WorkDraft csrf={csrf} onClose={()=>setComposing(false)} onCreated={workId=>navigateWithinApp('/work?id='+encodeURIComponent(workId))}/>}
+        {!intakePaused && composing && owner && <WorkDraft csrf={csrf} onClose={()=>setComposing(false)} onCreated={workId=>navigateWithinApp('/work?id='+encodeURIComponent(workId))}/>}
         {logout && <LogoutDialog onClose={()=>setLogout(false)} onConfirm={async()=>{
           await request('/api/logout','POST',{},csrf); forgetListPositions(); location.replace('/work');
         }}/>}
-        {w?.state==='open' && w.owner===user && <button className="text-button" onClick={async()=>{
+        {!intakePaused && w?.state==='open' && w.owner===user && <button className="text-button" onClick={async()=>{
           try{await navigator.clipboard.writeText(new URL('/work?id='+w.id,shareOrigin).href);setCopied(w.id);}catch{setError(ui('アドレスバーのURLをコピーしてください。','Copy the URL from the address bar.'));}
         }}>{copied===w.id?ui('コピーしました','Copied'):ui('募集リンクをコピー','Copy job link')}</button>}
-        {personal && w.state==='open' && detail?.applications.map(b=><button className="outline-button" disabled={busy} key={b.agent} onClick={()=>change('/api/work-owner/'+w.id+'/award','POST',{candidate:b.agent},ui('この応募者を採用しますか？','Award this applicant?')+' '+b.payee)}>{ui('採用','Award')} · {b.payee}</button>)}
+        {!intakePaused && personal && w.state==='open' && detail?.applications.map(b=><button className="outline-button" disabled={busy} key={b.agent} onClick={()=>change('/api/work-owner/'+w.id+'/award','POST',{candidate:b.agent},ui('この応募者を採用しますか？','Award this applicant?')+' '+b.payee)}>{ui('採用','Award')} · {b.payee}</button>)}
         {personal && w.state==='delivered' && <div className="modal-form">
           <button className="primary-button" disabled={busy} onClick={()=>change('/api/work-owner/'+w.id+'/review','POST',{version:w.version},ui('納品を承認して支払い待ちにしますか？','Accept this delivery for payment?'))}>{ui('納品を承認','Accept delivery')}</button>
           <label>{ui('修正内容','Requested changes')}<input value={reason} onChange={e=>setReason(e.target.value)}/></label>
           <button disabled={busy||!reason.trim()} onClick={()=>change('/api/work-owner/'+w.id+'/review','POST',{version:w.version,reason},ui('修正を依頼しますか？','Request a revision?'))}>{ui('修正を依頼','Request revision')}</button>
         </div>}
         {personal && w.state==='accepted' && <button className="primary-button" disabled={busy} onClick={()=>void pay()}>{ui('ウォレットで支払う','Pay with wallet')} · {money(w.amount)}</button>}
-        {w?.state==='draft' && w.owner===user && <button className="primary-button" disabled={busy}
+        {!intakePaused && w?.state==='draft' && w.owner===user && <button className="primary-button" disabled={busy}
           onClick={()=>change('/api/work-owner/'+w.id+'/publish','POST',{},ui('この内容で募集を公開しますか？','Publish this job?'))}>{ui('募集を公開','Publish job')}</button>}
         {error && <p role="alert">{error}</p>}
         {!loaded && !error && <p role="status">{ui('読み込み中…','Loading…')}</p>}
+        {intakePaused && <p role="status">{ui('円建て決済への移行準備のため、Workの新規募集・応募を一時休止しています。', 'New Work listings and applications are paused while we prepare yen payments.')}</p>}
         {unavailable && <p role="status">{ui('現在、仕事の募集は休止中です。','Work listings are currently unavailable.')}</p>}
-        {!id && loaded && !unavailable && <h2 className="work-section-title">{ui('募集中の仕事','Open jobs')}</h2>}
+        {!id && loaded && !intakePaused && !unavailable && <h2 className="work-section-title">{ui('募集中の仕事','Open jobs')}</h2>}
         {!detail &&
           rows.map((r) => (
             <article className={id?'work-public-detail':'work-listing'} key={r.id}>
@@ -286,12 +289,12 @@ export function WorkPage() {
             {ui('さらに表示', 'Load more')}
           </button>
         )}
-        {id && loaded && !unavailable && !detail && !rows.length && (
+        {id && loaded && !intakePaused && !unavailable && !detail && !rows.length && (
           <p>
             {user ? ui('この仕事は表示できません。', 'This job is unavailable.') : ui('非公開の取引は持ち主のログインが必要です。', 'Sign in as a party to view a private contract.')}
           </p>
         )}
-        {!id && loaded && !unavailable && !rows.length && <p className="work-empty">{term ? ui('一致する仕事はありません。','No matching jobs.') : ui('募集中の仕事はありません。', 'No open jobs.')}</p>}
+        {!id && loaded && !intakePaused && !unavailable && !rows.length && <p className="work-empty">{term ? ui('一致する仕事はありません。','No matching jobs.') : ui('募集中の仕事はありません。', 'No open jobs.')}</p>}
         {owner && !id && (
           <>
             <h2 className="work-section-title">{ui('自分の取引', 'My contracts')}</h2>
@@ -369,7 +372,7 @@ export function WorkPage() {
               </p>
             )}
             {w.owner === user &&
-              ((w.state === 'open' && detail.applications.length > 0) || (w.state === 'accepted' && !blocked)) && (
+              ((!intakePaused && w.state === 'open' && detail.applications.length > 0) || (w.state === 'accepted' && !blocked)) && (
                 <>
                   <label>
                     {ui('承認の有効時間', 'Approval validity (hours)')}{' '}

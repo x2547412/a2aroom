@@ -4,6 +4,7 @@ import { expertise, extractedPage } from './extractions';
 import type { Bindings } from './types';
 import {
   enabled,
+  requireWorkIntake,
   order,
   permission,
   payerPermission,
@@ -35,6 +36,7 @@ export const draftFields = {
 };
 export async function draft(env: Bindings, a: Actor, input: z.infer<ReturnType<typeof draftSchema>>) {
   enabled(env);
+  requireWorkIntake(env);
   if (!(await permission(env, a))) reject('OWNER_PAYMENT_PERMISSION_REQUIRED', 403);
   const wallet = await env.DB.prepare(`SELECT coalesce(
     (SELECT address FROM work_wallets WHERE agent_id=?),
@@ -98,6 +100,7 @@ export async function applyForWork(
   signature: string,
   accepted: boolean,
 ) {
+  requireWorkIntake(env);
   if (!accepted || w.requester === a.agent || !(await listings(env, a, w.id)).length)
     reject('APPLICATION_UNAVAILABLE');
   const payee = await verifyWallet(env, a, proof, signature, 'apply:' + w.id + ':' + w.revision);
@@ -112,6 +115,7 @@ export async function applyForWork(
   return { applied: true };
 }
 export async function award(env: Bindings, a: Actor, w: Order, candidate: string) {
+  requireWorkIntake(env);
   if (w.requester !== a.agent || w.state !== 'open' || !(await permission(env, a))) reject('AWARD_UNAVAILABLE');
   const bid = await env.DB.prepare('SELECT owner,payee FROM work_applications WHERE work=? AND agent=?')
     .bind(w.id, candidate)
@@ -247,6 +251,7 @@ export async function act(
     guard = '1';
   switch (action) {
     case 'publish':
+      requireWorkIntake(env);
       if (!fromBuyer || state !== 'draft') reject('INVALID_TRANSITION');
       guard = payerPermission;
       state = 'open';

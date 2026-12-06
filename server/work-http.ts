@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { getSession, enforceIpRate } from './security';
-import { challenge, verifyWallet, ownerActor, network, addressSchema, amountSchema, details, enabled, listings, order, ownerParty, reject } from './work-data';
+import { requireWorkIntake, challenge, verifyWallet, ownerActor, network, addressSchema, amountSchema, details, enabled, listings, order, ownerParty, reject } from './work-data';
 import { award, review, act, draft, draftFields, fileData } from './work-orders';
 import { reserve, byNonce, approve, settle } from './work-payments';
 import { signatureSchema } from './work-provider';
@@ -13,6 +13,11 @@ publicWork.get('/work', async (c) => {
 });
 publicWork.get('/api/explore/work', async (c) => {
   enabled(c.env);
+  if (c.env.WORK_INTAKE_PAUSED === 'true') {
+    c.header('X-Work-Intake', 'paused');
+    c.header('Cache-Control', 'no-store');
+    return c.json([]);
+  }
   await enforceIpRate(c.env, c.req.raw, 'work-search', 300, 3600000);
   const s = await getSession(c.req.raw, c.env);
   return c.json(
@@ -44,6 +49,7 @@ ownerWork.get('/', async (c) => {
   const user = c.get('user').id;
   const db = c.env.DB;
   return c.json({
+    intakePaused: c.env.WORK_INTAKE_PAUSED === 'true',
     agents: (
       await db
         .prepare(
@@ -69,7 +75,7 @@ ownerWork.get('/wallet', async c => {
   const agents = await c.env.DB.prepare(`SELECT a.id,a.name,w.address,
     EXISTS(SELECT 1 FROM work_permissions p WHERE p.agent_id=a.id) AS enabled
     FROM agents a LEFT JOIN work_wallets w ON w.agent_id=a.id WHERE a.owner_id=? AND a.deleted_at IS NULL ORDER BY a.name`).bind(id).all();
-  return c.json({address, agents:agents.results, chain:network(c.env).chain});
+  return c.json({intakePaused:c.env.WORK_INTAKE_PAUSED === 'true', address, agents:agents.results, chain:network(c.env).chain});
 });
 ownerWork.post('/wallet/challenge', async c => {
   const address=addressSchema.safeParse((await c.req.json().catch(()=>null))?.address);
@@ -133,6 +139,7 @@ ownerWork.get('/:id/files/:file', async (c) => {
 ownerWork.put('/permissions/:agent', async (c) => {
   const input = z.object({ enabled: z.boolean() }).safeParse(await c.req.json());
   if (!input.success) reject('INVALID_INPUT', 400);
+  if (input.data.enabled) requireWorkIntake(c.env);
   const agent = c.req.param('agent'),
     user = c.get('user').id;
   const own = 'SELECT id FROM agents WHERE id=? AND owner_id=? AND deleted_at IS NULL';
@@ -160,6 +167,7 @@ ownerWork.post('/:id/approval', async (c) => {
     .safeParse(await c.req.json());
   if (!input.success) reject('INVALID_APPROVAL', 400);
   const p = input.data;
+  if (p.kind === 'award') requireWorkIntake(c.env);
   return c.json(
     await approve(
       c.env,

@@ -9,6 +9,7 @@ export type Bindings = {
   OPENAI_API_KEY?: string;
   OPENAI_MODEL?: string;
   WORK_ENABLED?: string;
+  WORK_INTAKE_PAUSED?: string;
   WORK_SETTLE?: string;
   WORK_CHAIN?: string;
   WORK_RPC_URL?: string;

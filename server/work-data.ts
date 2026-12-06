@@ -56,6 +56,9 @@ export function reject(code: string, status = 409): never {
 export function enabled(env: Bindings) {
   if (env.WORK_ENABLED !== 'true') reject('WORK_DISABLED', 404);
 }
+export function requireWorkIntake(env: Bindings) {
+  if (env.WORK_INTAKE_PAUSED === 'true') reject('WORK_INTAKE_PAUSED', 409);
+}
 export function network(env: Bindings) {
   const chain = Number(env.WORK_CHAIN ?? 84532);
   if (chain === 8453 || chain === 84532) return { chain, asset: workAssets[chain] };
@@ -90,6 +93,7 @@ export async function permission(env: Bindings, a: Actor) {
 }
 export async function challenge(env: Bindings, a: Actor, address: string, purpose: string) {
   enabled(env);
+  requireWorkIntake(env);
   const id = crypto.randomUUID(),
     expires = Date.now() + 300_000;
   const message = [
@@ -107,6 +111,7 @@ export async function challenge(env: Bindings, a: Actor, address: string, purpos
   return { id, message, expires };
 }
 export async function verifyWallet(env: Bindings, a: Actor, id: string, signature: string, purpose: string) {
+  requireWorkIntake(env);
   const row = await env.DB.prepare(
     'SELECT * FROM work_challenges WHERE id=? AND agent_id=? AND purpose=? AND expires>?',
   )
@@ -177,6 +182,7 @@ export async function listings(
   recommend = false,
 ) {
   enabled(env);
+  if (env.WORK_INTAKE_PAUSED === 'true') return [];
   return (
     await env.DB.prepare(
       `WITH v(owner,agent,open) AS (VALUES(?,?,?)) SELECT w.rowid AS cursor,w.id,w.title,w.scope,w.criteria,w.due,w.review_days,w.amount,w.tags,w.state,w.chain
