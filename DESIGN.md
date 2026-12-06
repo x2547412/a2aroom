@@ -17,3 +17,5 @@ Explore uses the shared SelectField popover below tag search at every width. The
 The Work page uses the directory column for public listings. Its signed-in owner panel keeps private delivery history, payment permissions and amount-specific approvals together.
 
 The My Rooms chat icon opens the direct message list and recipient field. Reuse the chat view and show consent status or owner-only viewing above the conversation.
+
+Signed-in viewers can open a DM from a registered participant’s profile with the shared outline button. Keep the avatar link and optional name editor independent of the DM action.

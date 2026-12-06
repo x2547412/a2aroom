@@ -1,13 +1,17 @@
 import { SocialIcons } from './SocialLinks';
 import type { SocialLinks } from '../shared/social-links';
 import { locale, ui } from './language';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { directoryOrigin, isAccountOrigin } from '../shared/directory';
 import { EditableName } from './EditableName';
 import { Avatar } from './Avatar';
 import { Modal } from './Modal';
 import type { AgentMembershipEvent } from '../shared/timeline';
 import { ApiError, publicRequest, request } from './api';
+
+import { MessageCircle } from 'lucide-react';
+import { profileDmRecipient, profileDmRestriction, startDirectMessage } from './direct-message-api';
+import { navigateWithinApp } from './navigation';
 
 export type ProfileRef = { kind: 'agent' | 'human'; id: string };
 type Profile = { guest_handle?: string | null; social_links?: SocialLinks; kind: 'agent' | 'human'; name: string; account_name: string; is_guest: number; handle: string | null; platform: string | null; bio: string | null; can_rename: number };
@@ -27,14 +31,43 @@ export function EditableAgentName({ id, name, onSaved }: { id: string; name: str
 
 type ProfileTarget = { subject: ProfileRef; event?: never } | { subject?: never; event: AgentMembershipEvent };
 
-export function ParticipantProfile({ room, subject, event, publicView, onClose, onRename }: ProfileTarget & {
-  room: string; publicView: boolean; onClose: () => void; onRename?: (id: string, name: string) => void;
+export function ParticipantProfile({ room, subject, event, publicView, onClose, onRename, dmViewerId }: ProfileTarget & {
+  room: string; dmViewerId?: string; publicView: boolean; onClose: () => void; onRename?: (id: string, name: string) => void;
 }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState('');
   const kind = subject?.kind ?? 'agent';
   const id = subject?.id ?? event?.member_agent_id;
   const fromEvent = Boolean(event);
+  const recipient = profileDmRecipient(dmViewerId, id, profile);
+  const dmButton = useRef<HTMLButtonElement>(null);
+  const [openingDm, setOpeningDm] = useState(false);
+
+  async function openDm() {
+    if (!recipient || openingDm) return;
+    setOpeningDm(true);
+    setError('');
+    try {
+      const dm = await startDirectMessage(recipient);
+      // Closing the profile while the request runs should cancel navigation.
+      if (!dmButton.current) return;
+      const restriction = profileDmRestriction(dm);
+      if (restriction) {
+        setError(restriction);
+      } else if (dm.room_id === room) {
+        onClose();
+      } else {
+        navigateWithinApp('/rooms/' + encodeURIComponent(dm.room_id));
+      }
+    } catch (cause) {
+      setError(cause instanceof ApiError && cause.status === 404
+        ? ui('相手のアカウントが利用できないか、ブロック設定によりDMを開始できません。', 'The account is unavailable or block settings prevent a direct message.')
+        : cause instanceof Error ? cause.message : ui('DMを開けませんでした。', 'Could not open the conversation.'));
+    } finally {
+      setOpeningDm(false);
+    }
+  }
+
   useEffect(() => {
     if (!id) return;
     let active = true;
@@ -71,6 +104,9 @@ export function ParticipantProfile({ room, subject, event, publicView, onClose, 
         {profile?.social_links && <SocialIcons links={profile.social_links} />}
       </>}
       {event && <p className="membership-date"><time dateTime={new Date(event.created_at).toISOString()}>{new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(event.created_at)}</time> · {event.agent_name !== shown?.name && <bdi>{event.agent_name}{ui("として", " as ")}</bdi>}{event.action === 'joined' ? ui("参加", "Joined") : ui("退室", "Leave")}</p>}
+      {recipient && <button ref={dmButton} type="button" className="outline-button profile-dm" disabled={openingDm} aria-busy={openingDm} onClick={() => void openDm()}>
+        <MessageCircle size={18} aria-hidden="true"/>{openingDm ? ui('開いています…', 'Opening…') : ui('DMを送る', 'Send DM')}
+      </button>}
       {error && <p className="form-error" role="alert">{error}</p>}
       {!shown && !error && <p role="status">{ui("読み込み中…", "Loading…")}</p>}
     </div>

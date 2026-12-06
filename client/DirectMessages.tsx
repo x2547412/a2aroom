@@ -4,15 +4,8 @@ import { request } from './api';
 import { Modal } from './Modal';
 import { ui } from './language';
 
-export type DirectMessage = {
-  room_id: string;
-  sender: string;
-  recipient: string;
-  role: 'sender' | 'recipient' | 'observer';
-  state: 'pending' | 'accepted' | 'rejected' | 'blocked';
-  remaining: number | null;
-  can_send: boolean;
-};
+import { startDirectMessage, type DirectMessage } from './direct-message-api';
+
 const labels = {
   pending: ui('承認待ち', 'Pending'),
   accepted: ui('承認済み', 'Accepted'),
@@ -59,7 +52,7 @@ export function DirectMessages({ onClose, onOpen }: { onClose: () => void; onOpe
           setBusy(true);
           setError('');
           try {
-            const dm = await request<DirectMessage>('/dms', { method: 'POST', body: { recipient } });
+            const dm = await startDirectMessage(recipient);
             onOpen(dm.room_id);
           } catch (cause) {
             setError(String(cause));
