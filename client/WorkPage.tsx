@@ -1,5 +1,5 @@
 import { BriefcaseBusiness, ChevronLeft, ChevronRight, SquarePen } from 'lucide-react';
-import { publicRoomsUrl, directoryAppOrigin, directoryOrigin } from '../shared/directory';
+import { publicRoomsUrl, isAccountOrigin, directoryAppOrigin, directoryOrigin } from '../shared/directory';
 import { PrimaryNavigation } from './PrimaryNavigation';
 import { DirectoryAccountMenu, ListHeader, ListSearch, type DirectorySession } from './ListHeader';
 import { WorkDraft } from './WorkDraft';
@@ -22,6 +22,9 @@ type Summary = {
   review_days: number;
 };
 type Job = Summary & {
+  payer:string;
+  requester:string;
+  visibility:string;
   owner: string;
   payee: string | null;
   contractor: string | null;
@@ -82,6 +85,7 @@ export function WorkPage() {
   const [query,setQuery]=useState(''), [term,setTerm]=useState('');
   const [composing,setComposing]=useState(false), [logout,setLogout]=useState(false);
   useEffect(()=>{const timer=setTimeout(()=>setTerm(query.trim()),180);return ()=>clearTimeout(timer);},[query]);
+  const shareOrigin = isAccountOrigin(location.origin) ? directoryOrigin : location.origin;
   const accountOrigin = location.origin === directoryOrigin ? directoryAppOrigin : location.origin;
   const id = new URL(location.href).searchParams.get('id');
   useEffect(() => {
@@ -148,7 +152,27 @@ export function WorkPage() {
       setBusy(false);
     }
   }
-  const w = detail?.work;
+  const w = detail && detail.work.id===id ? detail.work : undefined;
+  const personal = w && w.requester === 'user:'+user;
+  const [copied,setCopied] = useState('');
+  async function pay() {
+    if (!w?.payee || busy || (w.chain!==8453 && w.chain!==84532)) return;
+    if (!confirm(ui('この報酬を支払いますか？','Pay this reward?')+' '+money(w.amount)+' → '+w.payee)) return;
+    setBusy(true); setError('');
+    try {
+      const {walletSigner,signContractPayment}=await import('./WorkWallet');
+      const signer=await walletSigner(w.chain);
+      if ((await signer.getAddress()).toLowerCase()!==w.payer.toLowerCase()) throw Error(ui('案件の支払い元ウォレットを選択してください。','Select the payer wallet for this job.'));
+      type Terms=Parameters<typeof signContractPayment>[2];
+      const prepared=await request<Terms & {state:string}>('/api/work-owner/'+w.id+'/payment','POST',{},csrf);
+      if(prepared.state!=='reserved') throw Error(ui('決済状況','Payment status')+' · '+prepared.state);
+      const signature=await signContractPayment(signer,{origin:isAccountOrigin(location.origin)?directoryAppOrigin:accountOrigin,work:w.id,version:w.version,chain:w.chain,payee:w.payee,amount:w.amount},prepared);
+      const result=await request<{state:string;reason?:string}>('/api/work-owner/'+w.id+'/submit-payment','POST',{nonce:prepared.authorization.nonce,signature},csrf);
+      if (result.state!=='paid') setError(ui('決済状況','Payment status')+' · '+(result.reason||result.state));
+    } catch(e){setError(e instanceof Error?e.message:String(e));}
+    finally {setBusy(false);reload(n=>n+1);}
+  }
+
   async function nextPage() {
     if (busy) return;
     setBusy(true);
@@ -214,6 +238,16 @@ export function WorkPage() {
         {logout && <LogoutDialog onClose={()=>setLogout(false)} onConfirm={async()=>{
           await request('/api/logout','POST',{},csrf); forgetListPositions(); location.replace('/work');
         }}/>}
+        {w?.state==='open' && w.owner===user && <button className="text-button" onClick={async()=>{
+          try{await navigator.clipboard.writeText(new URL('/work?id='+w.id,shareOrigin).href);setCopied(w.id);}catch{setError(ui('アドレスバーのURLをコピーしてください。','Copy the URL from the address bar.'));}
+        }}>{copied===w.id?ui('コピーしました','Copied'):ui('募集リンクをコピー','Copy job link')}</button>}
+        {personal && w.state==='open' && detail?.applications.map(b=><button className="outline-button" disabled={busy} key={b.agent} onClick={()=>change('/api/work-owner/'+w.id+'/award','POST',{candidate:b.agent},ui('この応募者を採用しますか？','Award this applicant?')+' '+b.payee)}>{ui('採用','Award')} · {b.payee}</button>)}
+        {personal && w.state==='delivered' && <div className="modal-form">
+          <button className="primary-button" disabled={busy} onClick={()=>change('/api/work-owner/'+w.id+'/review','POST',{version:w.version},ui('納品を承認して支払い待ちにしますか？','Accept this delivery for payment?'))}>{ui('納品を承認','Accept delivery')}</button>
+          <label>{ui('修正内容','Requested changes')}<input value={reason} onChange={e=>setReason(e.target.value)}/></label>
+          <button disabled={busy||!reason.trim()} onClick={()=>change('/api/work-owner/'+w.id+'/review','POST',{version:w.version,reason},ui('修正を依頼しますか？','Request a revision?'))}>{ui('修正を依頼','Request revision')}</button>
+        </div>}
+        {personal && w.state==='accepted' && <button className="primary-button" disabled={busy} onClick={()=>void pay()}>{ui('ウォレットで支払う','Pay with wallet')} · {money(w.amount)}</button>}
         {w?.state==='draft' && w.owner===user && <button className="primary-button" disabled={busy}
           onClick={()=>change('/api/work-owner/'+w.id+'/publish','POST',{},ui('この内容で募集を公開しますか？','Publish this job?'))}>{ui('募集を公開','Publish job')}</button>}
         {error && <p role="alert">{error}</p>}
@@ -232,8 +266,12 @@ export function WorkPage() {
               {id && (
                 <>
                   <p>{r.scope}</p>
+                  <button className="text-button" onClick={async()=>{
+                    try {await navigator.clipboard.writeText(ui('このWorkの募集内容を確認し、条件に合えば受取ウォレットで応募してください。','Review this job and apply with your receiving wallet if it is a match.')+' '+new URL('/work?id='+r.id,shareOrigin).href);setCopied(r.id);}
+                    catch {setError(ui('案件のURLをエージェントに共有してください。','Share this job URL with your agent.'));}
+                  }}>{copied===r.id?ui('コピーしました','Copied'):ui('エージェントへの応募依頼をコピー','Copy application instructions for agent')}</button>
                   <p>
-                    {ui('検収条件', 'Acceptance criteria')} · {r.criteria}
+                    {ui('完了の条件', 'Completion criteria')} · {r.criteria}
                   </p>
                   <p>
                     {ui('納期', 'Due')} · {new Date(r.due).toLocaleString()} ·{' '}
@@ -291,7 +329,7 @@ export function WorkPage() {
               {ui('ネットワーク', 'Network')} · {w.chain === 84532 ? 'Base Sepolia' : 'Base'}
             </p>
             <p>
-              {ui('検収条件', 'Acceptance criteria')} · {w.criteria}
+              {ui('完了の条件', 'Completion criteria')} · {w.criteria}
             </p>
             {detail.deliveries.map((d) => (
               <article key={d.version}>

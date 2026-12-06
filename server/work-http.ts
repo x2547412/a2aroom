@@ -1,9 +1,9 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { getSession, enforceIpRate } from './security';
-import { addressSchema, amountSchema, details, enabled, listings, order, ownerParty, reject } from './work-data';
-import { act, draft, draftFields, fileData } from './work-orders';
-import { approve, settle } from './work-payments';
+import { challenge, verifyWallet, ownerActor, network, addressSchema, amountSchema, details, enabled, listings, order, ownerParty, reject } from './work-data';
+import { award, review, act, draft, draftFields, fileData } from './work-orders';
+import { reserve, byNonce, approve, settle } from './work-payments';
 import { signatureSchema } from './work-provider';
 import type { Bindings, Session, User } from './types';
 
@@ -63,20 +63,51 @@ ownerWork.get('/', async (c) => {
     ).results,
   });
 });
-ownerWork.get('/draft-options', async c => {
-  const options = await c.env.DB.prepare(`SELECT a.id AS agent, a.name AS agent_name, r.id AS room, r.name AS room_name
-    FROM agents a JOIN work_permissions p ON p.agent_id=a.id JOIN work_wallets w ON w.agent_id=a.id
-    JOIN room_members m ON m.agent_id=a.id AND m.user_id=a.owner_id JOIN rooms r ON r.id=m.room_id
-    WHERE a.owner_id=? AND a.deleted_at IS NULL AND r.is_dm=0 ORDER BY a.name,r.name`)
-    .bind(c.get('user').id).all();
-  return c.json({options:options.results});
+ownerWork.get('/wallet', async c => {
+  const id = c.get('user').id;
+  const address = await c.env.DB.prepare('SELECT address FROM work_owner_wallets WHERE owner=?').bind(id).first<string>('address');
+  const agents = await c.env.DB.prepare(`SELECT a.id,a.name,w.address,
+    EXISTS(SELECT 1 FROM work_permissions p WHERE p.agent_id=a.id) AS enabled
+    FROM agents a LEFT JOIN work_wallets w ON w.agent_id=a.id WHERE a.owner_id=? AND a.deleted_at IS NULL ORDER BY a.name`).bind(id).all();
+  return c.json({address, agents:agents.results, chain:network(c.env).chain});
+});
+ownerWork.post('/wallet/challenge', async c => {
+  const address=addressSchema.safeParse((await c.req.json().catch(()=>null))?.address);
+  if (!address.success) reject('INVALID_ADDRESS',400);
+  return c.json(await challenge(c.env,ownerActor(c.get('user').id),address.data,'personal-wallet'));
+});
+ownerWork.put('/wallet', async c => {
+  const input=z.object({challenge_id:z.string().uuid(),signature:signatureSchema}).safeParse(await c.req.json().catch(()=>null));
+  if (!input.success) reject('INVALID_WALLET_PROOF',400);
+  const actor=ownerActor(c.get('user').id);
+  const address=await verifyWallet(c.env,actor,input.data.challenge_id,input.data.signature,'personal-wallet');
+  await c.env.DB.prepare('INSERT INTO work_owner_wallets(owner,address) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET address=excluded.address')
+    .bind(actor.owner,address).run();
+  return c.json({address});
 });
 ownerWork.post('/drafts', async c => {
-  const input = z.object({...draftFields,agent:z.string().min(1),title:draftFields.title.unwrap(),scope:draftFields.scope.unwrap()})
-    .safeParse(await c.req.json().catch(()=>null));
+  const input=z.object({...draftFields,title:draftFields.title.unwrap(),scope:draftFields.scope.unwrap(),
+    room:z.never().optional(),source:z.never().optional(),agent:z.never().optional()}).strict().safeParse(await c.req.json().catch(()=>null));
   if (!input.success) reject('INVALID_TERMS',400);
-  const result=await draft(c.env,{owner:c.get('user').id,agent:input.data.agent,guest:false},input.data);
-  return c.json(result,201);
+  return c.json(await draft(c.env,ownerActor(c.get('user').id),input.data),201);
+});
+ownerWork.post('/:id/award',async c=>{
+  const candidate=z.string().min(1).safeParse((await c.req.json().catch(()=>null))?.candidate);
+  if (!candidate.success) reject('INVALID_CANDIDATE',400);
+  return c.json(await award(c.env,ownerActor(c.get('user').id),await order(c.env,c.req.param('id')),candidate.data));
+});
+ownerWork.post('/:id/review',async c=>{
+  const input=z.object({version:z.number().int().positive(),reason:z.string().trim().min(1).max(1200).optional()}).safeParse(await c.req.json().catch(()=>null));
+  if (!input.success) reject('INVALID_REVIEW',400);
+  return c.json(await review(c.env,ownerActor(c.get('user').id),await order(c.env,c.req.param('id')),input.data.version,input.data.reason));
+});
+ownerWork.post('/:id/payment',async c=>c.json(await reserve(c.env,ownerActor(c.get('user').id),c.req.param('id'))));
+ownerWork.post('/:id/submit-payment',async c=>{
+  const input=z.object({nonce:z.string().regex(/^0x[0-9a-f]{64}$/),signature:signatureSchema}).safeParse(await c.req.json().catch(()=>null));
+  if (!input.success) reject('INVALID_SIGNATURE_FORMAT',400);
+  const w=await order(c.env,c.req.param('id'));
+  if (w.requester!==ownerActor(c.get('user').id).agent || (await byNonce(c.env,input.data.nonce)).work!==w.id) reject('PAYMENT_UNAVAILABLE',403);
+  return c.json(await settle(c.env,input.data.nonce,input.data.signature));
 });
 ownerWork.post('/:id/publish', async c => {
   const user = c.get('user').id;

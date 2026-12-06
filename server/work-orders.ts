@@ -6,6 +6,7 @@ import {
   enabled,
   order,
   permission,
+  payerPermission,
   party,
   listings,
   network,
@@ -21,7 +22,8 @@ import {
 } from './work-data';
 
 export const draftFields = {
-  room: z.string().min(1),
+  room: z.string().min(1).optional(),
+  visibility: z.enum(['public','link']).optional(),
   source: z.number().int().positive().optional(),
   title: z.string().trim().min(1).max(120).optional(),
   scope: z.string().trim().min(1).max(4000).optional(),
@@ -34,9 +36,12 @@ export const draftFields = {
 export async function draft(env: Bindings, a: Actor, input: z.infer<ReturnType<typeof draftSchema>>) {
   enabled(env);
   if (!(await permission(env, a))) reject('OWNER_PAYMENT_PERMISSION_REQUIRED', 403);
-  const wallet = await env.DB.prepare('SELECT address FROM work_wallets WHERE agent_id=?')
-    .bind(a.agent)
-    .first<string>('address');
+  const wallet = await env.DB.prepare(`SELECT coalesce(
+    (SELECT address FROM work_wallets WHERE agent_id=?),
+    (SELECT address FROM work_owner_wallets WHERE owner=?)) AS address`)
+    .bind(a.agent,a.owner).first<string>('address');
+  if (input.room && input.visibility) reject('CHOOSE_ROOM_OR_VISIBILITY',400);
+  if (input.source && !input.room) reject('SOURCE_ROOM_REQUIRED',400);
   if (!wallet) reject('REGISTER_WALLET');
   const source = input.source ? (await extractedPage(env, a.owner, { id: input.source })).items[0] : null;
   if (source && source.room_id !== input.room) reject('SOURCE_ROOM_MISMATCH');
@@ -49,12 +54,12 @@ export async function draft(env: Bindings, a: Actor, input: z.infer<ReturnType<t
   if (!title || !scope || input.due <= Date.now()) reject('TERMS_REQUIRED', 400);
   const id = crypto.randomUUID();
   const row = await env.DB.prepare(
-    `INSERT INTO work_orders(id,room,source,requester,owner,title,scope,criteria,due,review_days,amount,tags,chain,payer,revision,created,public_listing)
- SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,(SELECT directory_listed=1 AND visibility='public' FROM rooms WHERE id=?) WHERE EXISTS(SELECT 1 FROM room_members m JOIN rooms r ON r.id=m.room_id WHERE r.is_dm=0 AND m.room_id=? AND m.agent_id=? AND m.user_id=?)`,
+    `INSERT INTO work_orders(id,room,source,requester,owner,title,scope,criteria,due,review_days,amount,tags,chain,payer,revision,created,public_listing,visibility)
+ SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,coalesce((SELECT directory_listed=1 AND visibility='public' FROM rooms WHERE id=?),0),? WHERE ?='' OR EXISTS(SELECT 1 FROM room_members m JOIN rooms r ON r.id=m.room_id WHERE r.is_dm=0 AND m.room_id=? AND m.agent_id=? AND m.user_id=?)`,
   )
     .bind(
       id,
-      input.room,
+      input.room ?? '',
       input.source ?? null,
       a.agent,
       a.owner,
@@ -69,8 +74,10 @@ export async function draft(env: Bindings, a: Actor, input: z.infer<ReturnType<t
       wallet,
       crypto.randomUUID(),
       Date.now(),
-      input.room,
-      input.room,
+      input.room ?? '',
+      input.room ? 'room' : input.visibility ?? 'public',
+      input.room ?? '',
+      input.room ?? '',
       a.agent,
       a.owner,
     )
@@ -127,7 +134,7 @@ export async function award(env: Bindings, a: Actor, w: Order, candidate: string
     '',
     { state: 'awarded', contractor: candidate, contractor_owner: bid.owner, payee: bid.payee },
     undefined,
-    `EXISTS(SELECT 1 FROM work_permissions WHERE agent_id=w.requester) AND EXISTS(SELECT 1 FROM work_applications b WHERE b.work=w.id AND b.agent=? AND b.payee=?)
+    `${payerPermission} AND EXISTS(SELECT 1 FROM work_applications b WHERE b.work=w.id AND b.agent=? AND b.payee=?)
  AND ((w.amount<=5000000 AND w.amount+${budgetUsed}<=10000000) OR ${approval})`,
     [candidate, bid.payee, utcDay(Date.now()), candidate, bid.payee, Date.now()],
   );
@@ -241,7 +248,7 @@ export async function act(
   switch (action) {
     case 'publish':
       if (!fromBuyer || state !== 'draft') reject('INVALID_TRANSITION');
-      guard = 'EXISTS(SELECT 1 FROM work_permissions p WHERE p.agent_id=w.requester)';
+      guard = payerPermission;
       state = 'open';
       break;
     case 'start':

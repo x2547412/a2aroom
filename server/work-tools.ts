@@ -248,7 +248,7 @@ export function registerWork(server: McpServer, env: Bindings, a: Actor, req: Re
     'draft_work',
     {
       description:
-        'Draft a fixed-price job manually or using a visible AI topic. Supply explicit terms, deadline (Unix milliseconds) and integer micro-USDC.',
+        'Create standalone work with visibility public or link. Omit room for standalone work. Only pass room for a room-scoped job. Draft a fixed-price job manually or using a visible AI topic. Supply explicit terms, deadline (Unix milliseconds) and integer micro-USDC.',
       inputSchema: draftFields,
     },
     (args) => write(() => draft(env, a, args)),

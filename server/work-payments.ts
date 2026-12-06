@@ -1,5 +1,5 @@
 import { hexlify, randomBytes } from 'ethers';
-import { order, network, reject, permission, utcDay, budgetUsed, type Actor, type Order } from './work-data';
+import { payerPermission, order, network, reject, permission, utcDay, budgetUsed, type Actor, type Order } from './work-data';
 import { remoteProvider, signedRequest, terms, type Attempt, type Facilitator } from './work-provider';
 import type { Bindings } from './types';
 
@@ -76,7 +76,7 @@ export async function reserve(env: Bindings, a: Actor, id: string, provider: Fac
       .prepare(
         `INSERT OR IGNORE INTO work_attempts(nonce,work,owner,amount,state,created,valid_before,from_block)
  SELECT ?,w.id,w.owner,w.amount,'reserved',?,?,? FROM work_orders w WHERE w.id=? AND w.state='accepted'
- AND EXISTS(SELECT 1 FROM work_permissions p WHERE p.agent_id=w.requester)
+ AND ${payerPermission}
  AND (w.amount<=5000000 OR ${paymentGrant})
  AND (w.amount+${budgetUsed}<=10000000 OR ${paymentGrant} OR ${dailyGrant})`,
       )
@@ -176,7 +176,7 @@ export async function settle(
   // Persist uncertainty before the first state-changing network call.
   const claimed = await env.DB.prepare(
     `UPDATE work_attempts SET state='unknown',failure=NULL WHERE nonce=? AND state='reserved' AND failure IS NOT 'signature_declined'
- AND EXISTS(SELECT 1 FROM work_orders w JOIN work_permissions p ON p.agent_id=w.requester WHERE w.id=work_attempts.work AND w.state='accepted')`,
+ AND EXISTS(SELECT 1 FROM work_orders w WHERE ${payerPermission} AND w.id=work_attempts.work AND w.state='accepted')`,
   )
     .bind(nonce)
     .run();

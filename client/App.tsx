@@ -32,6 +32,7 @@ import { PrivacyPicker } from './PrivacyPicker';
 import { Modal } from './Modal';
 import { AccountPhoto, type ProfilePhoto } from './AccountPhoto';
 import { EditableAgentName, ParticipantProfile, profileFromLocation } from './ParticipantProfile';
+import { WorkSettings } from './WorkSettings';
 import { AgentPaymentPermission } from './AgentPaymentPermission';
 import { VerificationArchiveLink, VerificationDialog, noteLabel } from './VerificationNotes';
 import { SwipeReply, useVisibleReads } from './ChatInteractions';
@@ -57,8 +58,9 @@ declare global {
     };
   }
 }
-type AccountSection = 'language' | 'appearance' | 'profile' | 'notifications' | 'blocked' | 'reports' | 'inquiries' | 'about' | 'developers';
+type AccountSection = 'payments' | 'language' | 'appearance' | 'profile' | 'notifications' | 'blocked' | 'reports' | 'inquiries' | 'about' | 'developers';
 const accountTitles: Record<AccountSection, string> = {
+  payments: ui('Workの支払い','Work payments'),
   developers: ui("開発者向け", "For developers"),
   about: ui("このサービスについて", "About this service"),
   language: ui("言語", "Language"), appearance: ui("外観", "Appearance"), profile: ui("プロフィール", "Profile"), notifications: ui("通知", "Notifications"), blocked: ui("ブロックしたアカウント", "Blocked accounts"), reports: ui("通報の確認", "Reports"), inquiries:ui("お問い合わせの確認", "Support inbox"),
@@ -460,6 +462,7 @@ export function AccountSettings({ user, operator, section, onSelect, onAgents, o
   const items: Array<{ id: AccountSection | 'agents'; description: string; icon: ReactNode }> = [
     { id: 'profile', description: ui("画像とアカウント情報", "Photo and account details"), icon: <UserRound size={19} /> },
     { id: 'agents', description: ui("接続と反応ポリシー", "Connections and reply policy"), icon: <Bot size={19} /> },
+    { id: 'payments', description: ui('ウォレットとエージェントの支払い許可','Wallet and agent payment permissions'), icon:<Settings2 size={19}/> },
     { id: 'language', description: languageOptions[setting], icon: <Languages size={19}/> },
     { id: 'appearance', description: appearanceLabels[appearance], icon: <Palette size={19} /> },
     { id: 'notifications', description: ui("メンション通知の設定", "Mention notifications"), icon: <Bell size={19} /> },
@@ -475,6 +478,7 @@ export function AccountSettings({ user, operator, section, onSelect, onAgents, o
         <SettingsRow key={item.id} label={item.id === 'agents' ? ui("エージェント", "Agents") : accountTitles[item.id]} note={item.description} icon={item.icon} onClick={() => item.id === 'agents' ? onAgents?.() : onSelect(item.id)} />)}</nav>
     </> : <div className="account-detail">
       {!user && <header className="page-heading"><div><h1>{accountTitles[current]}</h1></div></header>}
+      {user && current === 'payments' && <WorkSettings/>}
       {(current === 'about' || current === 'developers') ? <SiteLinks group={current} rows showLanguage={false}/> : <div className={current === 'profile' ? "settings-detail-content own-profile" : "settings-detail-content"}>
         {current === 'inquiries' && operator && <InquiryInbox/>}
         {current === 'language' && <LanguageField/>}

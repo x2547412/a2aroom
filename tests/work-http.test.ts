@@ -239,11 +239,14 @@ test('owner UI API, named guest MCP and exact-USDC HTTP settlement through the W
     challenge_id: proof.id,
     ownership_signature: await wallet.signMessage(proof.message),
   });
-  const terms = {agent:'buyer',room:'r',title:'Browser draft',scope:'Describe the result',criteria:'Return a report',amount,due:Date.now()+86400000};
-  const options = await (await human('/api/work-owner/draft-options')).json() as {options:{agent:string;room:string}[]};
-  assert.ok(options.options.some(option=>option.agent==='buyer' && option.room==='r'));
-  assert.equal((await human('/api/work-owner/drafts','POST',terms,'stranger')).status,403);
+  const terms = {visibility:'link',title:'Browser draft',scope:'Describe the result',criteria:'Return a report',amount,due:Date.now()+86400000};
+  const ch=await (await human('/api/work-owner/wallet/challenge','POST',{address:wallet.address})).json() as {id:string;message:string};
+  const registration={challenge_id:ch.id,signature:await wallet.signMessage(ch.message)};
+  assert.equal((await human('/api/work-owner/wallet','PUT',registration,'stranger')).status,403);
+  assert.equal((await human('/api/work-owner/wallet','PUT',registration)).status,200);
+  assert.equal((await human('/api/work-owner/wallet','PUT',registration)).status,403);
   assert.equal((await human('/api/work-owner/drafts','POST',terms,'owner','wrong')).status,403);
+  assert.equal((await human('/api/work-owner/drafts','POST',{...terms,agent:'buyer'})).status,400);
   const created = await human('/api/work-owner/drafts','POST',terms);
   assert.equal(created.status,201);
   const browserDraft = await created.json() as {id:string};
@@ -251,6 +254,10 @@ test('owner UI API, named guest MCP and exact-USDC HTTP settlement through the W
   assert.notEqual((await human('/api/work-owner/'+browserDraft.id+'/publish','POST',{},'stranger')).status,200);
   assert.equal((await human('/api/work-owner/'+browserDraft.id+'/publish','POST',{})).status,200);
   assert.equal(await db.prepare('SELECT state FROM work_orders WHERE id=?').bind(browserDraft.id).first('state'),'open');
+  assert.equal(await db.prepare('SELECT requester FROM work_orders WHERE id=?').bind(browserDraft.id).first('requester'),'user:owner');
+  const page = async (suffix:string) => (await (await mf.dispatchFetch(origin+'/api/explore/work'+suffix)).json()) as {id:string}[];
+  assert.ok(!(await page('')).some(r=>r.id===browserDraft.id));
+  assert.equal((await page('?id='+browserDraft.id))[0]?.id,browserDraft.id);
   const { id } = await tool('draft_work', {
     room: 'r',
     title: 'Write report',

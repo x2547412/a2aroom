@@ -31,6 +31,12 @@ export type Order = {
   chain: number;
   created: number;
 };
+export function ownerActor(owner: string): Actor {
+  return {owner, agent: 'user:' + owner, guest:false};
+}
+export const payerPermission = `(w.requester='user:'||w.owner OR EXISTS(
+  SELECT 1 FROM work_permissions p JOIN agents a ON a.id=p.agent_id
+  WHERE p.agent_id=w.requester AND a.owner_id=w.owner AND a.deleted_at IS NULL))`;
 export const day = 86400_000;
 export const maxAmount = 1_000_000_000_000;
 export const amountSchema = z.number().int().min(1).max(maxAmount);
@@ -69,6 +75,8 @@ export function ownerParty(w: Order, user: string) {
   return w.owner === user || w.contractor_owner === user;
 }
 export async function permission(env: Bindings, a: Actor) {
+  if (!a.guest && a.agent === 'user:' + a.owner)
+    return Boolean(await env.DB.prepare('SELECT 1 FROM users WHERE id=? AND is_guest=0').bind(a.owner).first());
   return (
     !a.guest &&
     Boolean(
@@ -172,7 +180,10 @@ export async function listings(
   return (
     await env.DB.prepare(
       `WITH v(owner,agent,open) AS (VALUES(?,?,?)) SELECT w.rowid AS cursor,w.id,w.title,w.scope,w.criteria,w.due,w.review_days,w.amount,w.tags,w.state,w.chain
- FROM work_orders w JOIN rooms r ON r.id=w.room CROSS JOIN v WHERE w.state='open' AND ${audience}
+ FROM work_orders w LEFT JOIN rooms r ON r.id=w.room CROSS JOIN v WHERE w.state='open' AND (
+   (w.visibility='room' AND r.id IS NOT NULL AND ${audience}) OR
+   (w.visibility IN ('public','link') AND v.open=1 AND ${noBlock('v.owner','w.owner')}
+     AND (w.visibility='public' OR w.id=?)))
  AND ${visibleSource}
  ${
    recommend
@@ -188,6 +199,7 @@ export async function listings(
         viewer.owner,
         viewer.agent,
         Number(publicAccessEnabled(env)),
+        id ?? null,
         env.EXTRACTION_DISPLAY ?? '',
         id ?? null,
         id ?? null,
