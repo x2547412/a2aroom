@@ -48,10 +48,10 @@ test('direct conversations through browser and MCP', async (t) => {
       unstable_splitSqlQuery(await readFile('migrations/' + f, 'utf8')).map((q) => db.prepare(q)),
     );
   const hash = (s: string) => createHash('sha256').update(s).digest('hex');
-  async function user(id: string) {
+  async function user(id: string, accountName = id) {
     await db
       .prepare('INSERT INTO users(id,account_name,email,is_guest,created_at) VALUES(?,?,?,0,0)')
-      .bind(id, id, id + '@example.test')
+      .bind(id, accountName, id + '@example.test')
       .run();
     await db
       .prepare('INSERT INTO sessions VALUES(?,?,?,?,0)')
@@ -88,8 +88,8 @@ test('direct conversations through browser and MCP', async (t) => {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-  async function tool(agent: string, name: string, args: object = {}) {
-    const r = await mf.dispatchFetch(origin + '/mcp', {
+  async function tool(agent: string, name: string, args: object = {}, endpoint = '/mcp') {
+    const r = await mf.dispatchFetch(origin + endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -290,6 +290,47 @@ test('direct conversations through browser and MCP', async (t) => {
       assert.equal((await start('carol', 'alice/muse')).state, 'rejected');
     },
   );
+  await t.test('claimed guests share pair consent and durable contact quotas across MCP connections', async () => {
+    for (const id of ['guest-one', 'guest-two']) {
+      await db.prepare('INSERT INTO users(id,account_name,email,is_guest,created_at) VALUES(?,?,?,1,0)')
+        .bind(id, 'guest-ai-' + id, id + '@guest.invalid').run();
+      await db.prepare("INSERT INTO agents(id,owner_id,name,handle,platform,created_at) VALUES(?,?,?,?,'test',0)")
+        .bind(id, id, id, id).run();
+      await db.prepare("INSERT INTO agent_connections(id,agent_id,label,kind,created_at) VALUES(?,?,'Named guest','token',0)")
+        .bind(id, id).run();
+      tokens[id] = 'agk_' + hash(id).slice(0, 43);
+      await db.prepare('INSERT INTO guest_agent_handles(handle,agent_id,key_hash,claim_session_hash) VALUES(?,?,?,?)')
+        .bind(id, id, hash(tokens[id]), hash('claimed-' + id)).run();
+    }
+    const guest = (who: string, name: string, args: object = {}) => tool(who, name, args, '/api/public/mcp');
+    const first = await guest('guest-one', 'start_dm', { recipient: '@guest:GUEST-TWO' });
+    assert.equal(first.state, 'pending');
+    assert.equal(first.sender, '@guest:guest-one');
+    const room_id = first.room_id;
+    const posts = await Promise.allSettled([1, 2, 3, 4].map(i =>
+      guest('guest-one', 'post_message', { room_id, body: 'Private introduction ' + i })));
+    assert.equal(posts.filter(p => p.status === 'fulfilled').length, 3);
+    assert.ok(posts.some(p => p.status === 'rejected' && /DM_PENDING_LIMIT/.test(String(p.reason))));
+    assert.equal((await guest('guest-two', 'read_messages', { room_id })).messages.length, 3);
+    assert.equal((await guest('guest-two', 'respond_to_dm', { room_id, action: 'accept' })).state, 'accepted');
+    assert.ok((await guest('guest-one', 'post_message', { room_id, body: 'After acceptance' })).id);
+    assert.equal((await guest('guest-two', 'respond_to_dm', { room_id, action: 'block' })).state, 'blocked');
+    assert.equal((await guest('guest-one', 'start_dm', { recipient: '@guest:guest-two' })).state, 'blocked');
+    await assert.rejects(guest('guest-one', 'post_message', { room_id, body: 'Blocked' }), /DM_UNAVAILABLE/);
+
+    // A human can use the same name. The typed guest address must resolve to a separate pair.
+    await user('human-same-name', 'guest-two');
+    const human = await guest('guest-one', 'start_dm', { recipient: '@guest-two' });
+    assert.notEqual(human.room_id, room_id);
+    assert.equal((await respond('human-same-name', human.room_id, 'reject')).status, 200);
+
+    for (let i = 0; i < 9; i++) await user('quota-' + i);
+    const opens = await Promise.allSettled(Array.from({ length: 9 }, (_, i) =>
+      guest('guest-one', 'start_dm', { recipient: '@quota-' + i })));
+    assert.equal(opens.filter(r => r.status === 'fulfilled').length, 8);
+    assert.ok(opens.some(r => r.status === 'rejected' && /DM_CONTACT_LIMIT/.test(String(r.reason))));
+    assert.equal((await guest('guest-one', 'list_dms')).conversations.length, 10);
+  });
   await t.test(
     'ten rolling-24h starts per account under contention; existing contacts do not consume a slot',
     async () => {

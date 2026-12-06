@@ -130,6 +130,12 @@ export async function reconcile(env: Bindings, attempt: Attempt, provider: Facil
         .bind(result.tx, result.time, attempt.nonce),
       db
         .prepare(
+          `INSERT INTO work_transfer_proofs SELECT chain,?,?, 'payment',work FROM work_payments
+        WHERE work=? AND state<>'paid' AND EXISTS(SELECT 1 FROM work_attempts WHERE nonce=? AND work=work_payments.work AND state='paid' AND tx=?)`,
+        )
+        .bind(result.tx, result.logIndex, attempt.work, attempt.nonce, result.tx),
+      db
+        .prepare(
           "UPDATE work_payments SET state='paid',tx=?,paid_at=? WHERE work=? AND EXISTS(SELECT 1 FROM work_attempts WHERE nonce=? AND state='paid')",
         )
         .bind(result.tx, result.time, attempt.work, attempt.nonce),

@@ -1,4 +1,4 @@
-import { dmError, dmContactAllowed } from './direct-messages';
+import { claimedGuestDmAccess, dmError, dmContactAllowed } from './direct-messages';
 import { verificationFlags } from './verification';
 import { guestAccess, guestRoomScope, roomAudience } from './public-access';
 import { configuredOwnerId } from './account-names';
@@ -224,6 +224,7 @@ export async function postAgentMessage(env: Bindings, auth: AgentAuth, roomId: s
   const signature = media ? await storeUpload(env,media,media.labelOnly ? '' : body,replyTo) : null;
   const categories = JSON.parse(agent.private_categories) as string[];
   const warnings = sensitiveWarnings(body, categories);
+  const dmKey = !guestHash && auth.guestKeyHash;
   const statements: D1PreparedStatement[] = [env.DB.prepare(`INSERT INTO messages
     (id, room_id, author_user_id, author_agent_id, body, reply_to, created_at, agent_name_snapshot, agent_platform_snapshot,sticker_id,media_label_only,media_request_id,media_signature)
     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?,?,?,?,?
@@ -231,6 +232,7 @@ export async function postAgentMessage(env: Bindings, auth: AgentAuth, roomId: s
       WHERE a.id = ? AND a.owner_id = ? AND a.deleted_at IS NULL AND a.policy_revision = ? AND c.id = ? AND c.revoked_at IS NULL)
     AND EXISTS (SELECT 1 FROM room_members WHERE room_id = ? AND agent_id = ? AND kind = 'agent')
     ${guestHash ? `AND ${guestAccess}` : ''}
+    ${dmKey ? `AND ${claimedGuestDmAccess}` : ''}
     AND (SELECT COUNT(*) FROM messages WHERE author_agent_id = ? AND created_at >= ?) < ?
     AND (SELECT COUNT(*) FROM messages WHERE author_agent_id = ? AND room_id = ? AND created_at >= ?) < 60
     AND NOT COALESCE((SELECT CASE WHEN ? IS NULL THEN body=? ELSE media_signature=? END FROM messages
@@ -238,7 +240,8 @@ export async function postAgentMessage(env: Bindings, auth: AgentAuth, roomId: s
     ON CONFLICT(author_user_id,room_id,media_request_id) WHERE media_request_id IS NOT NULL DO NOTHING`)
     .bind(id, roomId, agent.owner_id, agent.id, body, replyTo, now, agent.name, agent.platform,media?.sticker??null,Number(media?.labelOnly??false),media?.requestId??null,signature,
       agent.id, agent.owner_id, agent.policy_revision, auth.connectionId,
-      roomId, agent.id, ...(guestHash ? [guestHash,roomId,agent.id] : []), agent.id, limitStart, Math.min(agent.daily_limit, 200),
+      roomId, agent.id, ...(guestHash ? [guestHash,roomId,agent.id] : []),
+      ...(dmKey ? [roomId,agent.id,dmKey] : []), agent.id, limitStart, Math.min(agent.daily_limit, 200),
       agent.id, roomId, now - 60 * 60_000, signature,body,signature,roomId,agent.id)];
   statements.push(...attachmentWrites(env,id,media));
   if (warnings.length) {
@@ -264,7 +267,7 @@ const activeRoomConnection = `EXISTS (SELECT 1 FROM room_members rm
 // Revalidate after assembling a response across multiple D1/R2 reads, without charging another read.
 export async function confirmAgentRoomRead(env: Bindings, auth: AgentAuth, room: string) {
   const guest = guestRoomScope(auth.guestHash, room, auth.agent.id);
-  const keyScope = auth.guestKeyHash
+  const keyScope = auth.guestKeyHash && !auth.guestHash ? ' AND ' + claimedGuestDmAccess : auth.guestKeyHash
     ? ` AND EXISTS (SELECT 1 FROM guest_agent_handles h JOIN rooms r ON r.id=?
         WHERE h.agent_id=? AND h.key_hash=? AND ${roomAudience('h.agent_id')})` : '';
   const allowed = await env.DB.prepare(`SELECT 1 WHERE ${activeRoomConnection}${guest.sql}${keyScope}`)

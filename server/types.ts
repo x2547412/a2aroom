@@ -14,6 +14,11 @@ export type Bindings = {
   WORK_ENABLED?: string;
   WORK_INTAKE_PAUSED?: string;
   WORK_SETTLE?: string;
+  WORK_REFUND_SETTLE?: string;
+  WORK_GUEST_REFUNDS?: string;
+  WORK_GUEST_MAX_FEE_MICRO_USD?: string;
+  WORK_GUEST_DAILY_FEE_MICRO_USD?: string;
+  WORK_GUEST_DAILY_ATTEMPTS?: string;
   WORK_CHAIN?: string;
   WORK_RPC_URL?: string;
   WORK_FACILITATOR_URL?: string;

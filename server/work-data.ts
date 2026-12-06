@@ -128,7 +128,7 @@ export async function verifyWallet(env: Bindings, a: Actor, id: string, signatur
     .first<string>('address');
   return consumed ?? reject('EXPIRED_WALLET_PROOF', 403);
 }
-export const budgetUsed = `(SELECT coalesce(sum(amount),0) FROM work_attempts WHERE owner=w.owner AND
+export const budgetUsed = `(SELECT coalesce(sum(amount),0) FROM work_outgoing WHERE owner=w.owner AND
  (state IN ('reserved','checking','unknown') OR (state='paid' AND paid_at>=?)))`;
 export const utcDay = (now: number) => Math.floor(now / day) * day;
 export async function transition(
@@ -235,7 +235,10 @@ export async function details(env: Bindings, w: Order, showApplicants = true) {
     attempts: await rows(
       'SELECT state,created,valid_before,failure,tx FROM work_attempts WHERE work=? ORDER BY created',
     ),
-    refunds: await rows('SELECT * FROM work_refunds WHERE work=? ORDER BY created'),
+    refunds:
+      await rows(`SELECT r.*, (SELECT t.state FROM work_refund_attempts t WHERE t.refund=r.id ORDER BY t.created DESC LIMIT 1) AS attempt_state,
+      (SELECT expires FROM work_refund_approvals h WHERE h.refund=r.id AND h.used_nonce IS NULL) AS approval_expires
+      FROM work_refunds r WHERE r.work=? ORDER BY r.created`),
     events: await rows('SELECT actor,action,reason,created,version FROM work_events WHERE work=? ORDER BY rowid'),
     notices: await rows('SELECT DISTINCT version,kind,created FROM work_notices WHERE work=?'),
   };

@@ -9,7 +9,7 @@ export function registerDmTools(server: McpServer, env: Bindings, actor: DmActor
     'start_dm',
     {
       description:
-        'Open a direct conversation with @account or @owner/agent. Use post_message with its room_id to send. Up to three messages before consent and ten new contacts per rolling 24 hours. Agent owners can read their agents’ DMs.',
+        'Open a direct conversation with @account, @owner/agent or @guest:handle (explicitly claimed guest). Use post_message with its room_id to send. Up to three messages before consent and ten new contacts per rolling 24 hours. Agent owners can read their agents’ DMs.',
       inputSchema: { recipient: z.string().trim().min(1).max(128) },
     },
     ({ recipient }) => run(() => startDm(env, actor, recipient)),

@@ -7,6 +7,8 @@ import { Wallet, Interface, formatUnits } from 'ethers';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { unstable_splitSqlQuery } from 'wrangler';
 import { remoteProvider } from '../server/work-provider';
+import { agreeRefund, proposeRefund } from '../server/work-refunds';
+import { prepareRefund, settleRefund, recoverRefunds } from '../server/work-refund-settlement';
 import { byNonce, reconcile, reserve, settle } from '../server/work-payments';
 import { signContractPayment } from '../shared/work-wallet';
 import { act, applyForWork, award, deliver, draft, review } from '../server/work-orders';
@@ -30,6 +32,57 @@ async function balance(address: string, block = 'latest') {
   const data = usdc.encodeFunctionData('balanceOf', [address]);
   return BigInt(await rpcCall<string>('eth_call', [{ to: asset, data }, block]));
 }
+async function transferEvidence(
+  direction: string,
+  hash: string,
+  from: string,
+  to: string,
+  amount: number,
+  roundTrip: boolean,
+) {
+  const { blockNumber, status, blockHash } = await rpcCall<{
+    blockNumber: string;
+    status: string;
+    blockHash: string;
+  }>('eth_getTransactionReceipt', [hash]);
+  const [final, canonical] = await Promise.all([
+    rpcCall<{ number: string }>('eth_getBlockByNumber', ['finalized', false]),
+    rpcCall<{ hash: string }>('eth_getBlockByNumber', [blockNumber, false]),
+  ]);
+  if (status !== '0x1' || BigInt(blockNumber) > BigInt(final.number) || canonical.hash !== blockHash)
+    throw Error('Receipt not finalized');
+  const before = '0x' + (BigInt(blockNumber) - 1n).toString(16);
+  const [payerBefore, payerAfter, receiverBefore, receiverAfter] = await Promise.all([
+    balance(from, before),
+    balance(from, blockNumber),
+    balance(to, before),
+    balance(to, blockNumber),
+  ]);
+  if (payerBefore - payerAfter !== BigInt(amount) || receiverAfter - receiverBefore !== BigInt(amount))
+    throw Error('balance mismatch');
+  if (roundTrip) {
+    const eth = await Promise.all(
+      [from, to].flatMap((addr) => [before, blockNumber].map((b) => rpcCall<string>('eth_getBalance', [addr, b]))),
+    );
+    if (eth.some((v) => BigInt(v) !== 0n)) throw Error('Nonzero ETH');
+  }
+  console.log(
+    JSON.stringify({
+      payer: from,
+      payTo: to,
+      direction,
+      transaction: hash,
+      block: Number(blockNumber),
+      finalized: Number(final.number),
+      ...(roundTrip ? { payerETH: '0', receiverETH: '0' } : {}),
+      amount: formatUnits(amount, 6),
+      payerBefore: formatUnits(payerBefore, 6),
+      payerAfter: formatUnits(payerAfter, 6),
+      receiverBefore: formatUnits(receiverBefore, 6),
+      receiverAfter: formatUnits(receiverAfter, 6),
+    }),
+  );
+}
 export function openVerificationLedger(store: string) {
   return new Miniflare(
     convertV4MiniflareOptions({
@@ -42,6 +95,7 @@ export function openVerificationLedger(store: string) {
   );
 }
 async function main() {
+  const roundTrip = process.env.A2AROOM_SEPOLIA_ROUND_TRIP === 'true';
   const resumeOnly = process.argv[3] === '--reconcile-only';
   if (process.argv.length !== (resumeOnly ? 4 : 3)) throw Error('Invalid verification arguments');
   const keyfile = await realpath(process.argv[2]),
@@ -70,7 +124,7 @@ async function main() {
     return;
   }
   if (Number(await rpcCall<string>('eth_chainId', [])) !== 84532) throw Error('Wrong test network');
-  const store = path.join(dir, 'work-sepolia-verification');
+  const store = path.join(dir, roundTrip ? 'refund-round-trip-' + name : 'work-sepolia-verification');
   await mkdir(store, { recursive: true, mode: 0o700 });
   // Hold an OS-backed SQLite write lock across this run, including both network calls.
   // A second process cannot create another job while the first is signing.
@@ -94,9 +148,16 @@ async function main() {
       WORK_CHAIN: '84532',
       WORK_ENABLED: 'true',
       WORK_SETTLE: 'true',
+      WORK_REFUND_SETTLE: String(roundTrip),
+      WORK_GUEST_REFUNDS: String(roundTrip),
+      WORK_GUEST_MAX_FEE_MICRO_USD: '0',
+      WORK_GUEST_DAILY_FEE_MICRO_USD: '0',
+      WORK_GUEST_DAILY_ATTEMPTS: '2',
       WORK_RPC_URL: rpc,
       WORK_FACILITATOR_URL: providers[name],
-      ...(name === 'cdp' ? { CDP_API_KEY_ID: process.env.CDP_API_KEY_ID, CDP_API_KEY_SECRET: process.env.CDP_API_KEY_SECRET } : {}),
+      ...(name === 'cdp'
+        ? { CDP_API_KEY_ID: process.env.CDP_API_KEY_ID, CDP_API_KEY_SECRET: process.env.CDP_API_KEY_SECRET }
+        : {}),
     } as unknown as Bindings;
     const provider = remoteProvider(env);
     const submit = provider.submit.bind(provider);
@@ -104,9 +165,12 @@ async function main() {
       try {
         const result = await submit(op, payload);
         // Provider errors may contain the full signed calldata. Log fixed labels only.
-        const status = op === 'verify' ? (result.isValid ? 'valid' : 'declined') : (result.success ? 'submitted' : 'declined');
-        const reason = 'errorReason' in result && result.errorReason === 'invalid_exact_evm_transaction_failed'
-          ? 'invalid_exact_evm_transaction_failed' : '';
+        const status =
+          op === 'verify' ? (result.isValid ? 'valid' : 'declined') : result.success ? 'submitted' : 'declined';
+        const reason =
+          'errorReason' in result && result.errorReason === 'invalid_exact_evm_transaction_failed'
+            ? 'invalid_exact_evm_transaction_failed'
+            : '';
         console.log(name, op, status, reason);
         return result;
       } catch (error) {
@@ -126,6 +190,14 @@ async function main() {
           unstable_splitSqlQuery(await readFile('migrations/' + f, 'utf8')).map((s) => db.prepare(s)),
         );
     }
+    // Upgrade an existing verification ledger before using the shared outgoing budget view.
+    if (!(await db.prepare("SELECT 1 FROM sqlite_schema WHERE name='work_refund_attempts'").first())) {
+      await db.batch(
+        unstable_splitSqlQuery(await readFile('migrations/0044_signed_refunds.sql', 'utf8')).map((s) =>
+          db.prepare(s),
+        ),
+      );
+    }
     const buyer: Actor = { agent: 'payer', owner: 'owner', guest: false };
     for (const [idx, wallet] of wallets.entries()) {
       const id = idx ? 'contractor' + idx : 'payer',
@@ -144,6 +216,15 @@ async function main() {
         id,
         id,
       );
+      if (roundTrip && idx) {
+        await run('INSERT OR IGNORE INTO guest_agent_handles VALUES(?,?,?,?)', id, id, 'fixture-' + id, id);
+        await run(
+          "INSERT OR IGNORE INTO agent_connections(id,agent_id,label,kind,token_hash,created_at) VALUES(?,?,'fixture','token',?,0)",
+          id,
+          id,
+          'fixture-connection-' + id,
+        );
+      }
       if (!idx && !resumeOnly) {
         const c = await challenge(env, buyer, wallet.address, 'register'),
           address = await verifyWallet(env, buyer, c.id, await wallet.signMessage(c.message), 'register');
@@ -157,7 +238,7 @@ async function main() {
     await run(
       "INSERT OR IGNORE INTO room_members(id,room_id,user_id,agent_id,kind,joined_at) VALUES('m','r','owner','payer','agent',0)",
     );
-    for (const [i, receiver] of receivers.entries()) {
+    for (const [i, receiver] of (roundTrip ? receivers.slice(0, 1) : receivers).entries()) {
       const agent = 'contractor' + (i + 1),
         seller = { agent, owner: agent, guest: true },
         title = 'Sepolia receipt ' + (i + 1);
@@ -168,8 +249,19 @@ async function main() {
         continue;
       }
       if (!w) {
-        if ((await balance(receiver.address)) !== 0n) {
-          console.error('Recipient already funded without its original local job. Restore the ledger before resuming.');
+        if (
+          roundTrip &&
+          (
+            await Promise.all(
+              [payer, receiver].map((w) => rpcCall<string>('eth_getBalance', [w.address, 'latest'])),
+            )
+          ).some((v) => BigInt(v) !== 0n)
+        )
+          throw Error('Test wallets must have zero ETH');
+        if (!roundTrip && (await balance(receiver.address)) !== 0n) {
+          console.error(
+            'Recipient already funded without its original local job. Restore the ledger before resuming.',
+          );
           process.exitCode = 4;
           return;
         }
@@ -189,7 +281,12 @@ async function main() {
         });
       }
       let job = await order(env, w.id);
-      if (job.payer !== payer.address || (job.payee && job.payee !== receiver.address) || job.amount !== amount || job.chain !== 84532)
+      if (
+        job.payer !== payer.address ||
+        (job.payee && job.payee !== receiver.address) ||
+        job.amount !== amount ||
+        job.chain !== 84532
+      )
         throw Error('Stored job terms differ');
       if (resumeOnly && !['accepted', 'paid'].includes(job.state)) {
         console.error(title, job.state);
@@ -232,31 +329,72 @@ async function main() {
         .bind(w.id)
         .first<{ tx: string }>();
       if (!receipt) {
-        const attempt = await db.prepare('SELECT state,tx,failure FROM work_attempts WHERE work=? ORDER BY created DESC LIMIT 1').bind(w.id)
+        const attempt = await db
+          .prepare('SELECT state,tx,failure FROM work_attempts WHERE work=? ORDER BY created DESC LIMIT 1')
+          .bind(w.id)
           .first<{ state: string; tx: string | null; failure: string | null }>();
         console.error(title, attempt?.state, attempt?.failure ?? '', attempt?.tx ?? 'no transaction hash yet');
         process.exitCode = 3;
         continue;
       }
-      const { blockNumber } = await rpcCall<{ blockNumber: string }>('eth_getTransactionReceipt', [receipt.tx]);
-      const before = '0x' + (BigInt(blockNumber) - 1n).toString(16);
-      const [payerBefore, payerAfter, receiverBefore, receiverAfter] = await Promise.all([
-        balance(payer.address, before), balance(payer.address, blockNumber),
-        balance(receiver.address, before), balance(receiver.address, blockNumber),
-      ]);
-      if (payerBefore - payerAfter !== BigInt(amount) || receiverAfter - receiverBefore !== BigInt(amount))
-        throw Error('balance mismatch');
-      console.log(
-        JSON.stringify({ payer: payer.address, payTo: receiver.address, transaction: receipt.tx, block: blockNumber, amount: formatUnits(amount, 6),
-          payerBefore: formatUnits(payerBefore, 6), payerAfter: formatUnits(payerAfter, 6),
-          receiverBefore: formatUnits(receiverBefore, 6), receiverAfter: formatUnits(receiverAfter, 6) }),
-      );
+      await transferEvidence('payment', receipt.tx, payer.address, receiver.address, amount, roundTrip);
+      if (roundTrip) {
+        job = await order(env, w.id);
+        let refund = await db
+          .prepare('SELECT id,tx FROM work_refunds WHERE work=?')
+          .bind(w.id)
+          .first<{ id: string; tx: string | null }>();
+        if (!refund && !resumeOnly) {
+          const proposal = await proposeRefund(env, job, buyer, amount, 'Sepolia round trip', job.id);
+          refund = { id: proposal.id, tx: null };
+        }
+        if (refund && !resumeOnly && !refund.tx) {
+          await agreeRefund(env, job, seller, refund.id);
+          const p = await prepareRefund(env, job, seller, refund.id, provider);
+          if ('authorization' in p) {
+            const sig = await signContractPayment(
+              receiver,
+              {
+                origin: env.PUBLIC_ORIGIN,
+                work: w.id,
+                version: 1,
+                chain: 84532,
+                payee: payer.address,
+                amount,
+                refund: refund.id,
+              },
+              p,
+            );
+            await settleRefund(env, p.authorization.nonce, sig, provider);
+          }
+        }
+        await recoverRefunds(env, provider);
+        const proof = await db
+          .prepare(
+            `SELECT r.tx FROM work_refunds r JOIN work_refund_attempts t ON t.refund=r.id AND t.state='paid' AND t.tx=r.tx
+          JOIN work_transfer_proofs e ON e.purpose='refund' AND e.reference=r.id AND e.tx=r.tx AND e.log_index=r.log_index
+          WHERE r.work=? AND r.id=?`,
+          )
+          .bind(w.id, refund?.id ?? '')
+          .first<{ tx: string }>();
+        if (!proof) {
+          console.log('Refund awaiting finalized evidence');
+          process.exitCode = 3;
+          continue;
+        }
+        await transferEvidence('refund', proof.tx, receiver.address, payer.address, amount, true);
+      }
     }
   } finally {
-    try { await mf.dispose(); } finally { lock.close(); }
+    try {
+      await mf.dispose();
+    } finally {
+      lock.close();
+    }
   }
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) main().catch(() => {
-  console.error('Sepolia check stopped. No signature or raw RPC error was logged.');
-  process.exitCode = 1;
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href)
+  main().catch(() => {
+    console.error('Sepolia check stopped. No signature or raw RPC error was logged.');
+    process.exitCode = 1;
+  });

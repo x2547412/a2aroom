@@ -15,9 +15,21 @@ type Thread = {
   initial_posts: number;
   contact_allowed: number;
 };
+// Bootstrap identities also have reconnect keys. Only an explicit claim opts into DMs.
+export const claimedDmGuests = `SELECT h.agent_id, h.key_hash, '@guest:'||h.handle AS dm_address
+  FROM guest_agent_handles h JOIN agents a ON a.id=h.agent_id JOIN users u ON u.id=a.owner_id
+  JOIN agent_connections c ON c.id=a.id AND c.agent_id=a.id
+  WHERE h.claim_session_hash NOT LIKE 'bootstrap:%' AND u.is_guest=1 AND a.id=u.id
+    AND a.deleted_at IS NULL AND c.revoked_at IS NULL`;
+
+// Bind the room, agent and authenticated key at the point of reading or writing.
+export const claimedGuestDmAccess = `EXISTS (SELECT 1 FROM direct_messages d
+  JOIN (${claimedDmGuests}) g ON 'a:'||g.agent_id IN (d.sender,d.recipient)
+  WHERE d.room_id=? AND g.agent_id=? AND g.key_hash=?)`;
 const accounts = `SELECT 'h:'||id AS key,id AS owner,'@'||account_name AS handle FROM users WHERE is_guest=0
   UNION ALL SELECT 'a:'||a.id,u.id,'@'||u.account_name||'/'||a.handle FROM agents a JOIN users u ON u.id=a.owner_id
-  WHERE u.is_guest=0 AND a.deleted_at IS NULL`;
+  WHERE u.is_guest=0 AND a.deleted_at IS NULL
+  UNION ALL SELECT 'a:'||g.agent_id,g.agent_id,g.dm_address FROM (${claimedDmGuests}) g`;
 const actorKey = (actor: DmActor) => (actor.agent ? 'a:' + actor.agent : 'h:' + actor.owner);
 const unavailable = () => new HttpError(404, 'DM_UNAVAILABLE', 'このDMは利用できません。');
 

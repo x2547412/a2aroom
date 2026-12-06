@@ -17,6 +17,7 @@ export const workTransferTypes = {
 };
 export type WalletContract = {
   origin: string;
+  refund?: string;
   work: string;
   version: number;
   chain: 8453 | 84532;
@@ -24,6 +25,7 @@ export type WalletContract = {
   amount: number;
 };
 type SigningRequest = {
+  refund?: string;
   work: string;
   version: number;
   submit_url: string;
@@ -43,7 +45,10 @@ export async function signContractPayment(signer: Signer, contract: WalletContra
     now = Math.floor(Date.now() / 1000),
     origin = new URL(contract.origin).origin;
   if (
+    (contract.refund !== undefined && !origin.startsWith('https://') &&
+      !['localhost','127.0.0.1','[::1]'].includes(new URL(origin).hostname)) ||
     request.work !== contract.work ||
+    request.refund !== contract.refund ||
     request.version !== contract.version ||
     request.domain.chainId !== contract.chain ||
     getAddress(request.domain.verifyingContract) !== official ||
@@ -57,7 +62,7 @@ export async function signContractPayment(signer: Signer, contract: WalletContra
     Number(a.validBefore) <= now ||
     Number(a.validBefore) > now + 300 ||
     !/^0x[0-9a-f]{64}$/.test(a.nonce) ||
-    request.submit_url !== origin + '/api/work-settlement/' + a.nonce
+    request.submit_url !== origin + (contract.refund ? '/api/work-settlement/refunds/' : '/api/work-settlement/') + a.nonce
   ) {
     throw new Error('Wallet request differs from the approved contract');
   }

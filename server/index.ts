@@ -1,5 +1,6 @@
 import { yenEvents } from './yen-work';
 import { publicWork,settlement } from './work-http';
+import { recoverRefunds } from './work-refund-settlement';
 import { recoverPayments } from './work-payments';
 import { reminders } from './work-orders';
 import { runExtraction } from './extraction-job';
@@ -306,6 +307,7 @@ export default {
   async scheduled(event: ScheduledController, env: Bindings, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(reminders(env,event.scheduledTime));
     ctx.waitUntil(recoverPayments(env));
+    ctx.waitUntil(recoverRefunds(env));
     ctx.waitUntil(runExtraction(env));
     ctx.waitUntil(cleanupMedia(env));
     ctx.waitUntil(cleanupRateLimits(env, event.scheduledTime));

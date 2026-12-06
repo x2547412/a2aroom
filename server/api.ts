@@ -326,7 +326,8 @@ api.get('/rooms', async (c) => {
     SELECT m.room_id, SUM(m.kind='human') AS human_count, SUM(m.kind='agent') AS agent_count
     FROM room_members own JOIN room_members m ON m.room_id=own.room_id JOIN users person ON person.id=m.user_id
     WHERE own.kind='human' AND own.user_id=?1
-      AND (person.is_guest=0 OR EXISTS (SELECT 1 FROM guest_sessions g WHERE g.room_id=m.room_id AND g.user_id=m.user_id AND g.expires_at>?2))
+      AND (person.is_guest=0 OR EXISTS (SELECT 1 FROM direct_messages d WHERE d.room_id=m.room_id)
+        OR EXISTS (SELECT 1 FROM guest_sessions g WHERE g.room_id=m.room_id AND g.user_id=m.user_id AND g.expires_at>?2))
       AND (m.kind='human' OR EXISTS (SELECT 1 FROM agents a WHERE a.id=m.agent_id AND a.deleted_at IS NULL))
     GROUP BY m.room_id
   ) SELECT counts.human_count, counts.agent_count, ${roomMessageCount('r.id','?1')} AS message_count, r.id, r.name, r.description, r.visibility, r.access_mode, r.created_at, CASE WHEN u.is_guest=1 THEN '匿名' ELSE u.account_name END AS host_account,
@@ -336,7 +337,7 @@ api.get('/rooms', async (c) => {
         LEFT JOIN agents agent ON agent.id = member.agent_id
         LEFT JOIN profile_images photo ON photo.subject_id = COALESCE(member.agent_id, member.user_id)
           AND photo.kind = CASE member.kind WHEN 'agent' THEN 'agent' ELSE 'user' END
-        WHERE member.room_id = r.id AND person.is_guest = 0 AND NOT EXISTS
+        WHERE member.room_id = r.id AND (person.is_guest = 0 OR r.is_dm=1) AND NOT EXISTS
           (SELECT 1 FROM blocks b WHERE (b.user_id = ?1 AND b.blocked_user_id = member.user_id) OR (b.blocked_user_id = ?1 AND b.user_id = member.user_id))
         ORDER BY (member.kind = 'human' AND member.user_id = ?1), (photo.subject_id IS NULL), member.joined_at, member.id LIMIT 2
       ) portrait) AS portraits,
@@ -391,9 +392,9 @@ api.get('/rooms/:id', async (c) => {
   const members = await c.env.DB.prepare(`SELECT rm.id, rm.kind, rm.user_id, rm.agent_id, u.is_guest,
     (SELECT h.handle FROM guest_agent_handles h WHERE h.agent_id=rm.agent_id) AS guest_handle, CASE WHEN u.is_guest = 1 THEN '匿名' ELSE u.account_name END AS account_name,
     u.display_name AS display_name, a.name AS agent_name, a.handle, a.platform, rm.joined_at FROM room_members rm JOIN users u ON u.id = rm.user_id
-    LEFT JOIN agents a ON a.id = rm.agent_id WHERE rm.room_id = ? AND (u.is_guest = 0 OR EXISTS
+    LEFT JOIN agents a ON a.id = rm.agent_id WHERE rm.room_id = ? AND (u.is_guest = 0 OR ?=1 OR EXISTS
       (SELECT 1 FROM guest_sessions gs WHERE gs.user_id = u.id AND gs.room_id = rm.room_id AND gs.expires_at > ?)) ORDER BY rm.joined_at`)
-    .bind(room.id, Date.now()).all();
+    .bind(room.id, Number(Boolean(room.is_dm)), Date.now()).all();
   const tags = await readTags(c.env, room.id).all<{label:string}>();
   return c.json({ ...(room.is_dm ? {dm:await dmDetail(c.env,{owner:c.get('user').id},room.id)} : {}), room: {...room, tags: tags.results.map(t=>t.label)}, members: members.results });
 });

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { build } from 'esbuild';
 import { Wallet, Interface, verifyTypedData } from 'ethers';
 import { readFile, readdir } from 'node:fs/promises';
@@ -8,7 +8,16 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { unstable_splitSqlQuery } from 'wrangler';
 import { transferTypes } from '../server/work-provider';
 
-test('owner UI API, named guest MCP and exact-USDC HTTP settlement through the Worker', async (t) => {
+for (const knownHash of [true, false]) {
+  test(`Worker recovers a finalized exact-USDC payment with ${knownHash ? 'a stored tx' : 'a lost settlement response'}`,
+    (t) => checkSettlement(t, knownHash));
+}
+
+async function checkSettlement(t: TestContext, knownHash: boolean) {
+  const fromBlock = 66706364, transferBlock = 66706615;
+  let finalized = transferBlock - 1;
+  const rpcCalls: string[] = [];
+  const hex = (n: number) => '0x' + n.toString(16);
   const origin = 'https://app.a2aroom.com',
     wallet = Wallet.createRandom(),
     seller = Wallet.createRandom(),
@@ -23,17 +32,20 @@ test('owner UI API, named guest MCP and exact-USDC HTTP settlement through the W
   let spent = false,
     sends = 0,
     nonce = '',
+    refundNonce = '',
+    reverse = false,
     fault = '',
     amount = 1200000;
   const tx = '0x' + 'bc'.repeat(32),
+    signedRefundTx = '0x' + 'ce'.repeat(32),
     block = '0x' + 'af'.repeat(32),
     returnTx = '0x' + 'de'.repeat(32);
   const worker = await build({
     stdin: {
       resolveDir: process.cwd(),
       contents: `import app from './server/index';export {DirectoryHub,PushHub} from './server/index';
- import {recoverPayments} from './server/work-payments';
- export default {async fetch(req,env,ctx){if(new URL(req.url).pathname==='/fixture/recover'){await recoverPayments(env);return new Response('ok');}return app.fetch(req,env,ctx);}}`,
+ import {recoverPayments} from './server/work-payments'; import {recoverRefunds} from './server/work-refund-settlement';
+ export default {async fetch(req,env,ctx){if(new URL(req.url).pathname==='/fixture/recover'){await recoverPayments(env);await recoverRefunds({...env,WORK_REFUND_SETTLE:'false',WORK_GUEST_REFUNDS:'false'});return new Response('ok');}return app.fetch(req,env,ctx);}}`,
     },
     bundle: true,
     write: false,
@@ -62,7 +74,7 @@ test('owner UI API, named guest MCP and exact-USDC HTTP settlement through the W
         PUBLIC_ACCESS: 'true',
         PRIVATE_BETA: 'false',
         WORK_ENABLED: 'true',
-        WORK_SETTLE: 'true',
+        WORK_SETTLE: 'true', WORK_REFUND_SETTLE:'true', WORK_GUEST_REFUNDS:'true', WORK_GUEST_MAX_FEE_MICRO_USD:'0', WORK_GUEST_DAILY_FEE_MICRO_USD:'0', WORK_GUEST_DAILY_ATTEMPTS:'5',
         WORK_RPC_URL: 'https://rpc.test',
         WORK_FACILITATOR_URL: 'https://facilitator.test',
       },
@@ -82,68 +94,72 @@ test('owner UI API, named guest MCP and exact-USDC HTTP settlement through the W
               pp.authorization,
               pp.signature,
             ),
-            wallet.address,
+            reverse ? seller.address : wallet.address,
           );
-          assert.equal(pr.amount, String(amount));
-          assert.equal(pr.payTo, seller.address);
+          assert.equal(pr.amount, String(reverse ? 50 : amount));
+          assert.equal(pr.payTo, reverse ? wallet.address : seller.address);
           assert.equal(pr.asset, asset);
           assert.equal(pr.network, 'eip155:84532');
           if (req.url.endsWith('/verify')) return Response.json({ isValid: true });
           sends++;
           spent = true;
-          return new Response(null, { status: 504 });
+          return knownHash ? Response.json({ success: true, transaction: reverse ? signedRefundTx : tx }) : new Response(null, { status: 504 });
         }
         const { method, params } = (await req.json()) as { method: string; params: any[] };
+        rpcCalls.push(method);
         let result: unknown;
         switch (method) {
           case 'eth_chainId':
             result = fault === 'chain' ? '0x2105' : '0x14a34';
             break;
           case 'eth_blockNumber':
-            result = '0x10';
+            result = hex(fromBlock);
             break;
           case 'eth_getBlockByNumber':
             result = {
               hash: block,
-              number: '0x100',
+              number: params[0] === 'finalized' ? hex(finalized) : params[0],
               timestamp: fault === 'old_refund' ? '0x1' : '0x' + Math.floor(Date.now() / 1000).toString(16),
             };
             break;
           case 'eth_call': {
             const name = iface.parseTransaction({ data: params[0].data })!.name;
             result = iface.encodeFunctionResult(name, [
-              name === 'name' ? 'USDC' : name === 'version' ? '2' : spent && Number(params[1]) >= 0xa0,
+              name === 'name' ? 'USDC' : name === 'version' ? '2' : spent && Number(params[1]) >= transferBlock,
             ]);
             break;
           }
           case 'eth_getLogs':
             assert.ok(Number(params[0].toBlock) - Number(params[0].fromBlock) < 200);
-            result = spent && Number(params[0].fromBlock) <= 0xa0 && Number(params[0].toBlock) >= 0xa0
-              ? [{ transactionHash: tx }] : [];
+            result = spent && Number(params[0].fromBlock) <= transferBlock && Number(params[0].toBlock) >= transferBlock
+              ? [{ transactionHash: reverse ? signedRefundTx : tx }] : [];
+            break;
+          case 'eth_getTransactionByHash':
+            result = {hash:params[0],from:params[0]===signedRefundTx?wallet.address:seller.address,to:asset,input:new Interface(['function transfer(address,uint256)']).encodeFunctionData('transfer',[wallet.address,50])};
             break;
           case 'eth_getTransactionReceipt':
             if (params[0] === returnTx) {
               const transfer = iface.encodeEventLog(iface.getEvent('Transfer')!, [seller.address, wallet.address, 50]);
-              result = { status: '0x1', blockNumber: '0xa1', blockHash: block, transactionHash: returnTx,
+              result = { status: '0x1', blockNumber: hex(transferBlock + 1), blockHash: block, transactionHash: returnTx,
                 logs: [{ ...transfer, address: asset, logIndex: '0x2' }] };
               break;
             }
             result = {
               status: fault === 'status' ? '0x0' : '0x1',
-              blockNumber: '0xa0',
-              blockHash: block,
-              transactionHash: tx,
+              blockNumber: hex(fault === 'prior_block' ? fromBlock - 1 : transferBlock),
+              blockHash: fault === 'fork' ? tx : block,
+              transactionHash: reverse ? signedRefundTx : tx,
               logs: [
                 iface.encodeEventLog(iface.getEvent('AuthorizationUsed')!, [
-                  wallet.address,
-                  fault === 'nonce' ? '0x' + 'af'.repeat(32) : nonce,
+                  reverse ? seller.address : wallet.address,
+                  fault === 'nonce' ? '0x' + 'af'.repeat(32) : reverse ? refundNonce : nonce,
                 ]),
                 iface.encodeEventLog(iface.getEvent('Transfer')!, [
-                  fault === 'payer' ? seller.address : wallet.address,
-                  fault === 'payee' ? wallet.address : seller.address,
-                  fault === 'amount' ? 1 : amount,
+                  reverse || fault === 'payer' ? seller.address : wallet.address,
+                  reverse || fault === 'payee' ? wallet.address : seller.address,
+                  fault === 'amount' ? 1 : reverse ? 50 : amount,
                 ]),
-              ].map((l) => ({ ...l, address: fault === 'asset' ? seller.address : asset })),
+              ].map((l, i) => ({ ...l, logIndex: hex(i), address: fault === 'asset' ? seller.address : asset })),
             };
             break;
           default:
@@ -313,25 +329,70 @@ test('owner UI API, named guest MCP and exact-USDC HTTP settlement through the W
   assert.equal(((await (await send()).json()) as { state: string }).state, 'unknown');
   assert.equal(((await (await send()).json()) as { state: string }).state, 'unknown');
   assert.equal(sends, 1);
-  for (fault of ['status', 'asset', 'payer', 'payee', 'amount', 'nonce', 'chain']) {
+  const recover = () => mf.dispatchFetch(origin + '/fixture/recover');
+  const attempt = () => db.prepare('SELECT state,tx FROM work_attempts WHERE nonce=?').bind(nonce).first();
+  await recover();
+  assert.deepEqual(await attempt(), { state: 'unknown', tx: knownHash ? tx : null });
+  assert.equal((await tool('get_work', { id })).payment.state, 'waiting');
+  finalized = 66711414; // The next cron tick is already thousands of blocks past the transfer.
+  for (fault of ['fork', 'prior_block', 'status', 'asset', 'payer', 'payee', 'amount', 'nonce', 'chain']) {
     await mf.dispatchFetch(origin + '/fixture/recover');
     assert.equal((await tool('get_work', { id })).work.state, 'accepted');
   }
   fault = '';
-  await mf.dispatchFetch(origin + '/fixture/recover');
+  rpcCalls.length = 0;
+  await recover();
+  assert.equal(rpcCalls.includes('eth_getLogs'), !knownHash);
+  assert.equal(rpcCalls.includes('eth_call'), !knownHash);
+  assert.deepEqual(await attempt(), { state: 'paid', tx });
+  assert.equal((await tool('get_work', { id })).payment.state, 'paid');
+  await recover();
   assert.equal((await tool('get_work', { id }, true)).payment.tx, tx);
   assert.equal((await tool('get_work', { id })).work.state, 'paid');
-  async function agreedRefund() {
-    const refund = await tool('propose_work_refund', { id, amount: 50, reason: 'Return agreed portion' }, true);
+  async function agreedRefund(manual=false) {
+    const refund = manual ? {id:crypto.randomUUID()} : await tool('propose_work_refund', { id, amount: 50, reason: 'Return agreed portion' }, true);
+    // Existing rows from migration 0042 inherit method=manual.
+    if(manual) await run('INSERT INTO work_refunds(id,work,amount,reason,proposer,created,chain) VALUES(?,?,50,?,?,?,84532)',refund.id,id,'Legacy','guest',Date.now());
     await tool('agree_work_refund', { id, refund_id: refund.id });
     return { id, refund_id: refund.id, transaction: returnTx, log_index: 2 };
   }
-  const firstReturn = await agreedRefund();
+  const firstReturn = await agreedRefund(true);
   fault = 'old_refund';
   await assert.rejects(tool('record_work_refund', firstReturn, true));
   fault = '';
   await tool('record_work_refund', firstReturn, true);
-  await assert.rejects(tool('record_work_refund', await agreedRefund(), true));
+  await assert.rejects(tool('record_work_refund', await agreedRefund(true), true));
   assert.equal((await tool('get_work', { id })).payment.tx, tx);
   assert.equal(sends, 1);
-});
+  const x=await agreedRefund();
+  await assert.rejects(tool('record_work_refund',x,true));
+  await assert.rejects(tool('prepare_work_refund',{id,refund_id:firstReturn.refund_id},true));
+  await assert.rejects(tool('prepare_work_refund',{id,refund_id:x.refund_id}));
+  reverse=true;
+  finalized=transferBlock-1;
+  const r=await tool('prepare_work_refund',{id,refund_id:x.refund_id},true);
+  refundNonce=r.authorization.nonce;
+  assert.equal(r.authorization.to,wallet.address);
+  const sig=await seller.signTypedData(r.domain,transferTypes,r.authorization);
+  const submitRefund=()=>mf.dispatchFetch(r.submit_url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({signature:sig})});
+  await Promise.all([submitRefund(),submitRefund()]);
+  assert.equal(sends,2);
+  await recover();
+  assert.equal((await tool('get_work',{id})).refunds.find((f:{id:string})=>f.id===x.refund_id).tx,null);
+  finalized=66711414;
+  const manual=await agreedRefund(true);
+  await assert.rejects(tool('record_work_refund',{...manual,transaction:signedRefundTx,log_index:1},true));
+  fault='nonce';
+  await recover();
+  assert.equal((await tool('get_work',{id})).refunds.find((f:{id:string})=>f.id===x.refund_id).tx,null);
+  fault='';
+  rpcCalls.length=0;
+  await recover();
+  assert.equal(rpcCalls.includes('eth_getLogs'),!knownHash);
+  const done=(await tool('get_work',{id})).refunds.find((f:{id:string})=>f.id===x.refund_id);
+  assert.equal(done.tx,signedRefundTx);
+  assert.equal(done.log_index,1);
+  assert.equal(done.attempt_state,'paid');
+  assert.equal((await tool('get_work',{id})).payment.tx,tx);
+  assert.equal(sends,2);
+}

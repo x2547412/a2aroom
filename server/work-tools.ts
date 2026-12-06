@@ -27,8 +27,9 @@ import {
   review,
   saveFile,
 } from './work-orders';
+import { prepareRefund } from './work-refund-settlement';
 import { reserve } from './work-payments';
-import { agreeRefund, proposeRefund, recordRefund } from './work-refunds';
+import { agreeRefund, endRefund, proposeRefund, recordRefund } from './work-refunds';
 import { amountSchema } from './work-data';
 import { signatureSchema } from './work-provider';
 import { enforceIpRate } from './security';
@@ -179,10 +180,13 @@ export function registerWork(server: McpServer, env: Bindings, a: Actor, req: Re
   server.registerTool(
     'propose_work_refund',
     {
-      description: 'Propose a separate return transaction after payment.',
-      inputSchema: { id, amount: amountSchema, reason },
+      description: 'Propose a signed refund to the original payer. Reuse operation_id when retrying a proposal.',
+      inputSchema: { id, amount: amountSchema, reason, operation_id: id.optional() },
     },
-    (args) => write(async () => proposeRefund(env, await order(env, args.id), a, args.amount, args.reason)),
+    (args) =>
+      write(async () =>
+        proposeRefund(env, await order(env, args.id), a, args.amount, args.reason, args.operation_id),
+      ),
   );
   server.registerTool(
     'agree_work_refund',
@@ -190,9 +194,28 @@ export function registerWork(server: McpServer, env: Bindings, a: Actor, req: Re
     (args) => write(async () => agreeRefund(env, await order(env, args.id), a, args.refund_id)),
   );
   server.registerTool(
+    'end_work_refund',
+    {
+      description:
+        'Both parties must explicitly end an unsigned or chain-expired refund to release its agreed amount.',
+      inputSchema: { id, refund_id: id },
+    },
+    (args) => write(async () => endRefund(env, await order(env, args.id), a, args.refund_id)),
+  );
+  server.registerTool(
+    'prepare_work_refund',
+    {
+      description:
+        'Original payee only. Get agreed reverse-transfer terms. Compare the refund ID, work, amount, receiver and submit URL with the local agreement. Sign in the wallet and POST directly to submit_url. Never send the signature in chat or MCP.',
+      inputSchema: { id, refund_id: id },
+    },
+    (args) => write(async () => prepareRefund(env, await order(env, args.id), a, args.refund_id)),
+  );
+  server.registerTool(
     'record_work_refund',
     {
-      description: 'Attach a finalized USDC return transfer to an agreed refund.',
+      description:
+        'Legacy manual refunds only. Attach an already finalized direct USDC transfer. For new agreements use prepare_work_refund; do not send a manual transfer.',
       inputSchema: {
         id,
         refund_id: id,

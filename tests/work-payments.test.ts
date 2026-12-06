@@ -214,7 +214,7 @@ test('fixed-price contracts, delivery versions, owner approvals and recovery', a
       await reminders(env, Date.now() + day + 100);
       await reminders(env, Date.now() + day + 200);
       assert.ok((await details(env, w)).notices.some((n) => n.kind === 'payment_due'));
-      result = { status: 'paid', tx: '0x' + 'ab'.repeat(32), time: Date.now() };
+      result = { status: 'paid', logIndex: 1, tx: '0x' + 'ab'.repeat(32), time: Date.now() };
       await reconcile(env, await byNonce(env, p.nonce), provider);
       assert.equal((await order(env, w.id)).state, 'paid');
       assert.equal((await settle(env, p.nonce, p.sig, provider)).state, 'paid');

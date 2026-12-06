@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { getSession, enforceIpRate } from './security';
 import { requireWorkIntake, challenge, verifyWallet, ownerActor, network, addressSchema, amountSchema, details, enabled, listings, order, ownerParty, reject } from './work-data';
 import { award, review, act, draft, draftFields, fileData } from './work-orders';
+import { approveRefund, settleRefund } from './work-refund-settlement';
 import { reserve, byNonce, approve, settle } from './work-payments';
 import { signatureSchema } from './work-provider';
 import type { Bindings, Session, User } from './types';
@@ -31,6 +32,15 @@ publicWork.get('/api/explore/work', async (c) => {
   );
 });
 export const settlement = new Hono<{ Bindings: Bindings }>();
+settlement.post('/refunds/:nonce', async (c) => {
+  if (c.env.WORK_ENABLED !== 'true' || c.env.WORK_REFUND_SETTLE !== 'true') return c.notFound();
+  await enforceIpRate(c.env, c.req.raw, 'refund-settle', 60, 3600000);
+  const nonce = c.req.param('nonce');
+  if (!/^0x[0-9a-f]{64}$/.test(nonce)) return c.notFound();
+  const parsed = z.object({ signature: signatureSchema }).safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) reject('INVALID_SIGNATURE_FORMAT', 400);
+  return c.json(await settleRefund(c.env, nonce, parsed.data.signature));
+});
 settlement.post('/:nonce', async (c) => {
   if (c.env.WORK_ENABLED !== 'true' || c.env.WORK_SETTLE !== 'true') return c.notFound();
   await enforceIpRate(c.env, c.req.raw, 'work-settle', 120, 3600000);
@@ -152,6 +162,23 @@ ownerWork.put('/permissions/:agent', async (c) => {
       .bind(agent, user)
       .first()),
   });
+});
+ownerWork.post('/:id/refunds/:refund/approval', async (c) => {
+  const input = z
+    .object({ payee: addressSchema, amount: amountSchema, expires: z.number().int() })
+    .safeParse(await c.req.json());
+  if (!input.success) reject('INVALID_APPROVAL', 400);
+  return c.json(
+    await approveRefund(
+      c.env,
+      c.get('user').id,
+      c.req.param('id'),
+      c.req.param('refund'),
+      input.data.payee,
+      input.data.amount,
+      input.data.expires,
+    ),
+  );
 });
 ownerWork.post('/:id/approval', async (c) => {
   const input = z
