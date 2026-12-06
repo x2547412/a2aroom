@@ -23,6 +23,7 @@ export type Terms = {
   payee: string;
 };
 export type Attempt = Terms & {
+  refund?: string;
   nonce: string;
   valid_before: number;
   from_block: number;
@@ -31,7 +32,8 @@ export type Attempt = Terms & {
   failure?: string | null;
 };
 export const signatureSchema = z.string().regex(/^0x[0-9a-fA-F]{130}$/);
-export type ChainResult = { status: 'pending' | 'expired' } | { status: 'paid'; tx: string; time: number };
+export type ChainResult =
+  { status: 'pending' | 'expired' } | { status: 'paid'; tx: string; time: number; logIndex: number };
 export interface Facilitator {
   head(): Promise<number>;
   domain(t: Terms): Promise<{ name: string; version: string }>;
@@ -61,6 +63,9 @@ export function terms(a: Attempt, domain: { name: string; version: string }) {
   };
   return { requirements, authorization, domain: { ...domain, chainId: a.chain, verifyingContract: a.asset } };
 }
+export function settlementPath(a: Attempt) {
+  return (a.refund ? '/api/work-settlement/refunds/' : '/api/work-settlement/') + a.nonce;
+}
 export function signedRequest(a: Attempt, sig: string, domain: { name: string; version: string }, origin: string) {
   const p = terms(a, domain);
   let signer = '';
@@ -74,7 +79,11 @@ export function signedRequest(a: Attempt, sig: string, domain: { name: string; v
     paymentPayload: {
       x402Version: 2,
       accepted: p.requirements,
-      resource: { url: origin + '/api/work-settlement/' + a.nonce, description: 'Accepted work delivery', mimeType: 'application/json' },
+      resource: {
+        url: origin + settlementPath(a),
+        description: a.refund ? 'Agreed work refund' : 'Accepted work delivery',
+        mimeType: 'application/json',
+      },
       payload: { signature: sig, authorization: p.authorization },
     },
   };
@@ -110,7 +119,14 @@ export function remoteProvider(env: Bindings): Facilitator {
     ]);
     return token.decodeFunctionResult(method, value)[0];
   }
-  type Log = { address: string; topics: string[]; data: string; transactionHash: string; removed?: boolean };
+  type Log = {
+    logIndex: string;
+    address: string;
+    topics: string[];
+    data: string;
+    transactionHash: string;
+    removed?: boolean;
+  };
   async function confirmedReceipt(a: Attempt, hash: string, finalizedHeight: number): Promise<Extract<ChainResult, { status: 'paid' }> | null> {
     const receipt = await call<{
       transactionHash: string;
@@ -132,10 +148,9 @@ export function remoteProvider(env: Bindings): Facilitator {
       false,
     ]);
     if (!block || block.hash !== receipt.blockHash) return null;
-    const events = receipt.logs
-      .filter((l) => !l.removed && l.address.toLowerCase() === asset.toLowerCase())
-      .map((l) => token.parseLog(l));
-    const matched = events.some((e, i) => {
+    const logs = receipt.logs.filter((l) => !l.removed && l.address.toLowerCase() === asset.toLowerCase());
+    const events = logs.map((l) => token.parseLog(l));
+    const matched = events.findIndex((e, i) => {
       const next = events[i + 1];
       return (
         e?.name === 'AuthorizationUsed' &&
@@ -147,8 +162,10 @@ export function remoteProvider(env: Bindings): Facilitator {
         next.args.value === BigInt(a.amount)
       );
     });
-    return matched
-      ? { status: 'paid', tx: hash.toLowerCase(), time: Number(block.timestamp) * 1000 }
+    const rawIndex = matched >= 0 ? logs[matched + 1].logIndex : '';
+    const logIndex = /^0x[0-9a-f]+$/i.test(rawIndex) ? Number(rawIndex) : NaN;
+    return Number.isSafeInteger(logIndex) && logIndex >= 0
+      ? { status: 'paid', tx: hash.toLowerCase(), logIndex, time: Number(block.timestamp) * 1000 }
       : null;
   }
   return {
@@ -223,11 +240,11 @@ export function remoteProvider(env: Bindings): Facilitator {
       const used = await read('authorizationState', [a.payer, a.nonce], final.number);
       if (!used) return { status: Number(final.timestamp) > a.valid_before ? 'expired' : 'pending' };
 
-      // USDC authorizationState is monotonic. Narrow the transition to one short
+      // USDC authorizationState is monotonic. Narrow the transition to its exact block for a single
       // log query, even if recovery runs days later or the relay lost its response.
       let from = a.from_block;
       let to = finalizedHeight;
-      while (to - from >= 200) {
+      while (from < to) {
         const mid = Math.floor((from + to) / 2);
         if (await read('authorizationState', [a.payer, a.nonce], '0x' + mid.toString(16))) to = mid;
         else from = mid + 1;

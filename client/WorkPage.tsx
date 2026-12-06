@@ -14,6 +14,8 @@ type Summary = {
 };
 type Job = Summary & {
   owner: string;
+  payer: string;
+  contractor_owner: string | null;
   payee: string | null;
   contractor: string | null;
   version: number;
@@ -24,7 +26,17 @@ type RecordView = {
   approvals: { kind: string; amount: number; expires: number; version: number; future_daily: number }[];
   applications: { agent: string; payee: string }[];
   payment: { state: string; tx: string | null } | null;
-  refunds: { id: string; amount: number; agreed_by: string | null; tx: string | null }[];
+  refunds: {
+    cancel_requested_by: string | null;
+    cancelled_at: number | null;
+    method: 'manual' | 'x402';
+    attempt_state: string | null;
+    approval_expires: number | null;
+    id: string;
+    amount: number;
+    agreed_by: string | null;
+    tx: string | null;
+  }[];
   attempts: { state: string; failure: string | null }[];
   events: { action: string; reason: string; created: number }[];
   deliveries: { version: number; description: string; manifest: string }[];
@@ -392,10 +404,66 @@ export function WorkPage() {
                 {h.future_daily ? ui('日次枠の例外あり', 'Daily limit exception') : ''}
               </p>
             ))}
+            {detail.refunds.some((r) => r.tx) && (
+              <p>
+                {ui('確定済み返金額', 'Confirmed refunds')} ·{' '}
+                {money(detail.refunds.reduce((n, r) => n + (r.tx ? r.amount : 0), 0))} / {money(w.amount)}
+              </p>
+            )}
             {detail.refunds.map((r) => (
               <p key={r.id}>
                 {ui('返金', 'Refund')} · {money(r.amount)} ·{' '}
-                {r.tx ?? (r.agreed_by ? ui('合意済み', 'Agreed') : ui('提案', 'Proposed'))}
+                {r.method === 'manual' ? ui('旧方式', 'Manual') : ui('署名返金', 'Signed refund')} ·{' '}
+                {r.tx ??
+                  (r.cancelled_at
+                    ? ui('合意終了', 'Ended by agreement')
+                    : r.cancel_requested_by
+                      ? ui('終了への同意待ち', 'Awaiting agreement to end')
+                      : r.attempt_state === 'unknown'
+                        ? ui('結果照合中', 'Reconciling')
+                        : r.attempt_state === 'reserved'
+                          ? ui('署名待ち', 'Awaiting signature')
+                          : r.agreed_by
+                            ? ui('合意済み', 'Agreed')
+                            : ui('提案', 'Proposed'))}
+                {r.method === 'x402' &&
+                  r.agreed_by &&
+                  !r.tx &&
+                  !r.cancel_requested_by &&
+                  w.contractor_owner === user &&
+                  (!r.attempt_state || r.attempt_state === 'expired') && (
+                    <button
+                      disabled={busy}
+                      onClick={() => {
+                        const expires = Date.now() + 24 * 3600000;
+                        void change(
+                          '/api/work-owner/' + w.id + '/refunds/' + r.id + '/approval',
+                          'POST',
+                          { amount: r.amount, payee: w.payer, expires },
+                          [
+                            ui(
+                              'この返金1回の上限超過を許可しますか？',
+                              'Approve exceeding the limit for this refund once?',
+                            ),
+                            w.title,
+                            w.id,
+                            r.id,
+                            money(r.amount),
+                            w.payer,
+                            new Date(expires).toLocaleString(),
+                          ].join('\n'),
+                        );
+                      }}
+                    >
+                      {ui('返金の上限超過を承認', 'Approve refund limit exception')}
+                    </button>
+                  )}
+                {r.approval_expires && r.approval_expires > Date.now() && (
+                  <span>
+                    {' '}
+                    · {ui('承認期限', 'Approval expires')} {new Date(r.approval_expires).toLocaleString()}
+                  </span>
+                )}
               </p>
             ))}
             {detail.events.map((e, i) => (

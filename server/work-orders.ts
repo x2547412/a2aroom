@@ -82,7 +82,7 @@ function draftSchema() {
   return z.object(draftFields);
 }
 export const guestWarning =
-  'No operator recovery for a lost reconnect key or receiving wallet. The payout address is fixed at award.';
+  'No operator recovery for a lost reconnect key or receiving wallet. The payout address is fixed at award. Sponsored guest refunds require an enabled service and an original payment of at most 5 USDC; daily limits apply.';
 export async function applyForWork(
   env: Bindings,
   a: Actor,
