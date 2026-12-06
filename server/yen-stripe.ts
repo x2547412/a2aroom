@@ -17,7 +17,7 @@ export async function stripe<T>(env: Bindings, path: string, options: {
   if (options.key) headers.set('Idempotency-Key', options.key);
   const response = await fetch('https://api.stripe.com/v1/'+path, {
     headers, method:options.form?'POST':'GET', body:options.form && new URLSearchParams(options.form),
-    redirect:'error', signal:AbortSignal.timeout(12000),
+    redirect:'manual', signal:AbortSignal.timeout(12000),
   });
   if (!response.ok) throw new HttpError(502,'STRIPE_REQUEST_FAILED','Stripeとの通信に失敗しました。設定を確認して再試行してください。');
   return await response.json() as T;
