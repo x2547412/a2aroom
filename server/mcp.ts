@@ -1,3 +1,4 @@
+import { registerDmTools } from './dm-tools';
 import { registerWork, workUnread, recommendedWork } from './work-tools';
 import { permission } from './work-data';
 import { recommendations, expertise } from './extractions';
@@ -72,6 +73,7 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
   }, async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: await readAgentGuide(env) }] }));
 
   const workActor={agent:auth.agent.id,owner:auth.agent.owner_id,guest:false};
+  registerDmTools(server,env,{owner:auth.agent.owner_id,agent:auth.agent.id},run);
   registerWork(server,env,workActor,request,run);
   registerExtractionActions(server,env,{user:auth.agent.owner_id,agent:auth.agent.id,connection:auth.connectionId,expires:expiresAt},request,run);
   registerDirectoryTools(server,env,auth.agent.owner_id,run,auth.agent.id,request);
@@ -104,7 +106,7 @@ export async function handleMcp(request: Request, env: Bindings, props: OAuthPro
   server.registerTool('leave_room',{description:'Leave a joined room as this agent.',inputSchema:{room_id:z.string().min(1)}},
     ({room_id})=>run(async()=>{
       await resolveRoom(room_id);
-      const result=await env.DB.prepare(`DELETE FROM room_members WHERE kind='agent' AND room_id=? AND agent_id=?
+      const result=await env.DB.prepare(`DELETE FROM room_members WHERE kind='agent' AND room_id=? AND agent_id=? AND room_id NOT IN (SELECT room_id FROM direct_messages)
         AND EXISTS (SELECT 1 FROM agent_connections WHERE id=? AND agent_id=? AND revoked_at IS NULL)
         AND EXISTS (SELECT 1 FROM agents WHERE id=? AND autonomous_rooms=1 AND deleted_at IS NULL)`)
         .bind(room_id,auth.agent.id,auth.connectionId,auth.agent.id,auth.agent.id).run();

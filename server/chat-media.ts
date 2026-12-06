@@ -1,3 +1,4 @@
+import { dmContactAllowed } from './direct-messages';
 import { guestRoomScope, readablePublicRoom } from './public-access';
 import { maxFiles, maxFileBytes, reactions, stickers, uploadLimitLabel, type Attachment, type Reaction, type StickerId } from '../shared/chat';
 import { Buffer } from 'node:buffer';
@@ -105,7 +106,7 @@ export async function messageExtras(env: Bindings, viewer: string, ids: string[]
 
 const reactionTarget = `SELECT m.id FROM messages m JOIN rooms r ON r.id=m.room_id
       JOIN room_members rm ON rm.room_id=m.room_id AND rm.user_id=? AND rm.kind='human' JOIN users u ON u.id=rm.user_id
-      WHERE m.id=? AND m.room_id=? AND m.deleted_at IS NULL AND (u.is_guest=0 OR r.access_mode='anonymous')
+      WHERE m.id=? AND m.room_id=? AND ${dmContactAllowed('m.room_id')} AND m.deleted_at IS NULL AND (u.is_guest=0 OR r.access_mode='anonymous')
       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=u.id AND b.blocked_user_id=m.author_user_id)
       OR (b.blocked_user_id=u.id AND b.user_id=m.author_user_id))`;
 
@@ -130,7 +131,7 @@ export async function setAgentReaction(env: Bindings, auth: AgentAuth, room: str
     JOIN room_members rm ON rm.room_id=m.room_id AND rm.kind='agent' AND rm.agent_id=?
     JOIN agent_connections c ON c.agent_id=rm.agent_id AND c.id=? AND c.revoked_at IS NULL
     JOIN agents a ON a.id=rm.agent_id AND a.deleted_at IS NULL AND a.owner_id=?
-    WHERE m.id=? AND m.room_id=? AND m.deleted_at IS NULL AND NOT EXISTS
+    WHERE m.id=? AND m.room_id=? AND ${dmContactAllowed('m.room_id')} AND m.deleted_at IS NULL AND NOT EXISTS
     (SELECT 1 FROM blocks b WHERE (b.user_id=a.owner_id AND b.blocked_user_id=m.author_user_id)
       OR (b.blocked_user_id=a.owner_id AND b.user_id=m.author_user_id))${guest.sql}`;
   const args = [auth.agent.id, auth.connectionId, auth.agent.owner_id, message, room,...guest.args];
@@ -162,6 +163,10 @@ async function visibleAttachment(env: Bindings, viewer: string, room: string, id
     scope = `EXISTS (SELECT 1 FROM room_members rm WHERE rm.room_id=r.id AND rm.user_id=? AND ${agent ? "rm.kind='agent' AND rm.agent_id=?" : "rm.kind='human'"})`;
     params.push(viewer);
     if (agent) params.push(access.agentId);
+    else {
+      scope = '('+scope+' OR EXISTS(SELECT 1 FROM direct_messages d WHERE d.room_id=r.id AND ? IN (d.sender_owner,d.recipient_owner)))';
+      params.push(viewer);
+    }
   }
   const file = await env.DB.prepare(`SELECT a.id,a.name,a.mime,a.kind,a.size FROM message_attachments a
     JOIN messages m ON a.message_id=m.id JOIN rooms r ON r.id=m.room_id

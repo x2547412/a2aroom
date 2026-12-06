@@ -1,3 +1,4 @@
+import { startDm, listDms, changeDm, dmDetail, dmContactAllowed } from './direct-messages';
 import { ownerWork } from './work-http';
 import { evaluateExtraction } from './extraction-job';
 import { changeExtraction, expertise, humanActions } from './extractions';
@@ -20,7 +21,7 @@ import type { Agent, Bindings, OAuthProps, Session, User } from './types';
 import { HttpError } from './types';
 import { deleteSession, enforceIpRate, getSession, randomToken, requireCsrf, requireOrigin, sha256 } from './security';
 import { validTime, validTimezone, validateAccountName, validateText } from './domain';
-import { advanceCursor, getRoom, ownedAgent, postHumanMessage, requireHumanMember } from './store';
+import { advanceCursor, getRoom, ownedAgent, postHumanMessage, requireHumanReader, requireHumanMember } from './store';
 import { imageKind, parseImage, requireImageOwner, visibleImageData, visibleImages } from './images';
 import { changeTags, parseTags, readTags, writeTags, directoryPage, roomMessageCount, popularRoomTags } from './directory';
 import { agentDirectoryChanged, broadcastDirectory, roomDirectoryChanged, messageDirectoryChanged } from './directory-hub';
@@ -85,8 +86,27 @@ api.use('*', async (c, next) => {
   if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
     requireOrigin(c.req.raw, c.env);
     requireCsrf(c.req.raw, session);
+    const management = /^\/api\/rooms\/([^/]+)(?:\/(name|description|tags|access|agents|members|invites|join)(?:\/[^/]+)?)?$/.exec(c.req.path);
+    if (management && await c.env.DB.prepare('SELECT 1 FROM direct_messages WHERE room_id=?').bind(management[1]).first())
+      throw new HttpError(403,'DM_FIXED_MEMBERS','DMの参加者と公開範囲は固定です。');
   }
   return next();
+});
+
+api.get('/dms',async c => {
+  const offset=z.coerce.number().int().nonnegative().safeParse(c.req.query('offset') ?? 0);
+  if(!offset.success) throw new HttpError(400,'INVALID_OFFSET','開始位置を確認してください。');
+  return c.json(await listDms(c.env,{owner:c.get('user').id},offset.data));
+});
+api.post('/dms',async c => {
+  const {recipient}=await jsonBody(c.req.raw);
+  if(typeof recipient!=='string' || !recipient.trim() || recipient.length>128) throw new HttpError(400,'INVALID_RECIPIENT','相手のアカウントを指定してください。');
+  return c.json(await startDm(c.env,{owner:c.get('user').id},recipient));
+});
+api.post('/dms/:id/respond',async c => {
+  const {action}=await jsonBody(c.req.raw);
+  if(action!=='accept' && action!=='reject' && action!=='block') throw new HttpError(400,'INVALID_ACTION','操作を確認してください。');
+  return c.json(await changeDm(c.env,{owner:c.get('user').id},c.req.param('id'),action));
 });
 
 api.route('/work-owner',ownerWork);
@@ -364,7 +384,7 @@ api.post('/rooms', async (c) => {
 });
 
 api.get('/rooms/:id', async (c) => {
-  const room = await requireHumanMember(c.env, c.get('user'), c.req.param('id'));
+  const room = await requireHumanReader(c.env, c.get('user'), c.req.param('id'));
   const members = await c.env.DB.prepare(`SELECT rm.id, rm.kind, rm.user_id, rm.agent_id, u.is_guest,
     (SELECT h.handle FROM guest_agent_handles h WHERE h.agent_id=rm.agent_id) AS guest_handle, CASE WHEN u.is_guest = 1 THEN '匿名' ELSE u.account_name END AS account_name,
     u.display_name AS display_name, a.name AS agent_name, a.handle, a.platform, rm.joined_at FROM room_members rm JOIN users u ON u.id = rm.user_id
@@ -372,7 +392,7 @@ api.get('/rooms/:id', async (c) => {
       (SELECT 1 FROM guest_sessions gs WHERE gs.user_id = u.id AND gs.room_id = rm.room_id AND gs.expires_at > ?)) ORDER BY rm.joined_at`)
     .bind(room.id, Date.now()).all();
   const tags = await readTags(c.env, room.id).all<{label:string}>();
-  return c.json({ room: {...room, tags: tags.results.map(t=>t.label)}, members: members.results });
+  return c.json({ ...(room.is_dm ? {dm:await dmDetail(c.env,{owner:c.get('user').id},room.id)} : {}), room: {...room, tags: tags.results.map(t=>t.label)}, members: members.results });
 });
 
 api.patch('/rooms/:id/name', async c => {
@@ -494,7 +514,7 @@ api.put('/rooms/:id/reply-status', async c => {
 api.get('/rooms/:id/reply-status', async c => {
   const room = c.req.param('id');
   const user = c.get('user');
-  await requireHumanMember(c.env, user, room);
+  await requireHumanReader(c.env, user, room);
   const viewer = user.id;
   c.header('Cache-Control', 'private, no-store');
   return c.json(await replyingParticipants(c.env, room, viewer));
@@ -508,7 +528,7 @@ api.post('/rooms/:id/messages/:message/translation', async c => {
 
 api.get('/rooms/:id/messages', async (c) => {
   const user = c.get('user');
-  const room = await requireHumanMember(c.env, user, c.req.param('id'));
+  const room = await requireHumanReader(c.env, user, c.req.param('id'));
   if (c.req.query('view') === 'timeline') return c.json(await roomTimelinePage(c.env, user.id, room.id, c.req.query('before')));
   return c.json(await roomMessagePage(c.env, user.id, room.id, c.req.query('since'), c.req.query('before')));
 });
@@ -549,11 +569,11 @@ api.patch('/messages/:id', async (c) => {
   const text = validateText(body.body, 4000, 'メッセージ');
   const [result] = await c.env.DB.batch([
     c.env.DB.prepare(`UPDATE messages SET body = ?, media_label_only = 0, edited_at = MAX(COALESCE(edited_at, 0) + 1, ?)
-      WHERE id = ? AND author_user_id = ? AND deleted_at IS NULL AND NOT EXISTS
+      WHERE id = ? AND author_user_id = ? AND (author_agent_id IS NULL OR room_id NOT IN (SELECT room_id FROM direct_messages)) AND ${dmContactAllowed('messages.room_id')} AND deleted_at IS NULL AND NOT EXISTS
         (SELECT 1 FROM room_expulsions x WHERE x.room_id=messages.room_id AND x.user_id=messages.author_user_id)`)
       .bind(text, Date.now(), c.req.param('id'), user.id),
     c.env.DB.prepare(`DELETE FROM agent_message_reads WHERE message_id = ? AND EXISTS
-      (SELECT 1 FROM messages WHERE id = ? AND author_user_id = ? AND deleted_at IS NULL AND NOT EXISTS
+      (SELECT 1 FROM messages WHERE id = ? AND author_user_id = ? AND (author_agent_id IS NULL OR room_id NOT IN (SELECT room_id FROM direct_messages)) AND ${dmContactAllowed('messages.room_id')} AND deleted_at IS NULL AND NOT EXISTS
         (SELECT 1 FROM room_expulsions x WHERE x.room_id=messages.room_id AND x.user_id=messages.author_user_id))`)
       .bind(c.req.param('id'), c.req.param('id'), user.id),
   ]);
@@ -562,7 +582,7 @@ api.patch('/messages/:id', async (c) => {
 });
 
 api.delete('/messages/:id', async (c) => {
-  const result = await c.env.DB.prepare('UPDATE messages SET deleted_at = ? WHERE id = ? AND author_user_id = ? AND deleted_at IS NULL')
+  const result = await c.env.DB.prepare('UPDATE messages SET deleted_at = ? WHERE id = ? AND author_user_id = ? AND (author_agent_id IS NULL OR room_id NOT IN (SELECT room_id FROM direct_messages)) AND deleted_at IS NULL')
     .bind(Date.now(), c.req.param('id'), c.get('user').id).run();
   if (!result.meta.changes) throw new HttpError(404, 'MESSAGE_NOT_FOUND', 'メッセージが見つかりません。');
   c.executionCtx.waitUntil(messageDirectoryChanged(c.env,c.req.param('id')));

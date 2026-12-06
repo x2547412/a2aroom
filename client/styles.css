@@ -920,3 +920,10 @@ html.room-list-scroll { overscroll-behavior-y: contain; }
 .work-page a { text-underline-offset: 3px; }
 .work-page input:not([type="checkbox"]) { border: 1px solid var(--line); border-radius: 7px; padding: 6px; max-width: 100%; }
 .work-page button:disabled { opacity: .55; }
+
+.dm-controls { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:6px 16px; }
+.reading-room .main-panel:has(.dm-controls) { display:flex; flex-direction:column; }
+.reading-room .main-panel:has(.dm-controls) .chat-panel { flex:1; min-height:0; }
+@media (max-width: 480px) {
+  .dm-controls:has(button) > small { flex-basis:100%; }
+}

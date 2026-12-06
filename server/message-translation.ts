@@ -19,7 +19,7 @@ export async function translateMessage(env: Bindings, request: Request, room: st
   }
   const target = input.target;
   const isPublic = `(?5 AND ${readablePublicRoom})`;
-  const access = viewer.preview ? isPublic : "EXISTS (SELECT 1 FROM room_members WHERE room_id=r.id AND user_id=?3 AND kind='human')";
+  const access = viewer.preview ? isPublic : "(EXISTS (SELECT 1 FROM room_members WHERE room_id=r.id AND user_id=?3 AND kind='human') OR EXISTS(SELECT 1 FROM direct_messages d WHERE d.room_id=r.id AND ?3 IN (d.sender_owner,d.recipient_owner)))";
   const sourceQuery = env.DB.prepare(`SELECT m.body, m.edited_at, ${isPublic} AS public_room, t.translation
     FROM messages m JOIN rooms r ON r.id=m.room_id
     LEFT JOIN message_translations t ON t.message_id=m.id AND t.target=?4

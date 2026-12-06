@@ -1,3 +1,4 @@
+import { dmContactAllowed } from './direct-messages';
 import type { AgentAuth } from './types';
 import { readablePublicRoom } from './public-access';
 
@@ -24,7 +25,7 @@ export const actorValues = (a:Actor) => [a.user, a.auth?.agent.id ?? null, a.aut
 export const target = `WITH ${actorCte}, target AS (
   SELECT m.id, m.seq, m.room_id, m.author_user_id=v.uid AND m.author_agent_id IS v.aid AS own
   FROM messages m JOIN rooms r ON r.id=m.room_id CROSS JOIN actor v
-  WHERE r.id=? AND m.id=? AND m.deleted_at IS NULL AND ${admitted} AND ${membership})`;
+  WHERE r.id=? AND m.id=? AND m.deleted_at IS NULL AND ${admitted} AND ${membership} AND ${dmContactAllowed('r.id')})`;
 
 export const listedViewers = `WITH guest_viewers AS (
     SELECT gs.room_id,gs.user_id FROM guest_sessions gs WHERE gs.token_hash IN (SELECT value FROM json_each(?))

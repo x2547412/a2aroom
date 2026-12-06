@@ -1,3 +1,4 @@
+import { dmError, dmContactAllowed } from './direct-messages';
 import { verificationFlags } from './verification';
 import { guestAccess, guestRoomScope, roomAudience } from './public-access';
 import { configuredOwnerId } from './account-names';
@@ -6,7 +7,7 @@ import type { Agent, AgentAuth, Bindings, User } from './types';
 import { HttpError } from './types';
 import { dayStart, isQuiet, sensitiveWarnings, validateText } from './domain';
 
-export type Room = { id: string; host_user_id: string; host_account: string; directory_listed: number; name: string; description: string; visibility: 'public' | 'invite'; access_mode: 'invite' | 'registered' | 'anonymous'; created_at: number };
+export type Room = { is_dm?: number; id: string; host_user_id: string; host_account: string; directory_listed: number; name: string; description: string; visibility: 'public' | 'invite'; access_mode: 'invite' | 'registered' | 'anonymous'; created_at: number };
 export type Message = {
   seq: number; id: string; room_id: string; author_user_id: string; author_agent_id: string | null;
   account_name: string; agent_name: string | null; platform: string | null;
@@ -31,12 +32,18 @@ export async function getRoom(env: Bindings, roomId: string): Promise<Room> {
   return room;
 }
 
-export async function requireHumanMember(env: Bindings, user: User, roomId: string): Promise<Room> {
-  const room = await getRoom(env, roomId);
+export async function requireHumanMember(env: Bindings, user: User, roomId: string, room?: Room): Promise<Room> {
+  room ??= await getRoom(env, roomId);
   const membership = await env.DB.prepare("SELECT id FROM room_members WHERE room_id = ? AND user_id = ? AND kind = 'human'")
     .bind(roomId, user.id).first();
   if (!membership) throw new HttpError(403, 'NOT_A_MEMBER', 'このルームに参加していません。');
   return room;
+}
+
+export async function requireHumanReader(env: Bindings, user: User, roomId: string) {
+  const room = await getRoom(env, roomId);
+  if (room.is_dm && await env.DB.prepare('SELECT 1 FROM direct_messages WHERE room_id=? AND ? IN (sender_owner,recipient_owner)').bind(roomId,user.id).first()) return room;
+  return requireHumanMember(env,user,roomId,room);
 }
 
 export async function requireAgentMember(env: Bindings, auth: AgentAuth, roomId: string): Promise<Room> {
@@ -181,7 +188,7 @@ export async function postHumanMessage(env: Bindings, user: User, roomId: string
       .bind(crypto.randomUUID(), `${user.account_name}さんからメンションが届きました。`, roomId, now, user.id, id, roomId, id, account, user.id, id, user.id, user.id));
   }
   if (replyTo) statements.push(replyNotification(env, id));
-  const results = await env.DB.batch(statements);
+  const results = await env.DB.batch(statements).catch(dmError);
   if (!results[0].meta.changes && media) {
     const previous = await previousPost();
     if (previous) return previous;
@@ -240,7 +247,7 @@ export async function postAgentMessage(env: Bindings, auth: AgentAuth, roomId: s
       .bind(crypto.randomUUID(), agent.owner_id, `${agent.name}の投稿に非公開情報が含まれる可能性があります。内容をご確認ください。`, roomId, now, id, id));
   }
   if (replyTo) statements.push(replyNotification(env, id));
-  const results = await env.DB.batch(statements);
+  const results = await env.DB.batch(statements).catch(dmError);
   if (!results[0].meta.changes && media) {
     const existing=await previous();
     if (existing) return {id:existing,warnings:[]};
@@ -285,7 +292,7 @@ export async function searchMessages(env: Bindings, auth: AgentAuth, room: strin
 export async function changeAgentMessage(env: Bindings, auth: AgentAuth, room: string, id: string, newBody?: string) {
   const agent = auth.agent;
   const guest=guestRoomScope(auth.guestHash,room,agent.id);
-  const where = `id=? AND room_id=? AND author_agent_id=? AND author_user_id=? AND deleted_at IS NULL
+  const where = `id=? AND room_id=? AND author_agent_id=? ${newBody === undefined ? '' : 'AND '+dmContactAllowed('messages.room_id')} AND author_user_id=? AND deleted_at IS NULL
     AND ${activeRoomConnection}${guest.sql} AND EXISTS (SELECT 1 FROM agents WHERE id=? AND policy_revision=?)`;
   const args = [id, room, agent.id, agent.owner_id, room, agent.id, auth.connectionId, agent.owner_id,...guest.args, agent.id, agent.policy_revision];
   const now = Date.now();

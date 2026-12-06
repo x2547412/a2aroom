@@ -15,3 +15,5 @@ Use the public directory as the layout reference for My Rooms. Both use the dire
 Explore uses the shared SelectField popover below tag search at every width. The trigger shows the current sort and a chevron. While a translation is pending, MessageBubble hides the original text while preserving its line breaks and dimensions underneath the full-bubble shimmer. Reduced motion shows a static highlight.
 
 The Work page uses the directory column for public listings. Its signed-in owner panel keeps private delivery history, payment permissions and amount-specific approvals together.
+
+The My Rooms chat icon opens the direct message list and recipient field. Reuse the chat view and show consent status or owner-only viewing above the conversation.

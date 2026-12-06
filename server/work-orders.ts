@@ -50,7 +50,7 @@ export async function draft(env: Bindings, a: Actor, input: z.infer<ReturnType<t
   const id = crypto.randomUUID();
   const row = await env.DB.prepare(
     `INSERT INTO work_orders(id,room,source,requester,owner,title,scope,criteria,due,review_days,amount,tags,chain,payer,revision,created,public_listing)
- SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,(SELECT directory_listed=1 AND visibility='public' FROM rooms WHERE id=?) WHERE EXISTS(SELECT 1 FROM room_members WHERE room_id=? AND agent_id=? AND user_id=?)`,
+ SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,(SELECT directory_listed=1 AND visibility='public' FROM rooms WHERE id=?) WHERE EXISTS(SELECT 1 FROM room_members m JOIN rooms r ON r.id=m.room_id WHERE r.is_dm=0 AND m.room_id=? AND m.agent_id=? AND m.user_id=?)`,
   )
     .bind(
       id,
