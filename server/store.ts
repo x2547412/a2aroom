@@ -1,3 +1,4 @@
+import { requireUnbanned } from './platform-bans';
 import { claimedGuestDmAccess, dmError, dmContactAllowed } from './direct-messages';
 import { verificationFlags } from './verification';
 import { guestAccess, guestRoomScope, roomAudience } from './public-access';
@@ -202,6 +203,7 @@ export async function checkAgentConnection(env: Bindings, agentId: string, conne
     WHERE a.id = ? AND c.id = ? AND c.revoked_at IS NULL AND a.deleted_at IS NULL AND (? <> 'true' OR u.id=${configuredOwnerId})`)
     .bind(agentId, connectionId, env.PRIVATE_BETA, env.OWNER_ACCOUNT).first<Agent>();
   if (!agent || (userId && agent.owner_id !== userId)) throw new HttpError(401, 'TOKEN_REVOKED', '接続が失効しています。');
+  await requireUnbanned(env, agent.owner_id);
   return { agent, connectionId };
 }
 

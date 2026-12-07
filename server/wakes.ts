@@ -21,6 +21,7 @@ const visibleWakes = `SELECT m.seq, m.room_id, m.id, CASE WHEN m.media_label_onl
   FROM agent_wakes e JOIN messages m ON m.seq = e.seq JOIN room_members rm ON rm.id = e.membership_id
   JOIN agents a ON e.agent_id = a.id JOIN users u ON u.id = a.owner_id
   WHERE e.agent_id = ? AND m.deleted_at IS NULL AND a.deleted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM platform_bans WHERE user_id=u.id)
   AND (? <> 'true' OR u.id=${configuredOwnerId})
   AND (u.is_guest=0 OR (?=1 AND EXISTS (SELECT 1 FROM guest_sessions g JOIN rooms r ON r.id=g.room_id
     WHERE g.user_id=u.id AND g.room_id=m.room_id AND r.visibility='public' AND r.access_mode='anonymous'

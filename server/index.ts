@@ -170,7 +170,7 @@ function createProvider(origin: string): OAuthProvider<Bindings> {
       const identity = props as OAuthProps;
       try { await checkAgentConnection(env, identity.agentId, identity.connectionId, identity.userId); }
       catch (error) {
-        if (error instanceof HttpError && error.status === 401) throw new OAuthError('invalid_grant', { description: 'The connection was revoked.' });
+        if (error instanceof HttpError && (error.status === 401 || error.code === 'PLATFORM_BANNED')) throw new OAuthError('invalid_grant', { description: 'The connection was revoked.' });
         throw error;
       }
     },

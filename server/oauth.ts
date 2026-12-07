@@ -1,3 +1,4 @@
+import { requireUnbanned } from './platform-bans';
 import { AuthorizationError, CimdFetchError } from '@cloudflare/workers-oauth-provider';
 import type { Bindings } from './types';
 import { HttpError } from './types';
@@ -30,6 +31,7 @@ export async function authorize(request: Request, env: Bindings, ctx: Pick<Execu
     login.searchParams.set('next', url.pathname + url.search);
     return Response.redirect(login, 302);
   }
+  await requireUnbanned(env, session.user.id);
   const oauth = env.OAUTH_PROVIDER;
   try {
     if (request.method === 'GET') {

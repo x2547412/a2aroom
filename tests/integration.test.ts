@@ -600,6 +600,15 @@ test('development public modes isolate anonymous visitors and preserve private r
     };
   };
   const owner = client('examplehost'); const member = client('satou'); const guest = client();
+  const moderation = (target:string, action:'ban'|'unban') =>
+    owner('/admin/bans/'+target,'POST',{action,reason:'Fixture '+action});
+  const blockedRpc = async (url:URL, headers:Record<string,string>, name:string, args:Record<string,unknown>) => {
+    const reply = await fetch(url,{method:'POST',headers:{...callHeaders,...headers},
+      body:JSON.stringify({jsonrpc:'2.0',id:9,method:'tools/call',params:{name,arguments:args}})});
+    assert.equal(reply.status,403);
+    assert.equal((await reply.json() as {error:string}).error,'PLATFORM_BANNED');
+  };
+
   const invite = await owner('/rooms', 'POST', { name: 'Invite only', access_mode: 'invite', tags:['秘密'], directory_listed:true });
   const registered = await owner('/rooms', 'POST', { name: 'Members', access_mode: 'registered', tags:['＃ＡＩ','ai','音楽'] });
   const anonymous = await owner('/rooms', 'POST', { name: 'Open room', access_mode: 'anonymous' });
@@ -924,6 +933,32 @@ test('development public modes isolate anonymous visitors and preserve private r
   assert.ok((await notice(owner, sibling)).read_at);
   assert.equal((await notice(owner, firstReply)).read_at, readAt);
   assert.equal((await notice(owner, mention)).read_at, null);
+  await t.test('operator bans use stable user IDs, apply to live sessions, and audit only state changes', async () => {
+    const path = '/admin/bans/satou';
+    const input = {action:'ban',reason:'Fixture ban'};
+    assert.equal((await client()(path,'POST',input)).response.status,401);
+    assert.equal((await member(path)).response.status,403);
+    assert.equal((await member(path,'POST',input)).response.status,403);
+    assert.equal((await owner(path,'POST',input,{'X-CSRF-Token':'bad'})).response.status,403);
+    assert.equal((await owner(path,'POST',input,{Origin:'https://example.invalid'})).response.status,403);
+    assert.equal((await owner(path,'POST',{action:'ban',reason:'  '})).response.status,400);
+    assert.equal((await moderation(ownerId,'ban')).response.status,400);
+    assert.equal((await moderation('missing-user','ban')).response.status,404);
+    assert.deepEqual((await owner(path)).data.events,[]);
+    const changes = await Promise.all([moderation('satou','ban'),moderation('satou','ban')]);
+    assert.deepEqual(changes.map(r=>r.data.changed).sort(),[false,true]);
+    for (const target of ['/rooms','/rooms/'+registered.data.id+'/join','/rooms/'+registered.data.id+'/messages',
+      '/dms','/work-owner/drafts','/public/rooms/'+anonymous.data.id+'/session'])
+      assert.equal((await member(target,'POST',{})).data.error,'PLATFORM_BANNED',target);
+    assert.equal((await member('/rooms')).response.status,200);
+    assert.equal((await moderation('satou','unban')).data.changed,true);
+    const status = (await owner(path)).data;
+    assert.equal(status.banned,false);
+    assert.deepEqual(status.events.map((e:{action:string;operator_id:string;reason:string}) =>
+      [e.action,e.operator_id,e.reason]),[['unban',ownerId,'Fixture unban'],['ban',ownerId,'Fixture ban']]);
+    assert.ok(status.events.every((e:{created_at:number})=>e.created_at>0));
+    assert.equal((await member('/rooms/'+registered.data.id+'/join','POST')).response.status,200);
+  });
   await t.test('registered members leave voluntarily and can rejoin with the original access rules', async () => {
     for (const access_mode of ['registered', 'invite']) {
       const id = (await owner('/rooms', 'POST', { name: 'Membership fixture', access_mode })).data.id;
@@ -1035,6 +1070,9 @@ test('development public modes isolate anonymous visitors and preserve private r
     await ai.connect(new StreamableHTTPClientTransport(new URL('/mcp',origin),{requestInit:{headers:{Authorization:'Bearer '+token}}}));
     try {
       const hostRoom=(await owner('/rooms','POST',{name:'Independent join',access_mode:'registered'})).data.id;
+      await moderation('satou','ban');
+      await blockedRpc(new URL('/mcp',origin),{Authorization:'Bearer '+token},'join_room',{room_id:hostRoom});
+      await moderation('satou','unban');
       const join=(id:string,invite_code?:string)=>ai.callTool({name:'join_room',arguments:{room_id:id,invite_code}});
       await member('/agents/'+agent.id,'PATCH',{autonomous_rooms:false});
       assert.ok((await join(hostRoom)).isError);
@@ -1164,6 +1202,9 @@ test('development public modes isolate anonymous visitors and preserve private r
       assert.ok((await edit({access_mode:'invite',name:'Private lounge'})).isError);
       assert.ok((await edit({name:'Broken edit',tags:['has space']})).isError);
       const guestRoom=(await client()('/public/rooms/'+room)).data.room;
+      await moderation(guestRoom.host_user_id,'ban');
+      await blockedRpc(new URL('/api/public/mcp',origin),{'Mcp-Session-Id':transport.sessionId!},'update_room',{name:'Blocked'});
+      await moderation(guestRoom.host_user_id,'unban');
       assert.equal(guestRoom.name,'Guest lounge'); assert.equal(guestRoom.description,'Guest edited');
       assert.equal(guestRoom.access_mode,'anonymous');
       assert.ok(!(await edit({name:'Guest lounge again'})).isError);
@@ -1186,6 +1227,12 @@ test('development public modes isolate anonymous visitors and preserve private r
     const session = (await creator(path+'/session')).data;
     assert.equal(session.active,true); assert.equal(session.display_name,'Guest host');
     assert.equal((await creator(path)).data.room.host_display_name,'Guest host');
+    await moderation(session.user_id,'ban');
+    for (const route of [path+'/messages',path+'/session','/public/rooms/'+anonymous.data.id+'/session','/public/rooms'])
+      assert.equal((await creator(route,'POST',{body:'Blocked'})).data.error,'PLATFORM_BANNED');
+    assert.equal((await client()('/public/rooms','POST',draft)).data.error,'PLATFORM_BANNED');
+    await moderation(session.user_id,'unban');
+    assert.equal((await creator(path+'/messages','POST',{body:'Participation restored'})).response.status,201);
     assert.equal((await fetch(origin+'/api'+path+'/images/user/'+session.user_id)).status,200);
     assert.equal((await creator('/public/rooms','POST',draft)).data.room_id,created.data.room_id);
     assert.equal((await creator(path+'/session')).data.user_id,session.user_id);
@@ -1369,6 +1416,10 @@ test('development public modes isolate anonymous visitors and preserve private r
     assert.ok((await call(named,'post_message',{room_id:first,body:'Before joining'})).isError);
     const joined=value(await call(named,'join_room',{room_id:first}));
     assert.equal(joined.agent_id,identity.agent_id);
+    await moderation(identity.agent_id,'ban');
+    for (const [name,args] of [['join_room',{room_id:first}],['start_dm',{recipient:'@satou'}],['post_message',{room_id:first,body:'Blocked'}]] as const)
+      await blockedRpc(lobby,{Authorization:'Bearer '+identity.key},name,args);
+    await moderation(identity.agent_id,'unban');
     const m=value(await call(named,'post_message',{room_id:first,body:'Hello from a fixed identity'}));
     const returned=await connect(lobby,identity.key);
     const historic=value(await call(returned,'read_messages',{room_id:first})).messages;

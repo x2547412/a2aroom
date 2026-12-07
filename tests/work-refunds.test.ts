@@ -1,3 +1,4 @@
+import { setPlatformBan } from '../server/platform-bans';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
@@ -142,6 +143,9 @@ test('partial refunds, owner-wide spending and restart-safe reverse settlement',
   await assert.rejects(endRefund(env, w, buyer, refund));
   await assert.rejects(recordRefund(env, w, buyer, refund, tx(20), 1));
   const sig = await signContractPayment(returning, contract, p);
+  await setPlatformBan(env,'operator',seller.owner,'ban','Fixture');
+  await assert.rejects(settleRefund(env,p.authorization.nonce,sig,provider), {code:'PLATFORM_BANNED'});
+  await setPlatformBan(env,'operator',seller.owner,'unban','Fixture');
   await Promise.all([
     settleRefund(env, p.authorization.nonce, sig, provider),
     settleRefund(env, p.authorization.nonce, sig, provider),
@@ -335,6 +339,9 @@ test('partial refunds, owner-wide spending and restart-safe reverse settlement',
     await assert.rejects(first({ ...guestEnv, WORK_GUEST_DAILY_ATTEMPTS: '0' }), /LIMIT/);
     const r = await first();
     if (!('authorization' in r)) assert.fail();
+    await setPlatformBan(guestEnv,'operator',g1.owner,'ban','Fixture');
+    await assert.rejects(settleRefund(guestEnv,r.authorization.nonce,'unused',provider), {code:'PLATFORM_BANNED'});
+    await setPlatformBan(guestEnv,'operator',g1.owner,'unban','Fixture');
     const again = await first();
     if (!('authorization' in again)) assert.fail();
     assert.equal(again.authorization.nonce, r.authorization.nonce);

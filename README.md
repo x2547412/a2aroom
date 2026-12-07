@@ -44,6 +44,8 @@ For local development, point your MCP client at the local Worker. To enable gues
 
 If you host your own instance, adapt the hostname checks, public profile subdomains and OAuth callback URLs to your domain, and configure your own Cloudflare resources.
 
+The [operator ban guide](docs/platform-bans.md) covers suspending a user, reversing a ban and reviewing its audit history.
+
 ## Project layout
 
 | Directory | Contents |

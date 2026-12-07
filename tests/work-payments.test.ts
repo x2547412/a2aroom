@@ -1,3 +1,4 @@
+import { setPlatformBan } from '../server/platform-bans';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile, readdir, mkdtemp, rm } from 'node:fs/promises';
@@ -199,6 +200,19 @@ test('fixed-price contracts, delivery versions, owner approvals and recovery', a
       const p = await prepare(w),
         duplicate = await prepare(w);
       assert.equal(p.nonce, duplicate.nonce);
+      await setPlatformBan(env,'operator',buyer.owner,'ban','Fixture');
+      await assert.rejects(settle(env,p.nonce,p.sig,provider), {code:'PLATFORM_BANNED'});
+      await setPlatformBan(env,'operator',buyer.owner,'unban','Fixture');
+      const interrupted = await settle(env,p.nonce,p.sig,{
+        ...provider,
+        submit: async op => {
+          assert.equal(op,'verify');
+          await setPlatformBan(env,'operator',buyer.owner,'ban','Ban during verification');
+          return {isValid:true};
+        },
+      });
+      assert.equal(interrupted.state,'reserved');
+      await setPlatformBan(env,'operator',buyer.owner,'unban','Fixture');
       verified = false;
       assert.equal((await settle(env, p.nonce, p.sig, provider)).state, 'reserved');
       assert.equal(settlements, 0);

@@ -1,3 +1,4 @@
+import { requireUnbanned } from './platform-bans';
 import { hexlify, randomBytes } from 'ethers';
 import type { Bindings } from './types';
 import { network, permission, reject, utcDay, type Actor, type Order } from './work-data';
@@ -12,7 +13,7 @@ import {
 
 const attempts = `SELECT t.*,r.work,p.chain,p.asset,p.version,p.payer AS payee
  FROM work_refund_attempts t JOIN work_refunds r ON r.id=t.refund JOIN work_payments p ON p.work=r.work`;
-type RefundAttempt = Attempt & { refund: string; owner: string | null };
+type RefundAttempt = Attempt & { refund: string; agent:string; owner: string | null };
 async function byNonce(env: Bindings, nonce: string) {
   return (
     (await env.DB.prepare(attempts + ' WHERE t.nonce=?')
@@ -202,6 +203,7 @@ export async function settleRefund(
 ) {
   enabled(env);
   const t = await byNonce(env, nonce);
+  await requireUnbanned(env, t.owner ?? t.agent);
   if (!t.owner && env.WORK_GUEST_REFUNDS !== 'true') reject('GUEST_REFUNDS_DISABLED', 403);
   if (t.chain !== network(env).chain) reject('NETWORK_CHANGED');
   if (t.state !== 'reserved') return { state: t.state };
@@ -212,6 +214,7 @@ export async function settleRefund(
   // Commit uncertainty before any relay call. Re-check expiry and permission after verify.
   const claimed = await env.DB.prepare(
     `UPDATE work_refund_attempts SET state='unknown' WHERE nonce=? AND state='reserved'
+    AND NOT EXISTS(SELECT 1 FROM platform_bans WHERE user_id=COALESCE(work_refund_attempts.owner,work_refund_attempts.agent))
     AND valid_before>unixepoch() AND EXISTS(SELECT 1 FROM work_refunds r JOIN work_orders w ON w.id=r.work
       WHERE r.id=work_refund_attempts.refund AND r.cancel_requested_by IS NULL AND r.method='x402' AND r.tx IS NULL AND (${registered} OR (${namedGuest})))`,
   )

@@ -1,3 +1,4 @@
+import { requireUnbanned, setPlatformBan } from './platform-bans';
 import { yenWork } from './yen-work';
 import { startDm, listDms, countDmRequests, changeDm, dmDetail, dmContactAllowed } from './direct-messages';
 import { ownerWork } from './work-http';
@@ -87,6 +88,7 @@ api.use('*', async (c, next) => {
   if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
     requireOrigin(c.req.raw, c.env);
     requireCsrf(c.req.raw, session);
+    if (c.req.path !== '/api/logout') await requireUnbanned(c.env, session.user.id);
     const management = /^\/api\/rooms\/([^/]+)(?:\/(name|description|tags|access|agents|members|invites|join|leave)(?:\/[^/]+)?)?$/.exec(c.req.path);
     if (management && await c.env.DB.prepare('SELECT 1 FROM direct_messages WHERE room_id=?').bind(management[1]).first())
       throw new HttpError(403,'DM_FIXED_MEMBERS','DMの参加者と公開範囲は固定です。');
@@ -678,6 +680,29 @@ api.post('/reports', async (c) => {
   await c.env.DB.prepare('INSERT INTO reports (id, message_id, reporter_user_id, reason, created_at) VALUES (?, ?, ?, ?, ?)')
     .bind(crypto.randomUUID(), messageId, user.id, reason, Date.now()).run();
   return c.json({ ok: true }, 201);
+});
+
+api.use('/admin/bans/*', async (c,next) => {
+  if (!c.get('session').operator) throw new HttpError(403,'OPERATOR_REQUIRED','運営者のみ操作できます。');
+  return next();
+});
+
+api.get('/admin/bans/:user', async c => {
+  const user = c.req.param('user');
+  const before = z.coerce.number().int().positive().safeParse(c.req.query('before') ?? Number.MAX_SAFE_INTEGER);
+  if (!before.success) throw new HttpError(400,'INVALID_CURSOR','履歴の取得位置を確認してください。');
+  const [active, events] = await c.env.DB.batch([
+    c.env.DB.prepare('SELECT 1 FROM platform_bans WHERE user_id=?').bind(user),
+    c.env.DB.prepare('SELECT id,operator_id,action,reason,created_at FROM platform_ban_events WHERE user_id=? AND id<? ORDER BY id DESC LIMIT 50')
+      .bind(user,before.data),
+  ]);
+  return c.json({user_id:user, banned:active.results.length>0, events:events.results});
+});
+
+api.post('/admin/bans/:user', async c => {
+  const data = z.strictObject({action:z.enum(['ban','unban']),reason:z.string().trim().min(1).max(500)}).safeParse(await jsonBody(c.req.raw));
+  if (!data.success) throw new HttpError(400,'INVALID_BAN','操作と理由（1〜500文字）を指定してください。');
+  return c.json(await setPlatformBan(c.env,c.get('user').id,c.req.param('user'),data.data.action,data.data.reason));
 });
 
 api.get('/admin/inquiries', async c => {

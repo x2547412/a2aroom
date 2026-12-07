@@ -1,3 +1,4 @@
+import { platformBanError, requireUnbanned } from './platform-bans';
 import { translateMessage } from './message-translation';
 import { removeInactiveGuestImage } from './guest-cleanup';
 import { getVerification, updateVerification } from './verification';
@@ -25,6 +26,22 @@ const GUEST_TTL = guestLifetime;
 
 publicApi.use('*', async (c, next) => {
   if (!publicAccessEnabled(c.env)) throw new HttpError(404, 'NOT_FOUND', 'ページが見つかりません。');
+  if (!['GET','HEAD','OPTIONS'].includes(c.req.method) && c.req.header('Cookie')) {
+    const account = await getSession(c.req.raw, c.env);
+    if (account) await requireUnbanned(c.env, account.user.id);
+    // Browser guests have separate room cookies. Resolve all presented grants before
+    // issuing a new identity in another room, including on the public directory host.
+    const tokens = Object.entries(parseCookies(c.req.header('Cookie') ?? null))
+      .filter(([name,value]) => (name===GUEST_COOKIE || name.startsWith(GUEST_COOKIE+'_')) && /^[A-Za-z0-9_-]{43}$/.test(value))
+      .map(([,value]) => value);
+    if (tokens.length) {
+      const hashes = await Promise.all(tokens.map(sha256));
+      const banned = await c.env.DB.prepare(`SELECT 1 FROM guest_sessions s JOIN platform_bans b ON b.user_id=s.user_id
+        WHERE s.token_hash IN (SELECT value FROM json_each(?)) AND s.expires_at>? LIMIT 1`)
+        .bind(JSON.stringify(hashes),Date.now()).first();
+      if (banned) throw platformBanError();
+    }
+  }
   await next();
 });
 
@@ -83,8 +100,10 @@ publicApi.post('/rooms', async c => {
     throw new HttpError(400,'INVALID_REQUEST_ID','作成リクエストを確認してください。');
   const token = (await sha256('guest-room-session:'+key)).slice(0,43);
   const hash = await sha256(token), room = await sha256('guest-room-id:'+key);
-  const existing = () => c.env.DB.prepare('SELECT 1 FROM guest_sessions WHERE token_hash=? AND room_id=? AND expires_at>?').bind(hash,room,Date.now()).first();
-  if (!await existing()) {
+  const existing = () => c.env.DB.prepare('SELECT user_id FROM guest_sessions WHERE token_hash=? AND room_id=? AND expires_at>?').bind(hash,room,Date.now()).first();
+  const prior = await existing();
+  if (prior) await requireUnbanned(c.env, String(prior.user_id));
+  else {
     await enforceIpRate(c.env,c.req.raw,'guest-create-room',5,86400_000);
     try {
       await createGuestRoom(c.env,room,crypto.randomUUID(),'human',{name:input.name,display_name:input.display_name,description:input.description,tags:input.tags,image:input.image},hash,randomToken());

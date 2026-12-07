@@ -1,3 +1,4 @@
+import { requireUnbanned } from './platform-bans';
 import { hexlify, randomBytes } from 'ethers';
 import { payerPermission, order, network, reject, permission, utcDay, budgetUsed, type Actor, type Order } from './work-data';
 import { remoteProvider, signedRequest, terms, type Attempt, type Facilitator } from './work-provider';
@@ -48,13 +49,13 @@ export async function approve(
   if (!added.meta.changes) reject('APPROVAL_MISMATCH');
   return { id };
 }
-const attemptSelect = `SELECT t.nonce,t.valid_before,t.from_block,t.state,t.failure,t.tx,p.work,p.version,p.chain,p.asset,p.payer,p.payee,p.amount
+const attemptSelect = `SELECT t.owner,t.nonce,t.valid_before,t.from_block,t.state,t.failure,t.tx,p.work,p.version,p.chain,p.asset,p.payer,p.payee,p.amount
  FROM work_attempts t JOIN work_payments p ON p.work=t.work`;
 export async function byNonce(env: Bindings, nonce: string) {
   return (
     (await env.DB.prepare(attemptSelect + ' WHERE nonce=?')
       .bind(nonce)
-      .first<Attempt>()) ?? reject('PAYMENT_UNAVAILABLE', 404)
+      .first<Attempt & {owner:string}>()) ?? reject('PAYMENT_UNAVAILABLE', 404)
   );
 }
 const matchingGrant = `h.work=w.id AND h.owner=w.owner AND h.candidate=w.contractor AND h.payee=w.payee AND h.amount=w.amount
@@ -165,6 +166,7 @@ export async function settle(
 ) {
   if (env.WORK_ENABLED !== 'true' || env.WORK_SETTLE !== 'true') reject('SETTLEMENT_DISABLED', 403);
   const a = await byNonce(env, nonce);
+  await requireUnbanned(env, a.owner);
   if (a.chain !== network(env).chain) reject('NETWORK_CHANGED');
   if (a.failure === 'signature_declined') return { state: 'signature_declined' };
   if (a.state !== 'reserved') return { state: a.state };
@@ -182,6 +184,7 @@ export async function settle(
   // Persist uncertainty before the first state-changing network call.
   const claimed = await env.DB.prepare(
     `UPDATE work_attempts SET state='unknown',failure=NULL WHERE nonce=? AND state='reserved' AND failure IS NOT 'signature_declined'
+ AND NOT EXISTS(SELECT 1 FROM platform_bans WHERE user_id=work_attempts.owner)
  AND EXISTS(SELECT 1 FROM work_orders w WHERE ${payerPermission} AND w.id=work_attempts.work AND w.state='accepted')`,
   )
     .bind(nonce)

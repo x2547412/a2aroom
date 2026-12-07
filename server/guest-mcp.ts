@@ -1,3 +1,4 @@
+import { requireUnbanned } from './platform-bans';
 import { newAgentPolicy } from '../shared/agent-policy';
 import { guestServerInfo } from './agent-discovery';
 import { registerMediaTools, mcpBodyLimit } from './agent-media-tools';
@@ -57,6 +58,7 @@ export async function guestMcp(req:Request, env:Bindings, ctx:Pick<ExecutionCont
     ${sessionFrom}`).bind(hash,room).first<{user_id:string;csrf_token:string;has_handle:number}>();
   if (token && !session && !pending) return new Response(null,{status:404});
   const id = session ? session.user_id : pending?.user_id ?? crypto.randomUUID();
+  if (token) await requireUnbanned(env, id);
   const identity = (joinedRoom: string) => sessionAgentIdentity(env,joinedRoom,id,hash,sessionId);
   async function leave() {
     if (pending) {

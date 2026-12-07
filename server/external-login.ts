@@ -1,3 +1,4 @@
+import { requireUnbanned } from './platform-bans';
 import { validateAccountName } from './domain';
 import { configuredOwnerId } from './account-names';
 import { createHash } from 'node:crypto';
@@ -59,6 +60,7 @@ externalLogin.post('/:provider/start', async c => {
   if (body.mode === 'link') {
     if (!session || session.operator || p === 'google') throw new HttpError(403,'LINK_FORBIDDEN','このログイン方法を追加できません。');
     requireCsrf(c.req.raw,session);
+    await requireUnbanned(c.env,session.user.id);
   }
   if (p !== 'google' && c.env.PRIVATE_BETA === 'true') throw new HttpError(403,'PRIVATE_BETA','この認証方法は現在利用できません。');
   const state = randomToken(), browser = randomToken(), verifier = randomToken(48), nonce = randomToken();
@@ -208,6 +210,7 @@ externalLogin.get('/:provider/callback', async c => {
   if (tx.link_user) {
     const session = await getSession(c.req.raw,c.env);
     if (!session || session.operator || session.user.id !== tx.link_user || session.tokenHash !== tx.session_hash) return failure(true);
+    await requireUnbanned(c.env, session.user.id);
     await c.env.DB.prepare('INSERT INTO login_identities(provider,subject,user_id) VALUES(?,?,?) ON CONFLICT DO NOTHING')
       .bind(p,subject,session.user.id).run();
     const linked = await c.env.DB.prepare('SELECT 1 FROM login_identities WHERE provider=? AND subject=? AND user_id=?')
