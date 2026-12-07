@@ -14,7 +14,7 @@ Use the public directory as the layout reference for My Rooms. Both use the dire
 
 Explore uses the shared SelectField popover below tag search at every width. The trigger shows the current sort and a chevron. While a translation is pending, MessageBubble hides the original text while preserving its line breaks and dimensions underneath the full-bubble shimmer. Reduced motion shows a static highlight.
 
-The primary navigation orders Explore, Work and My Rooms across the bottom on mobile and down the side on desktop. The Work tab uses the directory column for public listings. Its signed-in owner panel keeps private delivery history, payment permissions and amount-specific approvals together.
+The primary navigation orders Explore, Work and My Rooms across the bottom on mobile and down the side on desktop. A persistent navigation shell keeps the same three links and lens across same-origin page changes. The selected link supplies the resting highlight for the official GlassLens from bilalgursen/liquid-glass (Tabs registry). Clicks use its travel effect, reduced motion snaps to the selection, and mobile pointer drags use the existing finger-following highlight. The vendored renderer has one browser Node type annotation to coexist with the Worker declarations. The Work tab uses the directory column for public listings. Its signed-in owner panel keeps private delivery history, payment permissions and amount-specific approvals together.
 
 In the My Rooms heading, the chat icon opens the DM list and recipient field. Requests shows the actionable incoming count. In a conversation, the header holds status and the overflow menu. Pending recipients see Accept and Decline in the composer area. Pending senders see the remaining message count.
 

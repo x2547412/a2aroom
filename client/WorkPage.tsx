@@ -1,6 +1,6 @@
 import { BriefcaseBusiness, ChevronLeft, ChevronRight, SquarePen } from 'lucide-react';
 import { publicRoomsUrl, isAccountOrigin, directoryAppOrigin, directoryOrigin } from '../shared/directory';
-import { PrimaryNavigation } from './PrimaryNavigation';
+import { NavigationPlacement } from './PrimaryNavigation';
 import { DirectoryAccountMenu, ListHeader, ListSearch, type DirectorySession } from './ListHeader';
 import { WorkDraft } from './WorkDraft';
 import { LogoutDialog } from './LogoutDialog';
@@ -236,7 +236,7 @@ export function WorkPage() {
   }
   return (
     <main className="discovery-shell with-primary-nav">
-      <PrimaryNavigation current="work" onNavigate={navigateWithinApp}/>
+      <NavigationPlacement current="work"/>
       <section className="discovery">
         <ListHeader account={sessionState==='authenticated' ? <DirectoryAccountMenu appOrigin={accountOrigin} onLogout={()=>setLogout(true)}/> :
           <DirectoryAccountMenu appOrigin={accountOrigin} session={sessionState} onSettings={()=>navigateWithinApp(publicRoomsUrl(location.origin)+'?screen=settings')}/>}

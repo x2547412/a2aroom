@@ -10,7 +10,7 @@ import { DirectoryAccountMenu, ListHeader, ListSearch, type DirectorySession } f
 import { repositoryUrl } from './DirectoryBrand';
 import { forgetListPositions, listPosition, useListScroll, type ListPosition } from './list-position';
 import { GuestRoomForm } from './GuestRoomForm';
-import { PrimaryNavigation } from './PrimaryNavigation';
+import { NavigationPlacement } from './PrimaryNavigation';
 import { RoomParticipantCounts } from './RoomParticipantCounts';
 import { SelectField } from './SelectField';
 import { LanguageField } from './LanguageField';
@@ -441,7 +441,7 @@ export function PublicHome({ onLogin,extractionContent }: { onLogin?: () => void
   </div>;
   return (
     <main className="discovery-shell with-primary-nav">
-      <PrimaryNavigation current="public" onNavigate={navigateWithinApp}/>
+      <NavigationPlacement current="public"/>
       {session === 'unavailable' && <p role="alert">{ui('ログイン状態を確認できませんでした。', 'Could not check sign-in status.')} <button type="button" className="text-button" onClick={retry}>{ui('再試行', 'Retry')}</button></p>}
       <RoomDirectory extractionContent={extractionContent} session={session} onOpen={navigate} accountAction={accountAction}/>
       {confirmLogout && <LogoutDialog onClose={() => setConfirmLogout(false)} onConfirm={logout}/>}

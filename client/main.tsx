@@ -6,6 +6,7 @@ import { EmbeddedDirectory, PublicHome } from './Directory';
 import { SiteInformation, isInformationPage } from './SiteInformation';
 import { navigateWithinApp } from './navigation';
 import { RequestPage } from './RequestPage';
+import { NavigationShell } from './PrimaryNavigation';
 import { App } from './App';
 import { directoryEmbedPath, directoryOrigin, publicRoomsUrl } from '../shared/directory';
 import './styles.css';
@@ -37,4 +38,4 @@ root.addEventListener('click', event => {
 });
 
 if (/^\/directory\/?$/.test(location.pathname)) location.replace(publicRoomsUrl(location.origin, location.search));
-else createRoot(root).render(<StrictMode>{location.pathname === directoryEmbedPath ? <EmbeddedDirectory/> : <BrowserApp/>}</StrictMode>);
+else createRoot(root).render(<StrictMode>{location.pathname === directoryEmbedPath ? <EmbeddedDirectory/> : <NavigationShell><BrowserApp/></NavigationShell>}</StrictMode>);

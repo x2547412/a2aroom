@@ -11,7 +11,7 @@ import { LogoutDialog } from './LogoutDialog';
 import { navigateWithinApp } from './navigation';
 import { SocialIcons } from './SocialLinks';
 import type { SocialLinks } from '../shared/social-links';
-import { PrimaryNavigation } from './PrimaryNavigation';
+import { NavigationPlacement } from './PrimaryNavigation';
 import { GuestProfileForm, rememberedGuestName, rememberGuestName } from './GuestProfileForm';
 import { GuestRoomForm } from './GuestRoomForm';
 import { LanguageField } from './LanguageField';
@@ -1184,9 +1184,6 @@ export function App() {
     }
     activeRoomRef.current = id; setTab('rooms'); setActiveId(id); setJoinCandidate(null); setDetail(null); setTimeline(emptyTimeline); history.pushState({ fromInbox }, '', path);
   }
-  function navigatePage(path: string) {
-    navigateWithinApp(path);
-  }
   function openInbox() { cancelJump();
     setError(''); setMembersOpen(null);
     const returnUrl = hostListUrl(location.origin, location.search) ?? roomDirectoryReturn(location.origin, location.search);
@@ -1335,7 +1332,7 @@ export function App() {
     <RoomInbox key={session.user.id} owner={session.user.id} rooms={rooms} loaded={roomsLoaded} onOpen={openRoom} onCreate={createRoom} requestCount={requestCount} requestsOnly={new URLSearchParams(location.search).get('view')==='requests'} onRequests={()=>navigateWithinApp('/inbox?view=requests')} /></>;
 
   return <Operator.Provider value={session.operator ? session.user.id : null}><ImageContext.Provider value={{ images, refresh: loadImages }}><div className={'app-shell with-primary-nav' + (atInbox ? ' room-list-page' : '') + (inRoom ? ' reading-room' : '')}>
-    <PrimaryNavigation current={tab === 'rooms' ? 'rooms' : undefined} onNavigate={navigatePage}/>
+    <NavigationPlacement current={tab === 'rooms' ? 'rooms' : undefined} readingRoom={inRoom}/>
     {atInbox ? <div className="app-bar list-bar"><ListHeader account={accountMenu}
       action={<button className="toolbar-button" aria-label={ui('ダイレクトメッセージ','Direct messages')} title={ui('ダイレクトメッセージ','Direct messages')} onClick={()=>setDmList(true)}><MessageCircle size={22}/></button>}/></div> :
     <header className={tab === 'account' ? 'app-bar settings-bar' : 'app-bar'}><div className="app-bar-inner">
