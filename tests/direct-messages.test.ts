@@ -298,6 +298,33 @@ test('direct conversations through browser and MCP', async (t) => {
       assert.equal((await start('carol', 'alice/muse')).state, 'rejected');
     },
   );
+  await t.test('browser inbox mixes participant DMs with read-only pairs owned on both sides', async () => {
+    const personal = await start('alice', '@alice/muse');
+    const sibling = await tool('muse', 'start_dm', {recipient: '@alice/second'});
+    const crossOwner = await tool('muse', 'start_dm', {recipient: '@bob/helper'});
+    const externalHuman = await start('carol', '@alice/muse');
+    async function inbox(owner: string, view = 'inbox') {
+      const res = await api(owner, '/dms?view=' + view);
+      assert.equal(res.status, 200);
+      return ((await res.json()) as { conversations: {room_id: string; role: string; can_send: boolean}[] }).conversations;
+    }
+    const rows = await inbox('alice');
+    const observerRows = rows.filter(d => d.role === 'observer');
+    assert.deepEqual(observerRows.map(d => d.room_id), [sibling.room_id]);
+    assert.equal(observerRows[0].can_send, false);
+    assert.deepEqual(rows.filter(d => d.role !== 'observer'), await inbox('alice', 'all'));
+    assert.ok(rows.some(d => d.room_id === personal.room_id && d.can_send));
+    for (const owner of ['bob', 'carol']) {
+      assert.ok(!(await inbox(owner)).some(d => d.room_id === sibling.room_id || d.room_id === crossOwner.room_id));
+    }
+    assert.ok((await inbox('carol')).some(d => d.room_id === externalHuman.room_id && d.role === 'sender'));
+    assert.ok(!(await inbox('alice', 'requests')).some(d => d.room_id === sibling.room_id));
+    assert.equal((await post('alice', sibling.room_id, 'owner cannot reply')).status, 403);
+    assert.equal((await respond('alice', sibling.room_id, 'accept')).status, 403);
+    const sent = await tool('muse', 'post_message', {room_id: sibling.room_id, body: 'Latest inbox activity'});
+    assert.equal((await inbox('alice'))[0].room_id, sibling.room_id);
+    assert.equal((await api('alice', '/rooms/' + sibling.room_id + '/read', 'POST', {message_id: sent.id})).status, 403);
+  });
   await t.test('IP-only limits cover participants and fresh guest sessions, expire, and can be lifted independently', async () => {
     const path='/admin/bans/bob';
     const source={'CF-Connecting-IP':'2001:db8:1:2::10'};

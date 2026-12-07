@@ -82,10 +82,20 @@ const requestScope = `recipient=? AND state='pending' AND ${dmContactAllowed('d.
 export async function countDmRequests(env: Bindings,actor:DmActor) {
   return await env.DB.prepare(`SELECT COUNT(*) AS n FROM direct_messages d WHERE ${requestScope}`).bind(actorKey(actor)).first<number>('n');
 }
-export async function listDms(env: Bindings, actor: DmActor, offset: number, requestsOnly = false, ownedAgents = false) {
-  const scope = requestsOnly ? requestScope
-    : ownedAgents && !actor.agent ? "?1 IN (sender_owner,recipient_owner) AND 'h:'||?1 NOT IN (sender,recipient)" : '? IN (sender,recipient)';
-  const identity = ownedAgents && !actor.agent && !requestsOnly ? actor.owner : actorKey(actor);
+type DmListView = 'all' | 'requests' | 'owned-agents' | 'inbox';
+export async function listDms(env: Bindings, actor: DmActor, offset: number, view: DmListView = 'all') {
+  let scope = '? IN (sender,recipient)';
+  let identity = actorKey(actor);
+  if (view === 'requests') {
+    scope = requestScope;
+  } else if (!actor.agent && view === 'owned-agents') {
+    scope = "?1 IN (sender_owner,recipient_owner) AND 'h:'||?1 NOT IN (sender,recipient)";
+    identity = actor.owner;
+  } else if (!actor.agent && view === 'inbox') {
+    scope = `('h:'||?1 IN (sender,recipient) OR
+      (sender_owner=?1 AND recipient_owner=?1 AND sender LIKE 'a:%' AND recipient LIKE 'a:%'))`;
+    identity = actor.owner;
+  }
   const rows = await env.DB.prepare(
     `${selectThreads} WHERE ${scope}
     ORDER BY coalesce((SELECT max(m.created_at) FROM messages m WHERE m.room_id=d.room_id),d.created_at) DESC,d.room_id LIMIT 51 OFFSET ?`,

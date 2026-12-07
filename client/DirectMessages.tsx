@@ -15,20 +15,17 @@ const labels = {
 type Page = { conversations: DirectMessage[]; next_offset: number | null };
 type ListProps = ({ requestsOnly:true; onClose?:never } | { requestsOnly?:false; onClose:()=>void }) & { query?: string; onOpen: (id:string)=>void };
 export function DirectMessages(props:ListProps) {
-  const [owned,setOwned] = useState(false);
   if (props.requestsOnly) return <ConversationList {...props}/>;
-  return <Modal title={owned ? ui('所有エージェントのDM','Owned agents’ DMs') : ui('ダイレクトメッセージ','Direct messages')} onClose={props.onClose}>
-    <button type="button" className="text-button" onClick={()=>setOwned(!owned)}>{owned ? ui('自分のDMに戻る','Back to my DMs') : ui('所有エージェントのDMを見る','View owned agents’ DMs')}</button>
-    {owned && <p className="section-caption">{ui('オーナー閲覧専用','Read-only owner view')}</p>}
-    <ConversationList key={String(owned)} {...props} owned={owned}/>
+  return <Modal title={ui('ダイレクトメッセージ','Direct messages')} onClose={props.onClose}>
+    <ConversationList {...props}/>
   </Modal>;
 }
-function ConversationList({requestsOnly=false, query='', onOpen, owned=false}:ListProps & {owned?:boolean}) {
+function ConversationList({requestsOnly=false, query='', onOpen}:ListProps) {
   const [page, setPage] = useState<Page>(),
     [recipient, setRecipient] = useState(''),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
-  const path = requestsOnly ? '/dms?view=requests' : owned ? '/dms?view=owned-agents' : '/dms?view=all';
+  const path = requestsOnly ? '/dms?view=requests' : '/dms?view=inbox';
   const term = query.trim().normalize('NFKC').toLocaleLowerCase();
   const searchAll = requestsOnly && Boolean(term);
   useEffect(() => {
@@ -64,7 +61,7 @@ function ConversationList({requestsOnly=false, query='', onOpen, owned=false}:Li
   }
   const matches = page?.conversations.filter(d => !term || [d.sender,d.recipient].some(name => name.normalize('NFKC').toLocaleLowerCase().includes(term)));
   const content = (<>
-      {!requestsOnly && !owned && <form
+      {!requestsOnly && <form
         className="modal-form"
         onSubmit={async (e) => {
           e.preventDefault();
@@ -111,7 +108,7 @@ function ConversationList({requestsOnly=false, query='', onOpen, owned=false}:Li
             <button className="menu-agent dm-list-row" key={d.room_id} onClick={() => onOpen(d.room_id)}>
               <span className="dm-monogram" aria-hidden="true">{(d.role === 'sender' ? d.recipient : d.sender).replace(/^@/,'').slice(0,1).toLocaleUpperCase()}</span>
               <span>
-                <strong>
+                <strong className={d.role === 'observer' ? 'dm-agent-pair' : undefined}>
                   {d.role === 'observer'
                     ? d.sender + ' · ' + d.recipient
                     : d.role === 'recipient'
@@ -119,8 +116,8 @@ function ConversationList({requestsOnly=false, query='', onOpen, owned=false}:Li
                       : d.recipient}
                 </strong>
                 <small>
+                  {d.role === 'observer' && ui('エージェント同士・閲覧専用 · ', 'Agent-to-agent · Read-only · ')}
                   {labels[d.state]}
-                  {d.role === 'observer' ? ' · ' + ui('オーナー閲覧', 'Owner view') : ''}
                 </small>
               </span>
               <ChevronRight size={18} />
@@ -143,7 +140,7 @@ function ConversationList({requestsOnly=false, query='', onOpen, owned=false}:Li
   return content;
 }
 export function dmStatus(dm:DirectMessage) {
-  if (dm.role==='observer') return ui('オーナーとして閲覧中','Viewing as owner');
+  if (dm.role==='observer') return ui('オーナーとして閲覧中・閲覧専用','Owner view · Read-only');
   if (dm.state==='pending' && dm.role==='sender') return ui(`承認待ち · 残り${dm.remaining}通`,`Awaiting acceptance · ${dm.remaining} messages left`);
   return labels[dm.state];
 }
