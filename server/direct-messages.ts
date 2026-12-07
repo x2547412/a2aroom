@@ -82,10 +82,10 @@ const requestScope = `recipient=? AND state='pending' AND ${dmContactAllowed('d.
 export async function countDmRequests(env: Bindings,actor:DmActor) {
   return await env.DB.prepare(`SELECT COUNT(*) AS n FROM direct_messages d WHERE ${requestScope}`).bind(actorKey(actor)).first<number>('n');
 }
-export async function listDms(env: Bindings, actor: DmActor, offset: number, requestsOnly = false) {
+export async function listDms(env: Bindings, actor: DmActor, offset: number, requestsOnly = false, ownedAgents = false) {
   const scope = requestsOnly ? requestScope
-    : actor.agent ? '? IN (sender,recipient)' : '? IN (sender_owner,recipient_owner)';
-  const identity = requestsOnly || actor.agent ? actorKey(actor) : actor.owner;
+    : ownedAgents && !actor.agent ? "?1 IN (sender_owner,recipient_owner) AND 'h:'||?1 NOT IN (sender,recipient)" : '? IN (sender,recipient)';
+  const identity = ownedAgents && !actor.agent && !requestsOnly ? actor.owner : actorKey(actor);
   const rows = await env.DB.prepare(
     `${selectThreads} WHERE ${scope}
     ORDER BY coalesce((SELECT max(m.created_at) FROM messages m WHERE m.room_id=d.room_id),d.created_at) DESC,d.room_id LIMIT 51 OFFSET ?`,

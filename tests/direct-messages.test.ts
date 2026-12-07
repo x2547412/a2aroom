@@ -77,12 +77,13 @@ test('direct conversations through browser and MCP', async (t) => {
       .bind(id, id, hash(tokens[id]))
       .run();
   }
-  const api = (user: string, path: string, method = 'GET', body?: object) =>
+  const api = (user: string, path: string, method = 'GET', body?: object, extra:Record<string,string>={}) =>
     mf.dispatchFetch(origin + '/api' + path, {
       method,
       headers: {
         Origin: origin,
         Cookie: '__Host-a2aroom_session=' + user,
+        ...extra,
         'X-CSRF-Token': 'csrf',
         'Content-Type': 'application/json',
       },
@@ -262,10 +263,16 @@ test('direct conversations through browser and MCP', async (t) => {
         (await tool('helper', 'respond_to_dm', { room_id: id, action: 'accept' })).state,
         'accepted',
       );
+      const list = async (owner:string,view='all') => ((await (await api(owner,'/dms?view='+view)).json()) as {conversations:{room_id:string;role:string}[]}).conversations;
+      const sibling = await tool('muse','start_dm',{recipient:'@alice/second'});
+      assert.ok((await list('alice','owned-agents')).some(d=>d.room_id===sibling.room_id && d.role==='observer'));
+      assert.ok(!(await list('bob','owned-agents')).some(d=>d.room_id===sibling.room_id));
+      assert.deepEqual(await list('carol','owned-agents'),[]);
       for (const u of ['alice', 'bob']) {
+        assert.ok(!(await list(u)).some(d=>d.room_id===id));
         assert.ok(
           (
-            (await (await api(u, '/dms')).json()) as { conversations: { room_id: string; role: string }[] }
+            (await (await api(u, '/dms?view=owned-agents')).json()) as { conversations: { room_id: string; role: string }[] }
           ).conversations.some((c) => c.room_id === id && c.role === 'observer'),
         );
         assert.equal((await api(u, '/rooms/' + id + '/messages?view=timeline')).status, 200);
@@ -291,6 +298,84 @@ test('direct conversations through browser and MCP', async (t) => {
       assert.equal((await start('carol', 'alice/muse')).state, 'rejected');
     },
   );
+  await t.test('IP-only limits cover participants and fresh guest sessions, expire, and can be lifted independently', async () => {
+    const path='/admin/bans/bob';
+    const source={'CF-Connecting-IP':'2001:db8:1:2::10'};
+    const shared={'CF-Connecting-IP':'2001:db8:1:2::15'};
+    const elsewhere={'CF-Connecting-IP':'192.0.2.50'};
+    const change=(user:string,body:object)=>api('alice','/admin/bans/'+user,'POST',body,elsewhere);
+    const ipBan={action:'ban',reason:'IP fixture',block_user:false,block_ip:true};
+    await api('bob','/rooms','GET',undefined,source);
+    await api('carol','/rooms','GET',undefined,shared);
+    assert.equal((await api('carol','/admin/bans','GET',undefined,shared)).status,403);
+    assert.equal((await change('bob',ipBan)).status,200);
+    assert.equal((await change('carol',ipBan)).status,200);
+    const detail=await (await api('alice',path)).json() as {active:{ip_address:string;ip_network:string;block_user:number}};
+    assert.equal(detail.active.ip_address,source['CF-Connecting-IP']);
+    assert.equal(detail.active.ip_network,'2001:db8:1:2::/64');
+    assert.equal(detail.active.block_user,0);
+    for (const target of ['/rooms','/rooms/id/messages','/dms','/work-owner/drafts','/public/mcp','/work-settlement/example']) {
+      assert.equal((await api('alice',target,'POST',{},shared)).status,403,target);
+    }
+    assert.notEqual((await api('bob','/dms','POST',{},elsewhere)).status,403);
+    assert.equal((await change('bob',{action:'unban',reason:'Lift one'})).status,200);
+    assert.equal((await api('bob','/rooms','POST',{},shared)).status,403);
+    const expires_at=Date.now()+1200;
+    assert.equal((await change('carol',{...ipBan,expires_at})).status,200);
+    await new Promise(resolve=>setTimeout(resolve,Math.max(0,expires_at-Date.now()+35)));
+    assert.notEqual((await api('bob','/dms','POST',{},shared)).status,403);
+    assert.deepEqual(((await (await api('alice','/admin/bans')).json()) as {bans:unknown[]}).bans,[]);
+    assert.equal((await change('bob',{...ipBan,expires_at:1})).status,400);
+    assert.equal((await change('bob',{...ipBan,block_ip:false})).status,400);
+  });
+  await t.test('anonymous host address comes from the room creator; deletion retires its public URL',async()=>{
+    const input={request_id:crypto.randomUUID(),name:'Guest room',display_name:'Guest host'};
+    const source={'CF-Connecting-IP':'192.0.2.80'};
+    const create=()=>api('','/public/rooms','POST',input,source);
+    const created=await create();
+    assert.equal(created.status,201);
+    const id=((await created.json()) as {room_id:string}).room_id;
+    const path='/public/rooms/'+id;
+    const {room}=await (await api('',path)).json() as {room:{host_user_id:string}};
+    const ban='/admin/bans/'+room.host_user_id;
+    const change=(action:string)=>api('alice',ban,'POST',{action,reason:'Fixture',block_ip:true});
+    assert.equal((await change('ban')).status,200);
+    assert.equal((await api('','/public/rooms/'+id+'/session','POST',{},source)).status,403);
+    const info=await (await api('alice',ban)).json() as {active:{ip_network:string};banned:boolean};
+    assert.equal(info.active.ip_network,source['CF-Connecting-IP']);
+    assert.equal(info.banned,true);
+    assert.equal((await change('unban')).status,200);
+    assert.equal((await api('alice','/admin/rooms/'+id,'DELETE',{confirm_name:input.name,reason:'Fixture'})).status,200);
+    assert.equal((await api('',path)).status,404);
+    assert.equal((await api('',path+'/session','POST',{},source)).status,404);
+    assert.equal((await create()).status,410);
+    const rooms=await (await api('','/public/rooms')).json() as {rooms:{id:string}[]};
+    assert.ok(!rooms.rooms.some(r=>r.id===id));
+  });
+  await t.test('operator deletion atomically audits a private room and a DM without participant access',async()=>{
+    const make=await api('bob','/rooms','POST',{name:'Private fixture',access_mode:'invite'});
+    assert.equal(make.status,201);
+    const id=((await make.json()) as {id:string}).id;
+    const path='/admin/rooms/'+id, input={reason:'Fixture moderation',confirm_name:'Private fixture'};
+    assert.equal((await api('alice','/rooms/'+id+'/messages')).status,403);
+    assert.equal((await api('carol',path)).status,403);
+    const preview=await (await api('alice',path)).json() as {host:string;member_count:number};
+    assert.equal(preview.host,'bob');assert.equal(preview.member_count,1);
+    assert.equal((await api('bob',path,'DELETE',input)).status,403);
+    assert.equal((await api('alice',path,'DELETE',{...input,reason:' '})).status,400);
+    assert.equal((await api('alice',path,'DELETE',{...input,confirm_name:'wrong'})).status,409);
+    assert.equal((await api('alice',path,'DELETE',input,{'Origin':'https://example.invalid'})).status,403);
+    const pair=await Promise.all([1,2].map(()=>api('alice',path,'DELETE',input)));
+    assert.deepEqual(pair.map(r=>r.status).sort(),[200,409]);
+    assert.equal((await api('bob','/rooms/'+id)).status,404);
+    assert.equal((await api('bob','/rooms/'+id+'/messages','POST',{body:'gone'})).status,404);
+    assert.deepEqual(await db.prepare('SELECT room_name,operator_id,reason FROM operator_room_deletions WHERE room_id=?').bind(id).first(),
+      {room_name:'Private fixture',operator_id:'alice',reason:'Fixture moderation'});
+    const dm=await start('bob','carol');
+    const dmMeta=await (await api('alice','/admin/rooms/'+dm.room_id)).json() as {name:string};
+    assert.equal((await api('alice','/admin/rooms/'+dm.room_id,'DELETE',{...input,confirm_name:dmMeta.name})).status,200);
+    assert.equal((await api('carol','/dms','POST',{recipient:'bob'})).status,404);
+  });
   await t.test('claimed guests share pair consent and durable contact quotas across MCP connections', async () => {
     for (const id of ['guest-one', 'guest-two']) {
       await db.prepare('INSERT INTO users(id,account_name,email,is_guest,created_at) VALUES(?,?,?,1,0)')

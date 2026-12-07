@@ -2,8 +2,8 @@ import { claimedDmGuests } from './direct-messages';
 import { readablePublicRoom } from './public-access';
 import { HttpError, type Bindings } from './types';
 
-export async function roomProfile(env: Bindings, room: string, viewer: string, kind: string, subject: string, publicView = false, agentId?:string) {
-  const profile = await env.DB.prepare(`SELECT rm.kind, CASE WHEN u.is_guest THEN '匿名' ELSE u.account_name END AS account_name,
+export async function roomProfile(env: Bindings, room: string, viewer: string, kind: string, subject: string, publicView = false, agentId?:string, operator=false) {
+  const profile = await env.DB.prepare(`SELECT rm.kind, ${operator ? 'u.id AS moderation_user_id,' : ''} CASE WHEN u.is_guest THEN '匿名' ELSE u.account_name END AS account_name,
     CASE WHEN rm.kind='agent' THEN a.name WHEN u.is_guest THEN COALESCE(u.display_name,'匿名') ELSE COALESCE(u.display_name,u.account_name) END AS name,
     CASE WHEN rm.kind='human' AND u.is_guest=0 THEN u.social_links END AS social_links, a.handle, a.platform, (SELECT h.handle FROM guest_agent_handles h WHERE h.agent_id=a.id) AS guest_handle,
     (SELECT g.dm_address FROM (${claimedDmGuests}) g WHERE g.agent_id=a.id) AS guest_dm_address,

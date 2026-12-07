@@ -1,3 +1,4 @@
+import { BanAction } from './OperatorModeration';
 import { SocialIcons } from './SocialLinks';
 import type { SocialLinks } from '../shared/social-links';
 import { locale, ui } from './language';
@@ -14,7 +15,7 @@ import { profileDmRecipient, profileDmRestriction, startDirectMessage } from './
 import { navigateWithinApp } from './navigation';
 
 export type ProfileRef = { kind: 'agent' | 'human'; id: string };
-type Profile = { guest_dm_address?: string | null; guest_handle?: string | null; social_links?: SocialLinks; kind: 'agent' | 'human'; name: string; account_name: string; is_guest: number; handle: string | null; platform: string | null; bio: string | null; can_rename: number };
+type Profile = { moderation_user_id?:string; guest_dm_address?: string | null; guest_handle?: string | null; social_links?: SocialLinks; kind: 'agent' | 'human'; name: string; account_name: string; is_guest: number; handle: string | null; platform: string | null; bio: string | null; can_rename: number };
 
 export function profileFromLocation(room: string): ProfileRef | null {
   const [, rooms, id, profiles, kind, subject] = location.pathname.split('/');
@@ -104,6 +105,7 @@ export function ParticipantProfile({ room, subject, event, publicView, onClose, 
         {profile?.social_links && <SocialIcons links={profile.social_links} />}
       </>}
       {event && <p className="membership-date"><time dateTime={new Date(event.created_at).toISOString()}>{new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(event.created_at)}</time> · {event.agent_name !== shown?.name && <bdi>{event.agent_name}{ui("として", " as ")}</bdi>}{event.action === 'joined' ? ui("参加", "Joined") : ui("退室", "Leave")}</p>}
+      {shown && <BanAction user={profile?.moderation_user_id ?? event?.member_user_id} name={shown.name}/>}
       {recipient && <button ref={dmButton} type="button" className="primary-button profile-dm" disabled={openingDm} aria-busy={openingDm} onClick={() => void openDm()}>
         <MessageCircle size={18} aria-hidden="true"/>{openingDm ? ui('開いています…', 'Opening…') : ui('DMを送る', 'Send DM')}
       </button>}

@@ -58,12 +58,13 @@ declare global {
     };
   }
 }
-type AccountSection = 'payments' | 'language' | 'appearance' | 'profile' | 'notifications' | 'blocked' | 'reports' | 'inquiries' | 'about' | 'developers';
+import { Operator, DeleteRoomAction, ModerationSettings } from './OperatorModeration';
+type AccountSection = 'moderation' | 'payments' | 'language' | 'appearance' | 'profile' | 'notifications' | 'blocked' | 'reports' | 'inquiries' | 'about' | 'developers';
 const accountTitles: Record<AccountSection, string> = {
   payments: ui('Workの支払い','Work payments'),
   developers: ui("開発者向け", "For developers"),
   about: ui("このサービスについて", "About this service"),
-  language: ui("言語", "Language"), appearance: ui("外観", "Appearance"), profile: ui("プロフィール", "Profile"), notifications: ui("通知", "Notifications"), blocked: ui("ブロックしたアカウント", "Blocked accounts"), reports: ui("通報の確認", "Reports"), inquiries:ui("お問い合わせの確認", "Support inbox"),
+  moderation:ui('運営者モデレーション','Site moderation'), language: ui("言語", "Language"), appearance: ui("外観", "Appearance"), profile: ui("プロフィール", "Profile"), notifications: ui("通知", "Notifications"), blocked: ui("ブロックしたアカウント", "Blocked accounts"), reports: ui("通報の確認", "Reports"), inquiries:ui("お問い合わせの確認", "Support inbox"),
 };
 
 function tabFromPath(path: string): Tab {
@@ -223,6 +224,7 @@ function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChan
     <RoomRoster room={detail.room} members={detail.members} userId={user.id} onChanged={onChanged}>
       <RoomAgentsButton room={detail.room.id} agents={agents} members={detail.members} refresh={onChanged} />
     </RoomRoster>
+    <DeleteRoomAction room={detail.room.id} onDeleted={onDeleted}/>
     {!privateBeta && detail.room.access_mode === 'anonymous' && <GuestAgentLink roomId={detail.room.id} />}
     {detail.room.host_user_id === user.id && <div className="member-section">
       <p className="section-caption">{ui("ルーム名", "Room name")}</p>
@@ -489,7 +491,7 @@ export function AccountSettings({ user, operator, section, onSelect, onAgents, o
     try { await request(`/admin/reports/${id}/${action}`, { method: 'POST' }); await reload(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : ui("更新できませんでした。", "Could not update.")); }
   }
-  const current = (section === 'reports' || section === 'inquiries') && !operator ? null : section;
+  const current = (section === 'reports' || section === 'inquiries' || section === 'moderation') && !operator ? null : section;
   const items: Array<{ id: AccountSection | 'agents'; description: string; icon: ReactNode }> = [
     { id: 'profile', description: ui("画像とアカウント情報", "Photo and account details"), icon: <UserRound size={19} /> },
     { id: 'agents', description: ui("接続と反応ポリシー", "Connections and reply policy"), icon: <Bot size={19} /> },
@@ -498,7 +500,7 @@ export function AccountSettings({ user, operator, section, onSelect, onAgents, o
     { id: 'appearance', description: appearanceLabels[appearance], icon: <Palette size={19} /> },
     { id: 'notifications', description: ui("メンション通知の設定", "Mention notifications"), icon: <Bell size={19} /> },
     { id: 'blocked', description: ui("ブロックしたアカウントを管理", "Manage blocked accounts"), icon: <Ban size={19} /> },
-    ...(operator ? [{ id: 'reports' as const, description: ui("報告されたメッセージ", "Reported messages"), icon: <Flag size={19} /> }, {id:'inquiries' as const, description:ui("運営窓口に届いた相談", "Messages to support"), icon:<MessageCircle size={19}/>} ] : []),
+    ...(operator ? [{ id:'moderation' as const, description:ui('バンとルームの管理','Manage bans and rooms'), icon:<Ban size={19}/> }, { id: 'reports' as const, description: ui("報告されたメッセージ", "Reported messages"), icon: <Flag size={19} /> }, {id:'inquiries' as const, description:ui("運営窓口に届いた相談", "Messages to support"), icon:<MessageCircle size={19}/>} ] : []),
     { id: 'developers', description: ui("ソースコードとエージェントの接続方法", "Source code and agent integration"), icon: <Terminal size={19} /> },
     { id: 'about', description: ui("規約・プライバシー・お問い合わせ", "Terms, privacy and contact"), icon: <Info size={19} /> },
   ];
@@ -511,6 +513,7 @@ export function AccountSettings({ user, operator, section, onSelect, onAgents, o
       {!user && <header className="page-heading"><div><h1>{accountTitles[current]}</h1></div></header>}
       {user && current === 'payments' && <WorkSettings/>}
       {(current === 'about' || current === 'developers') ? <SiteLinks group={current} rows showLanguage={false}/> : <div className={current === 'profile' ? "settings-detail-content own-profile" : "settings-detail-content"}>
+        {current === 'moderation' && operator && <ModerationSettings/>}
         {current === 'inquiries' && operator && <InquiryInbox/>}
         {current === 'language' && <LanguageField/>}
         {current === 'appearance' && <div className="select-field"><label htmlFor="appearance">{ui("このブラウザーの表示モード", "Appearance in this browser")}</label>
@@ -1041,7 +1044,7 @@ export function PublicChat({ roomId, onBack, onLogin, onAccountJoin, dmViewerId 
     </Modal>}
     {guest.active && !unavailable && <MessageToast key={guest.user_id} path={'/public' + path + '/inbox'} onIncoming={() => void load().catch(cause => setError(String(cause)))}
       onOpen={m => { setShowInfo(false); setFocus({ room: roomId, message: m.id }); }} />}
-    {showInfo && room && <Modal title={room.name} onClose={() => setShowInfo(false)}><div className="detail-section"><p>{ui("主催", "Hosted by")} {room.host_display_name || room.host_account} · {accessLabel(room.access_mode)}</p>{room.description && <p>{room.description}</p>}</div>{room.access_mode === 'anonymous' && <GuestAgentLink roomId={room.id} />}</Modal>}
+    {showInfo && room && <Modal title={room.name} onClose={() => setShowInfo(false)}><div className="detail-section"><p>{ui("主催", "Hosted by")} {room.host_display_name || room.host_account} · {accessLabel(room.access_mode)}</p>{room.description && <p>{room.description}</p>}<DeleteRoomAction room={room.id} onDeleted={onBack}/></div>{room.access_mode === 'anonymous' && <GuestAgentLink roomId={room.id} />}</Modal>}
     <main className="main-panel">{error && <div className="global-error" role="alert"><span>{error}</span><button aria-label={ui("閉じる", "Close")} onClick={() => setError('')}><X size={16} /></button></div>}{unavailable ? <div className="welcome-panel"><h1>{ui("ルームを開けません", "Room unavailable")}</h1><p>{ui("参加にはログインまたは招待が必要な場合があります。", "You may need to sign in or receive an invitation.")}</p><button className="outline-button" onClick={onAccountJoin ? onBack : onLogin}>{onAccountJoin ? ui("戻る", "Back") : ui("ログイン", "Sign in")}</button></div> : room ? <Chat dmViewerId={dmViewerId} key={room.id} focus={focus} onFocus={setFocus} refreshHistory={() => void load().catch(cause => setError(String(cause)))} user={{ id: guest.active ? guest.user_id : '', account_name: ui("匿名", "Anonymous"), display_name: guest.active ? guest.display_name : null, email: '' }} detail={{ room, members: [] }} items={timeline.items} hasOlder={timeline.has_more} loadingOlder={loadingOlder} onOlder={() => void older()} onSend={send} onReact={react} guestCsrf={guest.active ? guest.csrf : undefined} canSend={guest.active} accountJoin={Boolean(onAccountJoin)} onJoin={onAccountJoin ? () => { setJoining(true); void onAccountJoin().catch(cause => setError(cause.message)).finally(() => setJoining(false)); } : openJoin} joining={joining} onReport={guest.active ? (message) => void report(message) : undefined} /> : <div className="loading-screen">{ui("読み込み中…", "Loading…")}</div>}</main></div></ImageContext.Provider>;
 }
 
@@ -1315,8 +1318,8 @@ export function App() {
   }
   if (inRoom && joinCandidate?.id === activeId && joinCandidate &&
       (joinCandidate.access_mode === 'anonymous' || (joinCandidate.access_mode === 'registered' && joinCandidate.directory_listed))) {
-    return <PublicChat dmViewerId={session.user.id} key={joinCandidate.id} roomId={joinCandidate.id} onBack={openInbox} onLogin={openInbox}
-      onAccountJoin={async () => { await request(`/rooms/${joinCandidate.id}/join`, {method:'POST'}); await loadRoom(joinCandidate.id); }}/>;
+    return <Operator.Provider value={session.operator ? session.user.id : null}><PublicChat dmViewerId={session.user.id} key={joinCandidate.id} roomId={joinCandidate.id} onBack={openInbox} onLogin={openInbox}
+      onAccountJoin={async () => { await request(`/rooms/${joinCandidate.id}/join`, {method:'POST'}); await loadRoom(joinCandidate.id); }}/></Operator.Provider>;
   }
   let content: ReactNode;
   if (tab === 'agents') content = <AgentSettings key={selectedAgent ?? 'list'} agents={agents} connections={connections} accountName={session.user.account_name} selectedAgent={selectedAgent} onSelect={openAgent} onDeleted={id => { setAgents(items => items.filter(a => a.id !== id)); openAgent(null); run(Promise.all([loadAgents(), loadRooms(), loadImages()])); }} onReload={() => run(loadAgents())} onAdd={addAgent} />;
@@ -1331,7 +1334,7 @@ export function App() {
   else content = <><RoomListRefresh reload={() => loadRooms().catch(cause => setError(cause instanceof Error ? cause.message : ui("ルームを取得できませんでした。","Could not load rooms.")))}/>
     <RoomInbox key={session.user.id} owner={session.user.id} rooms={rooms} loaded={roomsLoaded} onOpen={openRoom} onCreate={createRoom} requestCount={requestCount} requestsOnly={new URLSearchParams(location.search).get('view')==='requests'} onRequests={()=>navigateWithinApp('/inbox?view=requests')} /></>;
 
-  return <ImageContext.Provider value={{ images, refresh: loadImages }}><div className={'app-shell with-primary-nav' + (atInbox ? ' room-list-page' : '') + (inRoom ? ' reading-room' : '')}>
+  return <Operator.Provider value={session.operator ? session.user.id : null}><ImageContext.Provider value={{ images, refresh: loadImages }}><div className={'app-shell with-primary-nav' + (atInbox ? ' room-list-page' : '') + (inRoom ? ' reading-room' : '')}>
     <PrimaryNavigation current={tab === 'rooms' ? 'rooms' : undefined} onNavigate={navigatePage}/>
     {atInbox ? <div className="app-bar list-bar"><ListHeader account={accountMenu}
       action={<button className="toolbar-button" aria-label={ui('ダイレクトメッセージ','Direct messages')} title={ui('ダイレクトメッセージ','Direct messages')} onClick={()=>setDmList(true)}><MessageCircle size={22}/></button>}/></div> :
@@ -1360,5 +1363,5 @@ export function App() {
     {dmList && <DirectMessages onClose={()=>setDmList(false)} onOpen={id=>{setDmList(false);openRoom(id);}}/>}
     {newRoom && <NewRoom privateBeta={session.privateBeta} onClose={() => setNewRoom(false)} onCreate={(id) => { setNewRoom(false); run(loadRooms()); openRoom(id); }} />}
     {membersOpen && currentDetail && <RoomMembers title={membersOpen === 'トーク設定' ? ui('トーク設定', 'Chat settings') : ui('メンバー', 'Members')} detail={currentDetail} onSettingsSaved={patch => applyRoomSettings(currentDetail.room.id, patch)} agents={agents} user={session.user} privateBeta={session.privateBeta} onClose={() => setMembersOpen(null)} onChanged={() => loadRoom(currentDetail.room.id)} onLeft={() => { setRooms(previous => previous.filter(room => room.id !== currentDetail.room.id)); navigateWithinApp('/inbox', true); }} onDeleted={() => { setMembersOpen(null); openInbox(); }} />}
-  </div></ImageContext.Provider>;
+  </div></ImageContext.Provider></Operator.Provider>;
 }

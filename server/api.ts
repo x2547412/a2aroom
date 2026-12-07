@@ -1,3 +1,4 @@
+import { observeAddress, recentAddress } from './moderation-ip';
 import { requireUnbanned, setPlatformBan } from './platform-bans';
 import { yenWork } from './yen-work';
 import { startDm, listDms, countDmRequests, changeDm, dmDetail, dmContactAllowed } from './direct-messages';
@@ -83,6 +84,7 @@ api.use('*', async (c, next) => {
     }
     throw new HttpError(401, 'AUTH_REQUIRED', 'ログインが必要です。');
   }
+  await observeAddress(c.env,session.user.id,c.req.raw);
   c.set('session', session);
   c.set('user', session.user);
   if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
@@ -100,7 +102,7 @@ api.get('/dms',async c => {
   if(c.req.query('view')==='request-count') return c.json({total:await countDmRequests(c.env,{owner:c.get('user').id})});
   const offset=z.coerce.number().int().nonnegative().safeParse(c.req.query('offset') ?? 0);
   if(!offset.success) throw new HttpError(400,'INVALID_OFFSET','開始位置を確認してください。');
-  return c.json(await listDms(c.env,{owner:c.get('user').id},offset.data,c.req.query('view')==='requests'));
+  return c.json(await listDms(c.env,{owner:c.get('user').id},offset.data,c.req.query('view')==='requests',c.req.query('view')==='owned-agents'));
 });
 api.post('/dms',async c => {
   const {recipient}=await jsonBody(c.req.raw);
@@ -548,7 +550,7 @@ api.post('/rooms/:id/messages', async (c) => {
 });
 
 api.get('/rooms/:id/profiles/:kind/:subject', async c => {
-  return c.json(await roomProfile(c.env, c.req.param('id'), c.get('user').id, c.req.param('kind'), c.req.param('subject')));
+  return c.json(await roomProfile(c.env, c.req.param('id'), c.get('user').id, c.req.param('kind'), c.req.param('subject'),false,undefined,c.get('session').operator));
 });
 
 api.post('/rooms/:id/read-receipts', async c => {
@@ -682,27 +684,57 @@ api.post('/reports', async (c) => {
   return c.json({ ok: true }, 201);
 });
 
-api.use('/admin/bans/*', async (c,next) => {
+api.use('/admin/*', async (c,next) => {
   if (!c.get('session').operator) throw new HttpError(403,'OPERATOR_REQUIRED','運営者のみ操作できます。');
   return next();
+});
+
+api.get('/admin/rooms/:id', async c => {
+  const room = await c.env.DB.prepare(`SELECT r.id,r.name,u.account_name AS host,r.host_user_id,
+    (SELECT count(*) FROM room_members WHERE room_id=r.id) AS member_count
+    FROM rooms r JOIN users u ON u.id=r.host_user_id WHERE r.id=?`).bind(c.req.param('id')).first();
+  if (!room) throw new HttpError(404,'ROOM_NOT_FOUND','ルームが見つかりません。');
+  return c.json(room);
+});
+
+api.delete('/admin/rooms/:id', async c => {
+  const data = z.strictObject({reason:z.string().trim().min(1).max(500),confirm_name:z.string().min(1)}).safeParse(await jsonBody(c.req.raw));
+  if (!data.success) throw new HttpError(400,'INVALID_DELETION','ルーム名と理由を指定してください。');
+  const deleted = await c.env.DB.prepare(`INSERT INTO operator_room_deletions
+    (room_id,room_name,host_user_id,member_count,operator_id,reason,deleted_at,dm_sender,dm_recipient,dm_started_at)
+    SELECT r.id,r.name,r.host_user_id,(SELECT count(*) FROM room_members WHERE room_id=r.id),
+      ?,?,?,d.sender,d.recipient,d.created_at FROM rooms r LEFT JOIN direct_messages d ON d.room_id=r.id
+    WHERE r.id=? AND r.name=? RETURNING room_id`).bind(c.get('user').id,data.data.reason,Date.now(),c.req.param('id'),data.data.confirm_name).first();
+  if (!deleted) throw new HttpError(409,'ROOM_CHANGED','ルーム名または削除状況を確認してください。');
+  c.executionCtx.waitUntil(broadcastDirectory(c.env));
+  return c.json({ok:true});
+});
+
+api.get('/admin/bans', async c => {
+  const before = z.coerce.number().int().positive().safeParse(c.req.query('before') ?? Number.MAX_SAFE_INTEGER);
+  if (!before.success) throw new HttpError(400,'INVALID_CURSOR','取得位置を確認してください。');
+  const page = await c.env.DB.prepare(`SELECT b.*,coalesce(u.display_name,u.account_name,b.user_id) AS name
+    FROM active_platform_limits b LEFT JOIN users u ON u.id=b.user_id WHERE b.id<? ORDER BY b.id DESC LIMIT 51`).bind(before.data).all();
+  return c.json({bans:page.results.slice(0,50),next:page.results.length>50 ? page.results[49].id : null});
 });
 
 api.get('/admin/bans/:user', async c => {
   const user = c.req.param('user');
   const before = z.coerce.number().int().positive().safeParse(c.req.query('before') ?? Number.MAX_SAFE_INTEGER);
   if (!before.success) throw new HttpError(400,'INVALID_CURSOR','履歴の取得位置を確認してください。');
-  const [active, events] = await c.env.DB.batch([
-    c.env.DB.prepare('SELECT 1 FROM platform_bans WHERE user_id=?').bind(user),
-    c.env.DB.prepare('SELECT id,operator_id,action,reason,created_at FROM platform_ban_events WHERE user_id=? AND id<? ORDER BY id DESC LIMIT 50')
+  const [active, events] = await c.env.DB.batch<Record<string,unknown>>([
+    c.env.DB.prepare('SELECT * FROM active_platform_limits WHERE user_id=?').bind(user),
+    c.env.DB.prepare('SELECT id,operator_id,action,reason,created_at,block_user,ip_network,expires_at FROM platform_ban_events WHERE user_id=? AND id<? ORDER BY id DESC LIMIT 50')
       .bind(user,before.data),
   ]);
-  return c.json({user_id:user, banned:active.results.length>0, events:events.results});
+  return c.json({user_id:user, banned:Boolean(active.results[0]?.block_user), active:active.results[0] ?? null, ip_available:Boolean(active.results[0]?.ip_network || await recentAddress(c.env,user)), events:events.results});
 });
 
 api.post('/admin/bans/:user', async c => {
-  const data = z.strictObject({action:z.enum(['ban','unban']),reason:z.string().trim().min(1).max(500)}).safeParse(await jsonBody(c.req.raw));
+  const data = z.strictObject({action:z.enum(['ban','unban']),reason:z.string().trim().min(1).max(500),
+    block_user:z.boolean().optional(), block_ip:z.boolean().optional(), expires_at:z.number().int().positive().max(8640000000000000).nullable().optional()}).safeParse(await jsonBody(c.req.raw));
   if (!data.success) throw new HttpError(400,'INVALID_BAN','操作と理由（1〜500文字）を指定してください。');
-  return c.json(await setPlatformBan(c.env,c.get('user').id,c.req.param('user'),data.data.action,data.data.reason));
+  return c.json(await setPlatformBan(c.env,c.get('user').id,c.req.param('user'),data.data.action,data.data.reason,data.data));
 });
 
 api.get('/admin/inquiries', async c => {

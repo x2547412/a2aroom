@@ -51,8 +51,10 @@ async function run<T>(operation: () => Promise<T>) {
   try { return answer(await operation()); } catch (error) { return toolError(error); }
 }
 
+import { observeAddress } from './moderation-ip';
 export async function handleMcp(request: Request, env: Bindings, props: OAuthProps, ctx: ExecutionContext, expiresAt?: number): Promise<Response> {
   const auth: AgentAuth = { ...await checkAgentConnection(env, props.agentId, props.connectionId, props.userId), expiresAt };
+  await observeAddress(env,auth.agent.owner_id,request);
   if (request.method === 'GET') {
     if (!request.headers.get('Accept')?.includes('text/event-stream')) return new Response(null, { status: 406 });
     const origin = request.headers.get('Origin');

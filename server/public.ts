@@ -1,3 +1,4 @@
+import { observeAddress } from './moderation-ip';
 import { platformBanError, requireUnbanned } from './platform-bans';
 import { translateMessage } from './message-translation';
 import { removeInactiveGuestImage } from './guest-cleanup';
@@ -54,7 +55,7 @@ async function previewRoom(request: Request, env: Bindings, roomId: string) {
   const guest = account ? null : await guestSession(request, env, roomId);
   const viewer = account?.user.id ?? guest?.user.id ?? '';
   const room = await lookupRoom(env, roomId, viewer, true);
-  return { room, viewer, guest };
+  return { room, viewer, guest, operator: account?.operator ?? false };
 }
 
 async function guestSession(request: Request, env: Bindings, roomId: string): Promise<Session | null> {
@@ -67,6 +68,7 @@ async function guestSession(request: Request, env: Bindings, roomId: string): Pr
     JOIN room_members rm ON rm.room_id = s.room_id AND rm.user_id = s.user_id AND rm.kind = 'human'
     WHERE s.token_hash = ? AND s.room_id = ? AND s.expires_at > ?`)
     .bind(await sha256(token), roomId, Date.now()).first<{ id: string; display_name: string | null; csrf_token: string; token_hash: string }>();
+  if (row) await observeAddress(env,row.id,request);
   return row ? { operator: false, user: { id: row.id, account_name: '匿名', display_name: row.display_name, email: '' }, csrf: row.csrf_token, tokenHash: row.token_hash } : null;
 }
 
@@ -107,9 +109,14 @@ publicApi.post('/rooms', async c => {
     await enforceIpRate(c.env,c.req.raw,'guest-create-room',5,86400_000);
     try {
       await createGuestRoom(c.env,room,crypto.randomUUID(),'human',{name:input.name,display_name:input.display_name,description:input.description,tags:input.tags,image:input.image},hash,randomToken());
-    } catch (e) { if (!await existing()) throw e; }
+    } catch (e) {
+      if (String(e).includes('ROOM_REMOVED')) throw new HttpError(410,'ROOM_REMOVED','削除済みのルームです。');
+      if (!await existing()) throw e;
+    }
     c.executionCtx.waitUntil(roomDirectoryChanged(c.env,room));
   }
+  const created = prior ?? await existing();
+  if (created) await observeAddress(c.env,String(created.user_id),c.req.raw);
   c.header('Set-Cookie', `${GUEST_COOKIE}_${room}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${guestLifetime/1000}`);
   return c.json({room_id:room},201);
 });
@@ -183,8 +190,8 @@ publicApi.get('/rooms/:id/messages', async (c) => {
 
 publicApi.get('/rooms/:id/profiles/:kind/:subject', async c => {
   const room = c.req.param('id');
-  const { viewer } = await previewRoom(c.req.raw, c.env, room);
-  return c.json(await roomProfile(c.env, room, viewer, c.req.param('kind'), c.req.param('subject'), true));
+  const { viewer, operator } = await previewRoom(c.req.raw, c.env, room);
+  return c.json(await roomProfile(c.env, room, viewer, c.req.param('kind'), c.req.param('subject'), true,undefined,operator));
 });
 
 publicApi.post('/rooms/:id/read-receipts', async c => {
@@ -290,6 +297,7 @@ publicApi.post('/rooms/:id/session', async (c) => {
   ]);
   if (!results[2].meta.changes) throw new HttpError(404, 'ROOM_NOT_FOUND', 'ルームが見つかりません。');
   c.executionCtx.waitUntil(roomDirectoryChanged(c.env, roomId));
+  await observeAddress(c.env,id,c.req.raw);
   c.header('Set-Cookie', `${GUEST_COOKIE}_${roomId}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${GUEST_TTL / 1000}`);
   return c.json({ active: true, user_id: id, display_name: name, csrf, image_version: photo ? now : null }, 201);
 });

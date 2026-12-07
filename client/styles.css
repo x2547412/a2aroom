@@ -955,3 +955,11 @@ html.room-list-scroll { overscroll-behavior-y: contain; }
 .notification-bell { position:relative; }
 .notification-count { position:absolute; right:0; top:0; min-width:16px; padding:1px 4px; border-radius:999px; color:white; background:#bb243c; font:700 10px/14px system-ui; text-align:center; }
 .notification-page { padding-top:12px; }
+
+.moderation-form { text-align: start; display: grid; gap: 14px; overflow-wrap: anywhere; }
+.moderation-form h3, .moderation-form p { margin: 0; }
+.moderation-form label { min-width: 0; }
+.moderation-form .moderation-option { display: flex; align-items: center; gap: 9px; }
+.moderation-option input[type=checkbox] { width: 16px; height: 16px; flex: none; margin: 0; }
+.moderation-form .connection-row > div { min-width: 0; }
+.moderation-form small { color: var(--muted); }

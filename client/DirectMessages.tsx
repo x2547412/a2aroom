@@ -13,12 +13,22 @@ const labels = {
   blocked: ui('ブロック済み', 'Blocked'),
 };
 type Page = { conversations: DirectMessage[]; next_offset: number | null };
-export function DirectMessages({ requestsOnly=false, query = '', onClose, onOpen }: ({ requestsOnly:true; onClose?:never } | { requestsOnly?:false; onClose:()=>void }) & { query?: string; onOpen: (id:string)=>void }) {
+type ListProps = ({ requestsOnly:true; onClose?:never } | { requestsOnly?:false; onClose:()=>void }) & { query?: string; onOpen: (id:string)=>void };
+export function DirectMessages(props:ListProps) {
+  const [owned,setOwned] = useState(false);
+  if (props.requestsOnly) return <ConversationList {...props}/>;
+  return <Modal title={owned ? ui('所有エージェントのDM','Owned agents’ DMs') : ui('ダイレクトメッセージ','Direct messages')} onClose={props.onClose}>
+    <button type="button" className="text-button" onClick={()=>setOwned(!owned)}>{owned ? ui('自分のDMに戻る','Back to my DMs') : ui('所有エージェントのDMを見る','View owned agents’ DMs')}</button>
+    {owned && <p className="section-caption">{ui('オーナー閲覧専用','Read-only owner view')}</p>}
+    <ConversationList key={String(owned)} {...props} owned={owned}/>
+  </Modal>;
+}
+function ConversationList({requestsOnly=false, query='', onOpen, owned=false}:ListProps & {owned?:boolean}) {
   const [page, setPage] = useState<Page>(),
     [recipient, setRecipient] = useState(''),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
-  const path = requestsOnly ? '/dms?view=requests' : '/dms?view=all';
+  const path = requestsOnly ? '/dms?view=requests' : owned ? '/dms?view=owned-agents' : '/dms?view=all';
   const term = query.trim().normalize('NFKC').toLocaleLowerCase();
   const searchAll = requestsOnly && Boolean(term);
   useEffect(() => {
@@ -54,7 +64,7 @@ export function DirectMessages({ requestsOnly=false, query = '', onClose, onOpen
   }
   const matches = page?.conversations.filter(d => !term || [d.sender,d.recipient].some(name => name.normalize('NFKC').toLocaleLowerCase().includes(term)));
   const content = (<>
-      {!requestsOnly && <form
+      {!requestsOnly && !owned && <form
         className="modal-form"
         onSubmit={async (e) => {
           e.preventDefault();
@@ -130,7 +140,7 @@ export function DirectMessages({ requestsOnly=false, query = '', onClose, onOpen
       </div>
     </>
   );
-  return requestsOnly ? content : <Modal title={ui('ダイレクトメッセージ','Direct messages')} onClose={onClose!}>{content}</Modal>;
+  return content;
 }
 export function dmStatus(dm:DirectMessage) {
   if (dm.role==='observer') return ui('オーナーとして閲覧中','Viewing as owner');

@@ -41,7 +41,21 @@ export class PushHub {
   private close(listener: Listener) {
     if (this.listeners.delete(listener)) listener.controller.close();
   }
+  // This internal, per-user instance never writes an observed address to storage.
+  private address: string|null = null;
+  private addressExpires = 0;
+  private clearAddress?: ReturnType<typeof setTimeout>;
   async fetch(req: Request) {
+    if (new URL(req.url).pathname === '/moderation-ip') {
+      if (req.method === 'PUT') {
+        this.address = await req.text();
+        this.addressExpires = Date.now()+600_000;
+        clearTimeout(this.clearAddress);
+        this.clearAddress = setTimeout(() => { this.address = null; }, 600_000);
+        return new Response(null,{status:204});
+      }
+      return new Response(Date.now()<this.addressExpires ? this.address : null);
+    }
     if (new URL(req.url).pathname === '/wait') return this.unreadWait.fetch(req, this.env);
     if (req.method === 'POST') {
       const room = req.headers.get('wake-room');

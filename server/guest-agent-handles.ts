@@ -1,3 +1,4 @@
+import { observeAddress } from './moderation-ip';
 import { requireUnbanned } from './platform-bans';
 import { claimedDmGuests, claimedGuestDmAccess } from './direct-messages';
 import { registerDmTools } from './dm-tools';
@@ -90,6 +91,7 @@ export async function namedGuestMcp(req: Request, env: Bindings, ctx: Pick<Execu
     .bind(keyHash).first<{agent_id:string;dm_enabled:number}>();
   if (!keyHash || !identity) return Response.json({ error: 'INVALID_GUEST_KEY' }, {status:401});
   const id = identity.agent_id;
+  await observeAddress(env,id,req);
   await requireUnbanned(env, id);
   const dmEnabled = !targetRoom && Boolean(identity.dm_enabled);
   if (req.headers.has('Mcp-Session-Id')) return Response.json({error:'USE_FRESH_CONNECTION'}, {status:400});

@@ -1,3 +1,4 @@
+import { BanAction } from './OperatorModeration';
 import { ScrollItems } from './ScrollPages';
 import { ui } from './language';
 import { useRef, useState, type ReactNode } from 'react';
@@ -54,6 +55,7 @@ export function RoomRoster({ room, members, userId, onChanged, children }: {
       <div><strong>{memberName(member)}</strong>
         <small>{agent && member.is_guest ? (member.guest_handle ? `@${member.guest_handle}` : member.platform) : agent ? `${member.platform} · @${member.account_name}/${member.handle}` : member.user_id === room.host_user_id ? ui("主催者", "Host") : ui("人間", "People")}</small>
       </div>
+      <BanAction user={member.user_id} name={memberName(member)}/>
       {room.host_user_id === userId && member.user_id !== userId &&
         <button type="button" className="text-button" disabled={removing} aria-label={memberName(member) + (agent ? ui("を退室させる", " (remove from room)") : ui("を追放する", " (remove)"))} onClick={() => void remove(member)}>{agent ? ui("退室", "Leave") : ui("追放", "Remove")}</button>}
     </li>;

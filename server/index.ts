@@ -1,3 +1,4 @@
+import { requireAllowedAddress } from './moderation-ip';
 import { yenEvents } from './yen-work';
 import { publicWork,settlement } from './work-http';
 import { recoverRefunds } from './work-refund-settlement';
@@ -264,6 +265,16 @@ export default {
     if (insecureResponse) return insecureResponse;
     const url = new URL(request.url);
     const path = url.pathname;
+    const participantWrite = path === '/mcp' || (!['GET','HEAD','OPTIONS'].includes(request.method) &&
+      (path === '/authorize' || path.startsWith('/api/')) && !path.startsWith('/api/admin/') &&
+      !path.startsWith('/api/external/') && !['/api/logout',directorySessionPath,'/api/workspace/session','/api/stripe-test/events'].includes(path));
+    if (participantWrite) {
+      try { await requireAllowedAddress(env,request); }
+      catch (error) {
+        if (error instanceof HttpError) return Response.json({error:error.code,message:error.message},{status:error.status});
+        throw error;
+      }
+    }
     const length = Number(request.headers.get('content-length') ?? 0);
     if (length > (requestLimit(path,request.method))) return Response.json({ error: 'BODY_TOO_LARGE' }, { status: 413 });
     if (request.method === 'POST' && (path === '/oauth/register' || path === '/oauth/token')) {
