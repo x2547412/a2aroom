@@ -721,14 +721,20 @@ a.menu-action { overflow-wrap: anywhere; }
   z-index: 4;
   display: grid;
   isolation: isolate;
+  --nav-highlight: light-dark(#444f6c24, #e0e8ff2c);
+  background-color: light-dark(#f8f9fc99, #1b1c2199);
+  -webkit-backdrop-filter: blur(8px) saturate(1.35);
+  backdrop-filter: blur(8px) saturate(1.35);
 }
 .primary-nav[data-inactive] { visibility: hidden; }
 .primary-nav [data-glass-highlight], .primary-nav[data-dragging]::before {
   pointer-events: none;
   border-radius: inherit;
-  background-color: light-dark(#e4e6e9, #484b50);
+  background-color: var(--nav-highlight);
   box-shadow: inset 0 1px 1px light-dark(#ffffffce, #ffffff38), inset 0 -1px 1px light-dark(#ffffff66, #ffffff12);
 }
+/* The upstream canvas draws its own surface while traveling. Let the live backdrop show through it too. */
+.primary-nav canvas { opacity: .78; }
 .primary-nav [data-glass-highlight] { position: absolute; inset: 0; }
 .primary-nav[data-glass-moving] [data-glass-highlight],
 .primary-nav[data-dragging] [data-glass-highlight],
@@ -744,7 +750,7 @@ a.menu-action { overflow-wrap: anywhere; }
   gap: 3px;
   min-height: 44px;
   border-radius: inherit;
-  color: var(--secondary);
+  color: light-dark(#30333b, #ececf2);
   text-decoration: none;
   font-weight: 550;
   line-height: 1.25;
@@ -765,21 +771,9 @@ a.menu-action { overflow-wrap: anywhere; }
     grid-template-columns: repeat(3, minmax(0, 1fr));
     padding: 4px;
     border-radius: 999px;
-    background: light-dark(#fafafa, #28282a);
     box-shadow: inset 0 0 0 1px light-dark(#ffffffb3, #ffffff26),
       0 1px 4px light-dark(#0000001a, #0004), 0 4px 16px light-dark(#00000021, #0005);
   }
-  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    .primary-nav {
-      background: light-dark(#fafafac9, #28282ac9);
-      -webkit-backdrop-filter: blur(18px) saturate(1.35);
-      backdrop-filter: blur(18px) saturate(1.35);
-    }
-  }
-  @media (prefers-reduced-transparency: reduce) {
-    .primary-nav { background: light-dark(#fafafa, #28282a); -webkit-backdrop-filter: none; backdrop-filter: none; }
-  }
-
   .primary-nav { touch-action:pan-y; user-select:none; -webkit-user-select:none; }
   .primary-nav a { -webkit-user-drag:none; }
   .primary-nav[data-dragging]::before { content:""; grid-area:1 / 1; transform:translateX(var(--drag-position)); }
@@ -806,13 +800,21 @@ a.menu-action { overflow-wrap: anywhere; }
     grid-template-rows: repeat(3, max-content);
     gap: var(--row-gap);
     padding: 25px 10px;
-    background: var(--paper);
   }
   .primary-nav a { border-radius: 32px; }
   .primary-nav a[aria-current="page"] { font-weight:750; }
   .primary-nav a { justify-content: flex-start; gap: 12px; padding: 12px 15px; font-size: 15px; }
   .primary-nav a:nth-of-type(2) { grid-row: 2; }
   .primary-nav a:last-of-type { grid-row: 3; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .primary-nav {
+    --nav-highlight: light-dark(#e4e6e9, #484b50);
+    background-color: light-dark(#fafafa, #28282a);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .primary-nav canvas { opacity: 1; }
 }
 .directory-actions,.profile-summary { display:flex; align-items:center; gap:10px; }
 .directory-actions a { color:var(--ink); text-decoration:none; }

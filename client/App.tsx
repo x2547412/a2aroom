@@ -1245,7 +1245,10 @@ export function App() {
     setSelectedAgent(null); setShowLogin(false); setTab('rooms');
     history.replaceState(null, '', '/');
   }
-  if (!session) return <div className="loading-screen"><span>{ui("読み込み中…", "Loading…")}</span>{error && <p role="alert">{error}</p>}</div>;
+  if (!session) return <>
+    {location.pathname === '/inbox' && <NavigationPlacement current="rooms"/>}
+    <div className="loading-screen"><span>{ui("読み込み中…", "Loading…")}</span>{error && <p role="alert">{error}</p>}</div>
+  </>;
   const registration = registrationFromSearch(location.search);
   if (!session.authenticated && registration) return <RegistrationConfirmation {...registration} />;
   if (!session.authenticated) return session.publicAccess && !session.needsSetup && !showLogin ? <PublicApp initialRoom={activeId} onLogin={() => { const roomId = location.pathname.match(/^\/rooms\/([^/]+)/)?.[1] ?? null; activeRoomRef.current = roomId; setActiveId(roomId); setShowLogin(true); }} /> : <AuthView />;
