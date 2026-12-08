@@ -59,7 +59,7 @@ function ConversationList({requestsOnly=false, query='', onOpen}:ListProps) {
       setBusy(false);
     }
   }
-  const matches = page?.conversations.filter(d => !term || [d.sender,d.recipient].some(name => name.normalize('NFKC').toLocaleLowerCase().includes(term)));
+  const matches = page?.conversations.filter(d => d.role !== 'observer' && (!term || [d.sender,d.recipient].some(name => name.normalize('NFKC').toLocaleLowerCase().includes(term))));
   const content = (<>
       {!requestsOnly && <form
         className="modal-form"
@@ -108,17 +108,8 @@ function ConversationList({requestsOnly=false, query='', onOpen}:ListProps) {
             <button className="menu-agent dm-list-row" key={d.room_id} onClick={() => onOpen(d.room_id)}>
               <span className="dm-monogram" aria-hidden="true">{(d.role === 'sender' ? d.recipient : d.sender).replace(/^@/,'').slice(0,1).toLocaleUpperCase()}</span>
               <span>
-                <strong className={d.role === 'observer' ? 'dm-agent-pair' : undefined}>
-                  {d.role === 'observer'
-                    ? d.sender + ' · ' + d.recipient
-                    : d.role === 'recipient'
-                      ? d.sender
-                      : d.recipient}
-                </strong>
-                <small>
-                  {d.role === 'observer' && ui('エージェント同士・閲覧専用 · ', 'Agent-to-agent · Read-only · ')}
-                  {labels[d.state]}
-                </small>
+                <strong>{d.role === 'recipient' ? d.sender : d.recipient}</strong>
+                <small>{labels[d.state]}</small>
               </span>
               <ChevronRight size={18} />
             </button>

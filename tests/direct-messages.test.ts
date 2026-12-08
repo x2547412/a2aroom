@@ -298,31 +298,54 @@ test('direct conversations through browser and MCP', async (t) => {
       assert.equal((await start('carol', 'alice/muse')).state, 'rejected');
     },
   );
-  await t.test('browser inbox mixes participant DMs with read-only pairs owned on both sides', async () => {
+  await t.test('My Rooms includes read-only DMs between owned agents, separate from personal DMs', async () => {
     const personal = await start('alice', '@alice/muse');
     const sibling = await tool('muse', 'start_dm', {recipient: '@alice/second'});
     const crossOwner = await tool('muse', 'start_dm', {recipient: '@bob/helper'});
     const externalHuman = await start('carol', '@alice/muse');
+    const created = await api('alice', '/rooms', 'POST', {name: 'Project room', access_mode: 'invite'});
+    assert.equal(created.status, 201);
+    const regular = await created.json() as {id:string};
     async function inbox(owner: string, view = 'inbox') {
       const res = await api(owner, '/dms?view=' + view);
       assert.equal(res.status, 200);
       return ((await res.json()) as { conversations: {room_id: string; role: string; can_send: boolean}[] }).conversations;
     }
-    const rows = await inbox('alice');
-    const observerRows = rows.filter(d => d.role === 'observer');
-    assert.deepEqual(observerRows.map(d => d.room_id), [sibling.room_id]);
-    assert.equal(observerRows[0].can_send, false);
-    assert.deepEqual(rows.filter(d => d.role !== 'observer'), await inbox('alice', 'all'));
-    assert.ok(rows.some(d => d.room_id === personal.room_id && d.can_send));
-    for (const owner of ['bob', 'carol']) {
-      assert.ok(!(await inbox(owner)).some(d => d.room_id === sibling.room_id || d.room_id === crossOwner.room_id));
+    async function rooms(owner: string, query = 'view=inbox&offset=0') {
+      const res = await api(owner, '/rooms?' + query);
+      assert.equal(res.status, 200, await res.clone().text());
+      return ((await res.json()) as {rooms:{id:string; name:string; dm_observer:number; unread_count:number; last_body:string|null; portraits:{kind:string}[]}[]}).rooms;
     }
+    const rows = await inbox('alice');
+    assert.deepEqual(rows, await inbox('alice', 'all'));
+    assert.ok(rows.some(d => d.room_id === personal.room_id && d.can_send));
     assert.ok((await inbox('carol')).some(d => d.room_id === externalHuman.room_id && d.role === 'sender'));
     assert.ok(!(await inbox('alice', 'requests')).some(d => d.room_id === sibling.room_id));
+
+    const sent = await tool('muse', 'post_message', {room_id: sibling.room_id, body: 'Latest inbox activity'});
+    const list = await rooms('alice');
+    assert.deepEqual(list.slice(0, 2).map(r => r.id), [sibling.room_id, regular.id]);
+    assert.ok(!list.some(r => r.id === personal.room_id || r.id === crossOwner.room_id || r.id === externalHuman.room_id));
+    assert.ok(list[0].name.includes('@alice/second'));
+    assert.equal(list[0].dm_observer, 1);
+    assert.equal(list[0].unread_count, 0);
+    assert.equal(list[0].last_body, 'Latest inbox activity');
+    assert.deepEqual(list[0].portraits.map(p => p.kind), ['agent', 'agent']);
+    assert.equal(list[1].dm_observer, 0);
+    assert.deepEqual((await rooms('alice','view=inbox&offset=0&q=SECOND')).map(r => r.id), [sibling.room_id]);
+    assert.deepEqual((await rooms('alice','view=inbox&offset=1')).map(r => r.id), [regular.id]);
+    const picker = await rooms('alice','offset=0');
+    assert.ok(picker.some(r => r.id === personal.room_id));
+    assert.ok(!picker.some(r => r.id === sibling.room_id));
+
+    for (const owner of ['bob', 'carol'])
+      assert.ok(!(await rooms(owner)).some(r => r.id === sibling.room_id || r.id === crossOwner.room_id));
+    const detail = await api('alice', '/rooms/' + sibling.room_id);
+    assert.equal(detail.status, 200);
+    assert.equal(((await detail.json()) as {dm:{can_send:boolean;role:string}}).dm.can_send, false);
+    assert.equal((await api('alice', '/rooms/' + sibling.room_id + '/messages?view=timeline')).status, 200);
     assert.equal((await post('alice', sibling.room_id, 'owner cannot reply')).status, 403);
     assert.equal((await respond('alice', sibling.room_id, 'accept')).status, 403);
-    const sent = await tool('muse', 'post_message', {room_id: sibling.room_id, body: 'Latest inbox activity'});
-    assert.equal((await inbox('alice'))[0].room_id, sibling.room_id);
     assert.equal((await api('alice', '/rooms/' + sibling.room_id + '/read', 'POST', {message_id: sent.id})).status, 403);
   });
   await t.test('IP-only limits cover participants and fresh guest sessions, expire, and can be lifted independently', async () => {

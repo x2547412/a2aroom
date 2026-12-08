@@ -320,22 +320,28 @@ api.delete('/connections/:id', async (c) => {
 
 api.get('/rooms', async (c) => {
   const user = c.get('user');
+  // Only My Rooms includes owner-observed conversations. Pickers and other
+  // callers still require actual human membership.
+  const inbox = c.req.query('view') === 'inbox';
+  const accessibleRooms = `SELECT rm.room_id, 0 AS dm_observer FROM room_members rm
+    ${inbox ? 'JOIN rooms joined ON joined.id=rm.room_id AND joined.is_dm=0' : ''}
+    WHERE rm.user_id=?1 AND rm.kind='human'
+    ${inbox ? `UNION ALL SELECT d.room_id, 1 AS dm_observer FROM direct_messages d
+      WHERE d.sender_owner=?1 AND d.recipient_owner=?1 AND d.sender LIKE 'a:%' AND d.recipient LIKE 'a:%'` : ''}`;
   const search = (c.req.query('q') ?? '').normalize('NFKC').trim().toLocaleLowerCase('ja');
   let matches: string | null = null;
   if (search) {
-    const names = await c.env.DB.prepare(`SELECT r.id,r.name FROM rooms r JOIN room_members m ON m.room_id=r.id
-      WHERE m.user_id=? AND m.kind='human'`).bind(user.id).all<{id:string;name:string}>();
+    const names = await c.env.DB.prepare(`SELECT r.id,r.name FROM rooms r JOIN (${accessibleRooms}) scope ON scope.room_id=r.id`).bind(user.id).all<{id:string;name:string}>();
     matches = JSON.stringify(names.results.filter(room => room.name.normalize('NFKC').toLocaleLowerCase('ja').includes(search)).map(room => room.id));
   }
-  const result = await c.env.DB.prepare(`WITH counts AS (
+  const result = await c.env.DB.prepare(`WITH scope AS (${accessibleRooms}), counts AS (
     SELECT m.room_id, SUM(m.kind='human') AS human_count, SUM(m.kind='agent') AS agent_count
-    FROM room_members own JOIN room_members m ON m.room_id=own.room_id JOIN users person ON person.id=m.user_id
-    WHERE own.kind='human' AND own.user_id=?1
-      AND (person.is_guest=0 OR EXISTS (SELECT 1 FROM direct_messages d WHERE d.room_id=m.room_id)
+    FROM scope own JOIN room_members m ON m.room_id=own.room_id JOIN users person ON person.id=m.user_id
+    WHERE (person.is_guest=0 OR EXISTS (SELECT 1 FROM direct_messages d WHERE d.room_id=m.room_id)
         OR EXISTS (SELECT 1 FROM guest_sessions g WHERE g.room_id=m.room_id AND g.user_id=m.user_id AND g.expires_at>?2))
       AND (m.kind='human' OR EXISTS (SELECT 1 FROM agents a WHERE a.id=m.agent_id AND a.deleted_at IS NULL))
     GROUP BY m.room_id
-  ) SELECT counts.human_count, counts.agent_count, ${roomMessageCount('r.id','?1')} AS message_count, r.id, r.name, r.description, r.visibility, r.access_mode, r.created_at, CASE WHEN u.is_guest=1 THEN '匿名' ELSE u.account_name END AS host_account,
+  ) SELECT scope.dm_observer, counts.human_count, counts.agent_count, ${roomMessageCount('r.id','?1')} AS message_count, r.id, r.name, r.description, r.visibility, r.access_mode, r.created_at, CASE WHEN u.is_guest=1 THEN '匿名' ELSE u.account_name END AS host_account,
     (SELECT json_group_array(json_object('kind', portrait.kind, 'id', portrait.subject_id, 'name', portrait.name, 'image_version', portrait.image_version))
       FROM (SELECT member.kind, photo.updated_at AS image_version, COALESCE(member.agent_id, member.user_id) AS subject_id, COALESCE(agent.name, person.account_name) AS name
         FROM room_members member JOIN users person ON person.id = member.user_id
@@ -352,13 +358,13 @@ api.get('/rooms', async (c) => {
     (SELECT m.created_at FROM messages m WHERE m.room_id = r.id AND m.deleted_at IS NULL AND NOT EXISTS
       (SELECT 1 FROM blocks b WHERE (b.user_id = ?1 AND b.blocked_user_id = m.author_user_id) OR (b.blocked_user_id = ?1 AND b.user_id = m.author_user_id))
       ORDER BY m.seq DESC LIMIT 1) AS last_message_at,
-    (SELECT COUNT(*) FROM messages m WHERE m.room_id = r.id AND m.deleted_at IS NULL
+    CASE WHEN scope.dm_observer=1 THEN 0 ELSE (SELECT COUNT(*) FROM messages m WHERE m.room_id = r.id AND m.deleted_at IS NULL
       AND NOT (m.author_user_id = ?1 AND m.author_agent_id IS NULL)
       AND m.seq > COALESCE((SELECT last_seq FROM read_cursors WHERE room_id = r.id AND kind = 'human' AND subject_id = ?1), 0)
-      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = ?1 AND b.blocked_user_id = m.author_user_id) OR (b.blocked_user_id = ?1 AND b.user_id = m.author_user_id))) AS unread_count
-    FROM rooms r JOIN users u ON u.id = r.host_user_id JOIN room_members rm ON rm.room_id = r.id
+      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = ?1 AND b.blocked_user_id = m.author_user_id) OR (b.blocked_user_id = ?1 AND b.user_id = m.author_user_id))) END AS unread_count
+    FROM scope JOIN rooms r ON r.id=scope.room_id JOIN users u ON u.id = r.host_user_id
     JOIN counts ON counts.room_id=r.id
-    WHERE rm.user_id = ?1 AND rm.kind = 'human' AND (?3 IS NULL OR r.id IN (SELECT value FROM json_each(?3)))
+    WHERE (?3 IS NULL OR r.id IN (SELECT value FROM json_each(?3)))
     ORDER BY COALESCE(last_message_at, r.created_at) DESC, r.id LIMIT ?4 OFFSET ?5`)
     .bind(user.id, Date.now(), matches, ...listWindow(c.req.query('offset'), -1)).all<{ portraits: string }>();
   return c.json({ rooms: result.results.map((row) => ({ ...row, portraits: JSON.parse(row.portraits) })) });

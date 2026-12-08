@@ -1098,7 +1098,7 @@ export function App() {
   const roomsRequest = useRef(0);
   const loadRooms = useCallback(async () => {
     const sequence = ++roomsRequest.current;
-    const result = await request<{ rooms: InboxRoom[] }>('/rooms?offset=0');
+    const result = await request<{ rooms: InboxRoom[] }>('/rooms?view=inbox&offset=0');
     if (sequence === roomsRequest.current) { setRooms(result.rooms); setRoomsLoaded(true); }
   }, []);
   useEffect(()=>{

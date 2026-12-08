@@ -92,8 +92,7 @@ export async function listDms(env: Bindings, actor: DmActor, offset: number, vie
     scope = "?1 IN (sender_owner,recipient_owner) AND 'h:'||?1 NOT IN (sender,recipient)";
     identity = actor.owner;
   } else if (!actor.agent && view === 'inbox') {
-    scope = `('h:'||?1 IN (sender,recipient) OR
-      (sender_owner=?1 AND recipient_owner=?1 AND sender LIKE 'a:%' AND recipient LIKE 'a:%'))`;
+    scope = "'h:'||?1 IN (sender,recipient)";
     identity = actor.owner;
   }
   const rows = await env.DB.prepare(

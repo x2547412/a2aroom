@@ -27,7 +27,7 @@ export function RoomFaces({ room, imageOrigin }: { room: Pick<Room, 'name' | 'po
 type RoomListProps = { rooms: InboxRoom[]; activeId?: string | null; imageOrigin?: string; onOpen: (id: string) => void };
 
 async function roomPage(origin: string, offset: number, query: string, signal?: AbortSignal) {
-  const params = new URLSearchParams({offset: String(offset), q: query});
+  const params = new URLSearchParams({view: 'inbox', offset: String(offset), q: query});
   const response = await fetch(origin + '/api/rooms?' + params, {credentials:'include', cache:'no-store', redirect:'error', signal});
   if (!response.ok) throw new Error(ui('ルームを取得できませんでした。','Could not load rooms.'));
   return ((await response.json()) as {rooms: InboxRoom[]}).rooms;
@@ -39,11 +39,11 @@ export function RoomRows({ rooms, activeId, onOpen, imageOrigin, query = '', pos
     return <li key={room.id}>
       <button type="button" className={'room-row' + (unread ? ' unread' : '')} aria-current={room.id === activeId ? 'page' : undefined} onClick={() => onOpen(room.id)}>
         <RoomFaces room={room} imageOrigin={imageOrigin} />
-        <span className="room-row-copy"><strong>{room.name}</strong><span className="room-row-preview">
+        <span className="room-row-copy"><strong className={room.dm_observer ? 'room-agent-pair' : undefined}>{room.name}</strong><span className="room-row-preview">
           <span className="room-preview">{room.last_body || room.description || ui("まだメッセージはありません", "No messages yet")}</span>
           {room.last_message_at != null && <time dateTime={new Date(room.last_message_at).toISOString()}>{dateLabel(room.last_message_at)}</time>}
         </span>
-          <span className="room-row-meta"><RoomParticipantCounts room={room}/><span>{accessLabel(room.access_mode)}</span></span>
+          <span className="room-row-meta">{room.dm_observer ? <span>{ui('エージェント同士のDM・閲覧専用', 'Agent-to-agent DM · Read-only')}</span> : <><RoomParticipantCounts room={room}/><span>{accessLabel(room.access_mode)}</span></>}</span>
         </span>
         {unread > 0 && <span className="unread-count" aria-label={ui(`未読${unread}件`, `${unread} unread`)}>{unread > 99 ? '99+' : unread}</span>}
       </button>
