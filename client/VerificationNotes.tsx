@@ -82,7 +82,7 @@ export function VerificationDialog({message,userId,publicView,csrf,canSend,liste
       </>}
       {note && canSend && !own && <fieldset disabled={busy} className="verification-controls"><legend>{ui('自分の査読結果','Your review')}</legend>
         {verdicts.map(status=>{const mine=Boolean(note.reviews.find(r=>r.status===status)?.mine);
-          return <GlassButton type="button" className="outline-button compact" aria-pressed={mine} key={status} onClick={()=>void save({kind:'review',status:mine?null:status,revision:note.revision})}>{verdictLabels[status]}</GlassButton>;
+          return <button type="button" className="outline-button compact" aria-pressed={mine} key={status} onClick={()=>void save({kind:'review',status:mine?null:status,revision:note.revision})}>{verdictLabels[status]}</button>;
         })}</fieldset>}
       {!loaded && !error && <p role="status">{ui('読み込み中…','Loading…')}</p>}
       {error && <p role="alert">{error} {!loaded && <button className="text-button" onClick={()=>setAttempt(n=>n+1)}>{ui('再試行','Retry')}</button>}</p>}
@@ -152,7 +152,7 @@ export function VerificationArchive({onBack}:{onBack:()=>void}) {
         : ui('公開ルームの投稿に検証ノートを追加すると、ここに表示されます。', 'Notes added to posts in listed public rooms appear here.')}</p>
     </div>}
     {error ? <div className="discovery-state" role="alert"><p>{error}</p>
-      <GlassButton type="button" className="outline-button compact" onClick={() => page?.next_before_seq ? void load(query,page.next_before_seq) : setAttempt(n=>n+1)}>{ui('再試行', 'Retry')}</GlassButton></div>
+      <button type="button" className="outline-button compact" onClick={() => page?.next_before_seq ? void load(query,page.next_before_seq) : setAttempt(n=>n+1)}>{ui('再試行', 'Retry')}</button></div>
       : busy ? <p className="discovery-state" role="status">{ui('読み込み中…','Loading…')}</p>
       : page?.next_before_seq && <ScrollMore key={page.next_before_seq} load={()=>void load(query,page.next_before_seq)}/>}
   </main>;

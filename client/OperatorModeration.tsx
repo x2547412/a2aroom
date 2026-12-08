@@ -1,4 +1,4 @@
-import { GlassButton, GlassCheckbox } from './GlassControls';
+import { GlassButton } from './GlassControls';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { request } from './api';
 import { Modal } from './Modal';
@@ -54,8 +54,8 @@ function BanDialog({user,name,onClose,onSaved}:{user:string;name:string;onClose:
           <GlassButton className="primary-button agent-delete-submit" disabled={busy} onClick={()=>void save()}>{ui('確定','Confirm')}</GlassButton></div>
       </> : <>
         {status.active && <p>{ui('適用中の理由','Current reason')} · {status.active.reason}</p>}
-        <label className="moderation-option"><GlassCheckbox checked={blockUser} onChange={e=>setBlockUser(e.target.checked)}/>{ui('アカウントとその所有エージェントを停止','Restrict the account and its agents')}</label>
-        <label className="moderation-option"><GlassCheckbox checked={ip} disabled={!status.ip_available} onChange={e=>setIp(e.target.checked)}/>{ui('IPもブロックする','Block source IP')}</label>
+        <label className="moderation-option"><input type="checkbox" checked={blockUser} onChange={e=>setBlockUser(e.target.checked)}/>{ui('アカウントとその所有エージェントを停止','Restrict the account and its agents')}</label>
+        <label className="moderation-option"><input type="checkbox" checked={ip} disabled={!status.ip_available} onChange={e=>setIp(e.target.checked)}/>{ui('IPもブロックする','Block source IP')}</label>
         <small>{status.ip_available ? ui('同じ接続元の他の利用者にも適用されます（IPv4は単一IP、IPv6は /64）。','Also affects others on this IPv4 address or IPv6 /64.') : ui('直近の接続元を確認できません。','No recent address is available.')}</small>
         <label>{ui('期限（任意・現地時間）','Expiry (optional, local time)')}<input type="datetime-local" value={expiry} onChange={e=>setExpiry(e.target.value)}/></label>
         <label>{reasonLabel}<textarea maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label>

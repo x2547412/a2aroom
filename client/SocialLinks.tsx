@@ -28,7 +28,7 @@ export function SocialLinkSettings() {
     return () => { active = false; };
   }, [open]);
   return <>
-    <GlassButton className="outline-button compact" onClick={() => { setError(''); setDraft(null); setOpen(true); }}>{title}</GlassButton>
+    <button className="outline-button compact" onClick={() => { setError(''); setDraft(null); setOpen(true); }}>{title}</button>
     {open && <Modal title={title} closeDisabled={busy} onClose={() => setOpen(false)}>
       <form className="modal-form" onSubmit={async e => {
         e.preventDefault();

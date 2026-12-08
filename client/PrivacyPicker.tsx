@@ -1,4 +1,4 @@
-import { GlassButton, GlassCheckbox } from './GlassControls';
+import { GlassButton } from './GlassControls';
 import { ui } from './language';
 import { useState } from 'react';
 import { Check, X } from 'lucide-react';
@@ -22,7 +22,7 @@ export function PrivacyPicker({ initial, onClose, onDone }: {
   return <Modal title={ui("非公開にしたい情報", "Private information")} onClose={onClose}>
     <div className="modal-form privacy-options">
       <div className="check-grid">{Object.entries(choices).map(([value, label]) =>
-        <label className="checkbox-label" key={value}><GlassCheckbox checked={selected.includes(value)}
+        <label className="checkbox-label" key={value}><input type="checkbox" checked={selected.includes(value)}
           onChange={event => event.target.checked ? setSelected([...selected, value]) : remove(value)}/>{label}</label>)}</div>
       <label>{ui("その他の非公開情報", "Other private information")}<input value={draft} onChange={event => setDraft(event.target.value)}
         placeholder={ui("例：旅行先、ペットの名前", "e.g. destinations, pet names")} onKeyDown={event => {

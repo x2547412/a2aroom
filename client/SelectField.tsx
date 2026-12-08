@@ -1,8 +1,7 @@
-import { useCallback, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import * as Select from '@radix-ui/react-select';
 import { Check, ChevronDown } from 'lucide-react';
 import { desktopSelect } from './desktop-select';
-import { AppGlassNativeSelectLayer, AppGlassPopupPanel, AppGlassPopupTrigger, useAppGlassPopup } from './GlassPopupParts';
 
 function subscribe(listener: () => void) {
   desktopSelect.addEventListener('change', listener);
@@ -24,7 +23,6 @@ type Props = {
 
 export function SelectField({ id, name, label, options, value, defaultValue, required, inlineMenu, placeholder, onChange }: Props) {
   const custom = useSyncExternalStore(subscribe, () => desktopSelect.matches);
-  const glass = useAppGlassPopup(true);
   const entries = Object.entries(options);
   const [localValue, setLocalValue] = useState(defaultValue ?? entries[0]?.[0]);
   const current = value ?? localValue;
@@ -35,23 +33,20 @@ export function SelectField({ id, name, label, options, value, defaultValue, req
     onChange?.(next);
   }
 
-  if (!custom && !inlineMenu) return <span className="room-select-native app-glass-native-select" data-glass-host={glass.enabled ? "" : undefined}>
-    <AppGlassNativeSelectLayer enabled={glass.enabled}/>
+  if (!custom && !inlineMenu) return <span className="room-select-native">
     <select id={id} name={name} aria-label={label} value={current} required={required} onChange={e => choose(e.currentTarget.value)}>
       {entries.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
     </select>
   </span>;
 
   return <Select.Root name={name} value={current} onValueChange={choose} required={required}>
-    <Select.Trigger id={id} ref={attachTrigger} aria-label={label} className="room-select-trigger" data-glass-host={glass.enabled ? "" : undefined}>
-      <AppGlassPopupTrigger {...glass}/>
+    <Select.Trigger id={id} ref={attachTrigger} aria-label={label} className="room-select-trigger">
       <Select.Value placeholder={placeholder}/><Select.Icon asChild><ChevronDown size={16} aria-hidden="true"/></Select.Icon>
     </Select.Trigger>
     <Select.Portal container={dialog}>
-      <Select.Content className="room-select-popup app-glass-popup" data-glass-popup={glass.enabled ? "" : undefined} data-glass-skip={glass.enabled ? "" : undefined} data-open="" position="popper" align="start" sideOffset={5} collisionPadding={8}>
-        <AppGlassPopupPanel {...glass}/>
-        <Select.Viewport className="room-select-options" data-glass-list="">
-          {entries.map(([key, text], index) => <Select.Item className="room-select-option" key={key} value={key} style={{ "--glass-i": index } as CSSProperties}>
+      <Select.Content className="room-select-popup" position="popper" align="start" sideOffset={5} collisionPadding={8}>
+        <Select.Viewport className="room-select-options">
+          {entries.map(([key, text]) => <Select.Item className="room-select-option" key={key} value={key}>
             <Select.ItemText>{text}</Select.ItemText>
             <Select.ItemIndicator><Check size={16} aria-hidden="true"/></Select.ItemIndicator>
           </Select.Item>)}

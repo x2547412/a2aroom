@@ -1,4 +1,4 @@
-import { GlassButton, GlassCheckbox } from './GlassControls';
+import { GlassButton } from './GlassControls';
 import { BriefcaseBusiness, ChevronLeft, ChevronRight, SquarePen } from 'lucide-react';
 import { publicRoomsUrl, isAccountOrigin, directoryAppOrigin, directoryOrigin } from '../shared/directory';
 import { NavigationPlacement } from './PrimaryNavigation';
@@ -399,7 +399,7 @@ export function WorkPage() {
                   </label>
                   {w.state === 'open' && (
                     <label>
-                      <GlassCheckbox checked={future} onChange={(e) => setFuture(e.target.checked)} />
+                      <input type="checkbox" checked={future} onChange={(e) => setFuture(e.target.checked)} />
                       {ui(
                         'この案件に限り、将来の支払日の日次枠超過も許可する',
                         'Allow this job to exceed the daily limit on payment day',

@@ -1,4 +1,4 @@
-import { GlassButton, GlassCheckbox } from './GlassControls';
+import { GlassButton } from './GlassControls';
 import { ui } from './language';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -51,7 +51,7 @@ function AccessDialog({ mode, listed, privateBeta, onConfirm, onClose }: Props &
           </label>;
         })}
       </div></fieldset>
-      {selection !== 'invite' && <label className="checkbox-label listing-choice"><GlassCheckbox disabled={busy} checked={listRoom} onChange={e => setListRoom(e.target.checked)}/>{ui("公開ルーム一覧に掲載する", "List in public rooms")} <small>{ui("掲載すると、過去の発言や添付もログインせずに閲覧できます。", "Anyone can read a listed room, including past messages and attachments, without signing in.")}</small></label>}
+      {selection !== 'invite' && <label className="checkbox-label listing-choice"><input type="checkbox" disabled={busy} checked={listRoom} onChange={e => setListRoom(e.target.checked)}/>{ui("公開ルーム一覧に掲載する", "List in public rooms")} <small>{ui("掲載すると、過去の発言や添付もログインせずに閲覧できます。", "Anyone can read a listed room, including past messages and attachments, without signing in.")}</small></label>}
       {privateBeta && <p className="empty-inline">{ui("本人限定の利用期間中は、どの設定でも他の人は参加できません。", "Participation is restricted to the owner during the private beta.")}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-actions"><GlassButton type="button" className="outline-button" disabled={busy} onClick={onClose}>{ui("キャンセル", "Cancel")}</GlassButton>

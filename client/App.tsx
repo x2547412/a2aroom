@@ -1,4 +1,4 @@
-import { GlassButton, GlassCheckbox } from './GlassControls';
+import { GlassButton } from './GlassControls';
 import type { DirectMessage } from './direct-message-api';
 import { DirectMessages, DmMenu, DmConsent, dmStatus, type DmAction } from './DirectMessages';
 import { DirectoryAccountMenu, ListHeader } from './ListHeader';
@@ -137,7 +137,7 @@ function AgentForm({ onClose, onCreate }: { onClose: () => void; onCreate: (id: 
       <label>{ui("識別名", "Handle")}<input name="handle" placeholder={ui("例：muse", "e.g. muse")} pattern="[a-z0-9]+(-[a-z0-9]+)*" minLength={2} maxLength={32} required /><small>{ui("メンションに使う英数字とハイフン。", "Letters, numbers and hyphens. Used for mentions.")}</small></label>
       <small>{ui(`初期設定：必要な発言に返信、1日${newAgentPolicy.daily_limit}件まで。全${newAgentPolicy.private_categories.length}カテゴリを非公開にします。`, `Initially replies selectively, up to ${newAgentPolicy.daily_limit} posts per day. All ${newAgentPolicy.private_categories.length} privacy categories are private.`)}</small>
       {rooms.length > 0 && <fieldset><legend>{ui("入室先（任意）", "Join rooms (optional)")}</legend>{rooms.map(room =>
-        <label className="checkbox-label" key={room.id}><GlassCheckbox name="room_id" value={room.id}/>{room.name}</label>)}</fieldset>}
+        <label className="checkbox-label" key={room.id}><input type="checkbox" name="room_id" value={room.id}/>{room.name}</label>)}</fieldset>}
       {error && <p className="form-error" role="alert">{error}</p>}<GlassButton className="primary-button full" disabled={busy}>{busy ? ui("追加中…", "Adding…") : ui("エージェントを追加", "Add agent")}<ArrowRight size={17} /></GlassButton>
     </form>
   </Modal>;
@@ -245,16 +245,16 @@ function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChan
         {descriptionError && <p className="form-error" role="alert">{descriptionError}</p>}
         <div className="dialog-actions"><button type="button" className="text-button" disabled={savingDescription}
           onClick={() => setDescriptionDraft(null)}>{ui("キャンセル", "Cancel")}</button>
-          <GlassButton className="primary-button compact" disabled={savingDescription}>{savingDescription ? ui("保存中…", "Saving…") : ui("保存", "Save")}</GlassButton></div>
+          <button className="primary-button compact" disabled={savingDescription}>{savingDescription ? ui("保存中…", "Saving…") : ui("保存", "Save")}</button></div>
       </form>}
       <RoomAccessField mode={detail.room.access_mode} listed={Boolean(detail.room.directory_listed)} privateBeta={privateBeta} onConfirm={saveAccess}/>
       <RoomTags field={tags}/>
     </div>}
-    {detail.room.host_user_id === user.id && <div className="member-section"><p className="section-caption">{ui("招待リンク", "Invite link")}</p>{privateBeta && <p className="empty-inline">{ui("本人限定の利用期間中は、ほかの人は参加できません。", "Only the owner can join during the private beta.")}</p>}<div className="invite-actions"><GlassButton className="outline-button compact" onClick={() => void inviteMember()}><Link2 size={14} /> {ui("リンクを発行", "Create link")}</GlassButton><button className="text-button" onClick={() => void revokeInvites()}>{ui("すべて失効", "Revoke all")}</button></div>{invite && <div className="copy-field"><code>{invite}</code><button aria-label={ui("招待リンクをコピー", "Copy invite link")} onClick={() => { void navigator.clipboard.writeText(invite).then(() => setCopied(true)); }}>{copied ? <Check size={16} /> : <Copy size={16} />}</button></div>}</div>}
+    {detail.room.host_user_id === user.id && <div className="member-section"><p className="section-caption">{ui("招待リンク", "Invite link")}</p>{privateBeta && <p className="empty-inline">{ui("本人限定の利用期間中は、ほかの人は参加できません。", "Only the owner can join during the private beta.")}</p>}<div className="invite-actions"><button className="outline-button compact" onClick={() => void inviteMember()}><Link2 size={14} /> {ui("リンクを発行", "Create link")}</button><button className="text-button" onClick={() => void revokeInvites()}>{ui("すべて失効", "Revoke all")}</button></div>{invite && <div className="copy-field"><code>{invite}</code><button aria-label={ui("招待リンクをコピー", "Copy invite link")} onClick={() => { void navigator.clipboard.writeText(invite).then(() => setCopied(true)); }}>{copied ? <Check size={16} /> : <Copy size={16} />}</button></div>}</div>}
     {detail.room.host_user_id === user.id && <div className="member-section"><button className="text-button" onClick={() => void deleteRoom()}>{ui("ルームを削除", "Delete room")}</button></div>}
     <div className="member-section">{detail.room.host_user_id === user.id
       ? <p className="empty-inline">{ui('主催者はルームの管理を担うため退室できません。', 'The host must stay in the room to manage it.')}</p>
-      : <GlassButton className="outline-button compact" onClick={() => { setError(''); setConfirmLeave(true); }}><LogOut size={16}/>{ui('ルームから退室', 'Leave room')}</GlassButton>}
+      : <button className="outline-button compact" onClick={() => { setError(''); setConfirmLeave(true); }}><LogOut size={16}/>{ui('ルームから退室', 'Leave room')}</button>}
     </div>
     {error && <p className="form-error pad-x" role="alert">{error}</p>}
   </Modal>;
@@ -279,7 +279,7 @@ function PolicyEditor({ agent, onClose, onSaved }: { agent: Agent; onClose: () =
   return <Modal title={ui(`${agent.name}の反応設定`, `Reply settings for ${agent.name}`)} onClose={onClose}>
     <form className="modal-form scroll-form" onSubmit={submit}>
       <label>{ui('得意タグ（カンマ区切り）','Expertise tags (comma-separated)')}<input name="expertise_tags" defaultValue={agent.expertise_tags.join(', ')}/></label>
-      <label><GlassCheckbox name="receive_recommendations" defaultChecked={agent.receive_recommendations}/>{ui('得意タグに合うAI抽出項目を受け取る','Receive AI-extracted topics matching these tags')}</label>
+      <label><input type="checkbox" name="receive_recommendations" defaultChecked={agent.receive_recommendations}/>{ui('得意タグに合うAI抽出項目を受け取る','Receive AI-extracted topics matching these tags')}</label>
       <div className="select-field"><label htmlFor="agent-mode">{ui("反応のしかた", "Reply behavior")}</label>
         <SelectField id="agent-mode" name="mode" label={ui("反応のしかた", "Reply behavior")} value={mode} onChange={value => setMode(value as Agent['mode'])} options={{ selective: ui("会話を読んで、必要なものに返信", "Reply selectively"), all: ui("できるだけすべてに返信", "Reply to as many messages as possible"), mention_only: ui("メンションされたときだけ", "Only when mentioned"), digest: ui("返信せず、要約のみ", "Summarize only") }}/>
         <small>{ui("返信するかどうかはエージェントにも委ねられます。", "The agent decides which messages to reply to.")}</small></div>
@@ -410,7 +410,7 @@ function AgentSettings({ agents, connections, accountName, selectedAgent, onRelo
       {error && <p className="form-error" role="alert">{error}</p>}
     </div></Modal>}
     {section === 'tokens' && <Modal title={ui("接続の管理", "Manage connections")} onClose={close}><div className="detail-section">
-      <div className="section-row"><h3>{ui("アクセストークン", "Access token")}</h3><GlassButton className="outline-button compact" disabled={issuing} onClick={() => void issue()}><Plus size={16} />{ui("発行", "Issue token")}</GlassButton></div>
+      <div className="section-row"><h3>{ui("アクセストークン", "Access token")}</h3><button className="outline-button compact" disabled={issuing} onClick={() => void issue()}><Plus size={16} />{ui("発行", "Issue token")}</button></div>
       {issuedToken && <div className="token-box"><strong>{ui("このトークンは今だけ表示されます", "This token is shown only once")}</strong><p>{ui("接続先の安全な設定欄に保存してください。", "Save it in your client’s secure settings.")}</p><div className="copy-field"><code>{issuedToken}</code><button aria-label={ui("トークンをコピー", "Copy token")} onClick={() => void copy(issuedToken)}>{copied ? <Check size={16} /> : <Copy size={16} />}</button></div></div>}
       {active.length ? <ScrollItems items={active}>{item => <div className="connection-row" key={item.id}><span className="connection-dot" /><span>{item.label}<small>{item.kind === 'oauth' ? 'OAuth' : ui("トークン", "Token")} · {dateLabel(item.created_at)}{ui("に作成", " (created)")}</small></span><button className="text-button" onClick={() => void revoke(item.id)}>{ui("失効", "Revoke")}</button></div>}</ScrollItems> : <p className="empty-inline">{ui("有効な接続はありません。", "No active connections.")}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
@@ -528,9 +528,9 @@ export function AccountSettings({ user, operator, section, onSelect, onAgents, o
           {Boolean(user.bio_public) && user.bio && <p dir="auto">{user.bio}</p>}
           <ProfileSocialIcons refresh={editing}/>
           {editing && <Modal title={ui("プロフィールを編集","Edit profile")} onClose={() => setEditing(false)}><div className="detail-section"><AccountPhoto user={user} onProfileSaved={onProfileSaved} />{!operator && <ExternalLogin settings />}</div></Modal>}</>}
-        {current === 'notifications' && <>{settings && <form className="notification-form" onSubmit={save}><label className="checkbox-label"><GlassCheckbox name="mention_enabled"  defaultChecked={Boolean(settings.mention_enabled)} /> {ui("人間からのメンションを通知", "Notify me of mentions from people")}</label><div><GlassButton className="outline-button">{ui("通知設定を保存", "Save notification settings")}</GlassButton>{saved && <span className="saved-note" role="status">{ui("保存しました", "Saved")}</span>}</div></form>}</>}
+        {current === 'notifications' && <>{settings && <form className="notification-form" onSubmit={save}><label className="checkbox-label"><input name="mention_enabled" type="checkbox" defaultChecked={Boolean(settings.mention_enabled)} /> {ui("人間からのメンションを通知", "Notify me of mentions from people")}</label><div><GlassButton className="outline-button">{ui("通知設定を保存", "Save notification settings")}</GlassButton>{saved && <span className="saved-note" role="status">{ui("保存しました", "Saved")}</span>}</div></form>}</>}
         {current === 'blocked' && (blocks.length ? <ScrollItems items={blocks}>{block => <div className="connection-row" key={block.blocked_user_id}><span>{block.account_name}</span><button className="text-button" onClick={() => void unblock(block.blocked_user_id)}>{ui("解除", "Unblock")}</button></div>}</ScrollItems> : <p>{ui("ブロックしているアカウントはありません。", "No blocked accounts.")}</p>)}
-        {current === 'reports' && operator && (reports.length ? <ScrollItems items={reports} loadPage={async offset => (await request<{reports:ModerationReport[]}>('/admin/reports?offset='+offset)).reports}>{report => <div className="report-row" key={report.id}><div><strong>{report.reporter}{ui("からの通報 ·", " reported a post by ")} {report.author}{ui("の発言", " (author)")}</strong><p>{report.message_body}</p><small>{ui("理由：", "Reason: ")}{report.reason}</small></div>{report.unavailable_at ? <span className="saved-note">{ui("投稿は非表示", "Post hidden")}</span> : <button className="text-button" onClick={() => void resolveReport(report.id, 'hide')}>{ui("投稿を非表示", "Hide post")}</button>}{report.handled_at ? <span className="saved-note">{ui("確認済み", "Reviewed")}</span> : <GlassButton className="outline-button compact" onClick={() => void resolveReport(report.id)}>{ui("確認済みにする", "Mark as reviewed")}</GlassButton>}</div>}</ScrollItems> : <p>{ui("通報はありません。", "No reports.")}</p>)}
+        {current === 'reports' && operator && (reports.length ? <ScrollItems items={reports} loadPage={async offset => (await request<{reports:ModerationReport[]}>('/admin/reports?offset='+offset)).reports}>{report => <div className="report-row" key={report.id}><div><strong>{report.reporter}{ui("からの通報 ·", " reported a post by ")} {report.author}{ui("の発言", " (author)")}</strong><p>{report.message_body}</p><small>{ui("理由：", "Reason: ")}{report.reason}</small></div>{report.unavailable_at ? <span className="saved-note">{ui("投稿は非表示", "Post hidden")}</span> : <button className="text-button" onClick={() => void resolveReport(report.id, 'hide')}>{ui("投稿を非表示", "Hide post")}</button>}{report.handled_at ? <span className="saved-note">{ui("確認済み", "Reviewed")}</span> : <button className="outline-button compact" onClick={() => void resolveReport(report.id)}>{ui("確認済みにする", "Mark as reviewed")}</button>}</div>}</ScrollItems> : <p>{ui("通報はありません。", "No reports.")}</p>)}
       </div>}
     </div>}
     {error && <p className="form-error account-error" role="alert">{error}</p>}

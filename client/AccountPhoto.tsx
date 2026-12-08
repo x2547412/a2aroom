@@ -1,4 +1,4 @@
-import { GlassButton, GlassCheckbox } from './GlassControls';
+import { GlassButton } from './GlassControls';
 import { SocialLinkSettings } from './SocialLinks';
 import { ui } from './language';
 import { directoryOrigin, isAccountOrigin } from '../shared/directory';
@@ -160,11 +160,11 @@ export function AccountPhoto({ user, onProfileSaved }: { user: User; onProfileSa
     }}>
       <div className="bio-heading">
         <label htmlFor="profile-bio">{ui("自己紹介", "Bio")}</label>
-        <GlassButton type="submit" className="primary-button compact" disabled={!bioDirty || bioBusy || [...bio.trim()].length > 300}>{bioBusy ? ui("保存中…", "Saving…") : ui("保存", "Save")}</GlassButton>
+        <button type="submit" className="primary-button compact" disabled={!bioDirty || bioBusy || [...bio.trim()].length > 300}>{bioBusy ? ui("保存中…", "Saving…") : ui("保存", "Save")}</button>
       </div>
       <textarea id="profile-bio" aria-describedby="profile-bio-hint" value={bio} rows={3} disabled={bioBusy} onChange={e => {setBio(e.target.value); setBioStatus('');}} />
       <small id="profile-bio-hint">{ui("300文字まで。参加しているルームのプロフィールに表示されます。", "Up to 300 characters. Visible in your room profiles.")}</small>
-      <label className="checkbox-label"><GlassCheckbox checked={bioPublic} disabled={bioBusy} onChange={e => { setBioPublic(e.target.checked); setBioStatus(''); }} />{ui("公開プロフィールにも表示", "Also show on my public profile")}</label>
+      <label className="checkbox-label"><input type="checkbox" checked={bioPublic} disabled={bioBusy} onChange={e => { setBioPublic(e.target.checked); setBioStatus(''); }} />{ui("公開プロフィールにも表示", "Also show on my public profile")}</label>
       <span role="status">{bioStatus}</span>
     </form>
     <SocialLinkSettings />
