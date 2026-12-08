@@ -736,6 +736,7 @@ a.menu-action { overflow-wrap: anywhere; }
 }
 /* The upstream canvas draws its own surface while traveling. Let the live backdrop show through it too. */
 .primary-nav canvas { opacity: .78; }
+.primary-nav[data-glass-traveling] canvas { opacity: 1; }
 .primary-nav [data-glass-highlight] { position: absolute; inset: 0; }
 .primary-nav[data-glass-moving] [data-glass-highlight],
 .primary-nav[data-dragging] [data-glass-highlight],

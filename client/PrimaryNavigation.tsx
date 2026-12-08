@@ -61,7 +61,8 @@ function PrimaryNavigation({ current, publicUrl, visible, readingRoom }: NavStat
   }
   return <nav onPointerDown={e=>{
     suppressClick.current=false;
-    if(e.button===0 && e.isPrimary && matchMedia('(max-width:799px)').matches)
+    // GlassLens handles the pointer when WebGL is available. Keep CSS as a fallback.
+    if(e.currentTarget.dataset.glassPointer!==String(e.pointerId) && e.button===0 && e.isPrimary && matchMedia('(max-width:799px)').matches)
       drag.current={pointer:e.pointerId,start:e.clientX,moved:false};
   }} onPointerMove={track} onPointerCancel={e=>reset(e.currentTarget)}
     onPointerUp={e=>{
@@ -75,9 +76,9 @@ function PrimaryNavigation({ current, publicUrl, visible, readingRoom }: NavStat
       }
     }} onClickCapture={e=>{if(suppressClick.current){suppressClick.current=false;e.preventDefault();e.stopPropagation();}}}
     className="primary-nav" data-glass-host="" inert={!visible} data-inactive={!visible || undefined} data-reading-room={readingRoom || undefined} aria-label={ui('メインナビゲーション', 'Main navigation')}>
-    <GlassLens value={current ?? null} disabled={dragTarget !== null}/>
+    <GlassLens value={current ?? null} disabled={dragTarget !== null} dragMedia="(max-width:799px)"/>
     {links.map(({ id, href, icon: Icon, caption, label }) =>
-      <a key={id} href={href} title={label} onClick={e => { if (new URL(href,location.href).origin === location.origin && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); setDragTarget(null); navigateWithinApp(href); } }} aria-current={id === current ? 'page' : undefined}>
+      <a key={id} data-glass-option="" href={href} title={label} onClick={e => { if (new URL(href,location.href).origin === location.origin && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); setDragTarget(null); navigateWithinApp(href); } }} aria-current={id === current ? 'page' : undefined}>
         {id === current && <span data-glass-highlight="" aria-hidden="true" />}
         <Icon size={22} aria-hidden="true" /><span className="primary-nav-caption">{caption}</span><span className="primary-nav-label">{label}</span>
       </a>)}

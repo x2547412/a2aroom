@@ -13,7 +13,8 @@
 //     ))}
 //   </div>
 //
-// Contract: options carry role="radio" or role="tab"; the selected option contains the
+// Contract: options carry role="radio", role="tab", or data-glass-option for navigation links.
+// The selected option contains the
 // flat highlight element marked `data-glass-highlight`. Its background colour is the
 // lens colour and its corners are the lens's corners: `rounded-full` travels as a pill,
 // `rounded-lg` as a rounded rectangle, and the corners grow with the lens as it swells.
@@ -44,6 +45,7 @@ const TRAVEL_W = 0.12
 const TRAVEL_H = 0.35
 /** A press on another option is held this long (ms) before glass appears under it; a quicker click sends the lens travelling. */
 const HOLD = 100
+const optionSelector = '[role="radio"], [role="tab"], [data-glass-option]'
 /** The click that chooses comes right after the press is let go: this long (ms) without one, and the glass that appeared goes out. */
 const GRACE = 80
 
@@ -160,9 +162,11 @@ export type GlassLensProps = {
   /** The selected value (any change slides the lens). `null` = nothing selected. */
   value: string | number | null
   disabled?: boolean
+  /** Limit pointer-driven glass to these layouts; selection changes still travel. */
+  dragMedia?: string
 }
 
-export function GlassLens({ value, disabled = false }: GlassLensProps) {
+export function GlassLens({ value, disabled = false, dragMedia }: GlassLensProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const syncRef = useRef<((slide: boolean) => void) | null>(null)
 
@@ -173,6 +177,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
     const engine = disabled ? null : getGlassEngine()
     if (!canvas || !root || !ctx || !engine) return
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const draggable = dragMedia ? window.matchMedia(dragMedia) : null
 
     let target: Box | null = null
     let active = false
@@ -229,7 +234,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
       mx.v = my.v = mw.v = mh.v = mr.v = 0
     }
     const options = () =>
-      [...root.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"]')].map((el) => {
+      [...root.querySelectorAll<HTMLElement>(optionSelector)].map((el) => {
         const a = root.getBoundingClientRect()
         const b = el.getBoundingClientRect()
         return { el, x: b.left - a.left + b.width / 2, y: b.top - a.top + b.height / 2, w: b.width, h: b.height }
@@ -410,6 +415,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
         clearTimeout(graceTimer)
         pressed = false
         finger = -1
+        delete root.dataset.glassPointer
         dragX = dragY = null
         stop()
       },
@@ -475,6 +481,16 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
     let downX = 0
     let downY = 0
     let moved = false
+    let suppressNativeClick = false
+    const onClick = (e: MouseEvent) => {
+      // Touch can also click the pressed link after onUp chose the drop target.
+      // Keep the synthetic selection click and keyboard activation working.
+      if (suppressNativeClick && e.isTrusted && e.detail > 0) {
+        suppressNativeClick = false
+        e.preventDefault()
+        e.stopImmediatePropagation()
+      }
+    }
     const localX = (e: PointerEvent) => e.clientX - root.getBoundingClientRect().left
     // Glass appears under a press held on another option: it grows out of the press, already
     // clear, while the selected highlight fades. Nothing is chosen until the press is let go.
@@ -521,6 +537,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
     const onUp = (e: PointerEvent) => {
       if (e.pointerId !== finger) return
       finger = -1
+      delete root.dataset.glassPointer
       removeEventListener('pointermove', onMove)
       removeEventListener('pointerup', onUp)
       removeEventListener('pointercancel', onUp)
@@ -528,6 +545,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
       holdTimer = 0
       pressed = false
       if (moved && dragX !== null && e.type === 'pointerup') {
+        suppressNativeClick = true
         const near = nearest(dragX, dragY ?? my.x)
         if (near && !near.el.querySelector('[data-glass-highlight]')) {
           near.el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
@@ -545,8 +563,10 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
     }
     const onDown = (e: PointerEvent) => {
       byKey = false
-      if (e.button !== 0 || finger !== -1 || reduced.matches || !target || !view.visible) return
-      const option = e.target instanceof Element ? e.target.closest('[role="radio"], [role="tab"]') : null
+      if (e.button !== 0 || !e.isPrimary || finger !== -1) return
+      suppressNativeClick = false
+      if (reduced.matches || (draggable && !draggable.matches) || !target || !view.visible) return
+      const option = e.target instanceof Element ? e.target.closest(optionSelector) : null
       if (!option) return
       clearTimeout(holdTimer)
       clearTimeout(graceTimer)
@@ -554,6 +574,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
       if (leaving) stop()
       pressed = true
       finger = e.pointerId
+      root.dataset.glassPointer = String(finger)
       moved = false
       downX = localX(e)
       downY = e.clientY - root.getBoundingClientRect().top
@@ -572,6 +593,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
       byKey = true
     }
     root.addEventListener('pointerdown', onDown)
+    root.addEventListener('click', onClick, { capture: true })
     root.addEventListener('keydown', onKey, { capture: true })
     const touchAction = root.style.touchAction
     root.style.touchAction = 'pan-y'
@@ -591,6 +613,7 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
       io.disconnect()
       ro.disconnect()
       root.removeEventListener('pointerdown', onDown)
+      root.removeEventListener('click', onClick, { capture: true })
       root.removeEventListener('keydown', onKey, { capture: true })
       removeEventListener('pointermove', onMove)
       removeEventListener('pointerup', onUp)
@@ -600,10 +623,11 @@ export function GlassLens({ value, disabled = false }: GlassLensProps) {
       fade?.cancel()
       root.style.touchAction = touchAction
       syncRef.current = null
+      delete root.dataset.glassPointer
       delete root.dataset.glassMoving
       delete root.dataset.glassTraveling
     }
-  }, [disabled])
+  }, [disabled, dragMedia])
 
   useEffect(() => {
     syncRef.current?.(true)
