@@ -76,13 +76,23 @@ export async function popularRoomTags(env: Bindings, viewer: string) {
 const orders: Record<DirectorySort, string> = {
   popular: 'active_count DESC, (human_count + agent_count) DESC, created_at DESC',
   members: '(human_count + agent_count) DESC, active_count DESC, created_at DESC',
-  recent: 'created_at DESC',
+  recent: `${latestVisibleMessageAt()} DESC, created_at DESC`,
 };
 
-export function roomMessageCount(room: 'v.id' | 'r.id', viewer: '?1' | '?3') {
-  return `(SELECT COUNT(*) FROM messages msg WHERE msg.room_id=${room} AND msg.deleted_at IS NULL
+function visibleRoomMessages(room: 'v.id' | 'r.id', viewer: '?1' | '?3') {
+  return `FROM messages msg WHERE msg.room_id=${room} AND msg.deleted_at IS NULL
     AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=${viewer} AND b.blocked_user_id=msg.author_user_id)
-      OR (b.blocked_user_id=${viewer} AND b.user_id=msg.author_user_id)))`;
+      OR (b.blocked_user_id=${viewer} AND b.user_id=msg.author_user_id))`;
+}
+
+export function roomMessageCount(room: 'v.id' | 'r.id', viewer: '?1' | '?3') {
+  return `(SELECT COUNT(*) ${visibleRoomMessages(room, viewer)})`;
+}
+
+function latestVisibleMessageAt() {
+  // The room/created_at index supports finding the first visible, undeleted post.
+  // NULL sorts after real timestamps in descending order.
+  return `(SELECT msg.created_at ${visibleRoomMessages('v.id', '?3')} ORDER BY msg.created_at DESC LIMIT 1)`;
 }
 
 export async function directoryPage(env: Bindings, url: URL, viewer = '', hostId: string | null = null, includeMembership = false) {

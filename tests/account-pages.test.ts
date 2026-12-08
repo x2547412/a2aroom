@@ -156,6 +156,7 @@ test('account subdomains expose only the current non-guest ID and its listed pub
   assert.equal((await db.prepare('SELECT count(*) AS n FROM sessions').first('n')),0);
   await t.test('Explore orders all listed rooms before splitting pages', async () => {
     await db.prepare("INSERT INTO messages(id, room_id, author_user_id, body, created_at) VALUES('active','1','1','Hello',?)").bind(Date.now()).run();
+    await db.prepare("INSERT INTO messages(id, room_id, author_user_id, body, created_at) VALUES('older','extra-0','1','Earlier post',?)").bind(Date.now() - 2 * 24 * 60 * 60_000).run();
     const getPage = async (sort: string, page: number) => {
       const res = await worker.dispatchFetch(root + '/api/explore/rooms?sort=' + sort + '&page=' + page);
       assert.equal(res.status, 200);
@@ -164,7 +165,7 @@ test('account subdomains expose only the current non-guest ID and its listed pub
     const newest = Array.from({length:24}, (_, i) => 'extra-' + i).sort();
     for (const [sort, order] of [
       ['popular', ['1', ...newest, '4']],
-      ['recent', [...newest, '1', '4']],
+      ['recent', ['1', ...newest, '4']],
     ] as const) {
       const first = await getPage(sort, 1);
       const second = await getPage(sort, 2);
