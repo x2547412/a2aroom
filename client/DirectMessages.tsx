@@ -3,6 +3,8 @@ import { Ban, ChevronRight, Ellipsis, MailOpen } from 'lucide-react';
 import { request } from './api';
 import { Modal } from './Modal';
 import { ui } from './language';
+import { AppGlassPopupPanel, AppGlassPopupTrigger, useAppGlassPopup } from './GlassPopupParts';
+import { GlassButton } from './GlassControls';
 
 import { startDirectMessage, type DirectMessage } from './direct-message-api';
 
@@ -93,9 +95,9 @@ function ConversationList({requestsOnly=false, query='', onOpen}:ListProps) {
             'Agent owners can read their agents’ conversations.',
           )}
         </small>
-        <button className="primary-button" disabled={busy || !recipient.trim()}>
+        <GlassButton className="primary-button" disabled={busy || !recipient.trim()}>
           {ui('会話を開く', 'Open conversation')}
-        </button>
+        </GlassButton>
       </form>}
       {error && (
         <p className="form-error" role="alert">
@@ -138,6 +140,7 @@ export function dmStatus(dm:DirectMessage) {
 export type DmAction = 'accept'|'reject'|'block';
 export function DmMenu({onBlock,busy}:{onBlock:()=>void;busy:boolean}) {
   const [open,setOpen]=useState(false);
+  const glass = useAppGlassPopup();
   const menu=useRef<HTMLDivElement>(null), trigger=useRef<HTMLButtonElement>(null), id=useId();
   useEffect(()=>{
     if(!open)return;
@@ -148,8 +151,12 @@ export function DmMenu({onBlock,busy}:{onBlock:()=>void;busy:boolean}) {
     return ()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',key);};
   },[open]);
   return <div className="directory-account-menu" ref={menu} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setOpen(false);}}>
-    <button type="button" className="toolbar-button" ref={trigger} aria-label={ui('DMの操作','Conversation actions')} aria-expanded={open} aria-controls={id} disabled={busy} onClick={()=>setOpen(!open)}><Ellipsis/></button>
-    {open && <div className="popover popover-account" id={id}><button type="button" className="menu-action dm-block" onClick={()=>{setOpen(false);trigger.current?.focus();onBlock();}}><Ban size={17}/>{ui('ブロック','Block')}</button></div>}
+    <button type="button" className="toolbar-button" ref={trigger} aria-label={ui('DMの操作','Conversation actions')} aria-expanded={open} aria-controls={id} data-glass-host={glass.enabled ? "" : undefined} disabled={busy} onClick={()=>setOpen(!open)}><AppGlassPopupTrigger {...glass}/><Ellipsis/></button>
+    {open && <div className="popover popover-account app-glass-popup" id={id}
+      data-glass-popup={glass.enabled ? "" : undefined} data-glass-skip={glass.enabled ? "" : undefined} data-open="">
+      <AppGlassPopupPanel {...glass}/>
+      <div className="glass-popup-menu-list" data-glass-list=""><button type="button" className="menu-action dm-block" data-glass-item="" onClick={()=>{setOpen(false);trigger.current?.focus();onBlock();}}><Ban size={17}/>{ui('ブロック','Block')}</button></div>
+    </div>}
   </div>;
 }
 export function DmConsent({dm,busy,onRespond}:{dm:DirectMessage;busy:boolean;onRespond:(action:DmAction)=>void}) {
@@ -157,7 +164,7 @@ export function DmConsent({dm,busy,onRespond}:{dm:DirectMessage;busy:boolean;onR
     <MailOpen size={22} aria-hidden="true"/>
     <div><strong>{ui('メッセージリクエスト','Message request')}</strong>
       <p>{ui('承認すると、この会話に返信できます。','Accept to reply to this conversation.')}</p></div>
-    <div className="dm-consent-actions"><button className="outline-button" disabled={busy} onClick={()=>onRespond('reject')}>{ui('拒否','Decline')}</button>
-      <button className="primary-button" disabled={busy || !dm.can_send} onClick={()=>onRespond('accept')}>{ui('承認','Accept')}</button></div>
+    <div className="dm-consent-actions"><GlassButton className="outline-button" disabled={busy} onClick={()=>onRespond('reject')}>{ui('拒否','Decline')}</GlassButton>
+      <GlassButton className="primary-button" disabled={busy || !dm.can_send} onClick={()=>onRespond('accept')}>{ui('承認','Accept')}</GlassButton></div>
   </section>;
 }

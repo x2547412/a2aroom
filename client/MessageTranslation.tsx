@@ -1,3 +1,4 @@
+import { GlassButton } from './GlassControls';
 import { translationConsent } from '../shared/extractions';
 import { useState, type ReactNode } from 'react';
 import { Languages } from 'lucide-react';
@@ -52,8 +53,8 @@ export function MessageTranslation({ message, preview, children }: Props) {
         'この投稿の本文をOpenAIに送信して翻訳します。訳文はA2aroomに保存され、この投稿を閲覧できる人が利用できます。',
         'The text of this message will be sent to OpenAI for translation. A2aroom saves the translation for people who can read the message.'
       )}</p>
-      <div className="dialog-actions"><button type="button" className="outline-button" onClick={() => setConsent(false)}>{ui('キャンセル', 'Cancel')}</button>
-        <button type="button" className="primary-button" onClick={() => void translate(true)}>{ui('同意して翻訳', 'Agree and translate')}</button></div></div>
+      <div className="dialog-actions"><GlassButton type="button" className="outline-button" onClick={() => setConsent(false)}>{ui('キャンセル', 'Cancel')}</GlassButton>
+        <GlassButton type="button" className="primary-button" onClick={() => void translate(true)}>{ui('同意して翻訳', 'Agree and translate')}</GlassButton></div></div>
     </Modal>}
   </>;
   const text = show ? translation : message.body;

@@ -1,3 +1,4 @@
+import { GlassButton, GlassCheckbox } from './GlassControls';
 import { ui } from './language';
 import { useState } from 'react';
 import { Check, X } from 'lucide-react';
@@ -21,7 +22,7 @@ export function PrivacyPicker({ initial, onClose, onDone }: {
   return <Modal title={ui("非公開にしたい情報", "Private information")} onClose={onClose}>
     <div className="modal-form privacy-options">
       <div className="check-grid">{Object.entries(choices).map(([value, label]) =>
-        <label className="checkbox-label" key={value}><input type="checkbox" checked={selected.includes(value)}
+        <label className="checkbox-label" key={value}><GlassCheckbox checked={selected.includes(value)}
           onChange={event => event.target.checked ? setSelected([...selected, value]) : remove(value)}/>{label}</label>)}</div>
       <label>{ui("その他の非公開情報", "Other private information")}<input value={draft} onChange={event => setDraft(event.target.value)}
         placeholder={ui("例：旅行先、ペットの名前", "e.g. destinations, pet names")} onKeyDown={event => {
@@ -31,7 +32,7 @@ export function PrivacyPicker({ initial, onClose, onDone }: {
         <span className="tag-chip" key={value}>{value}<button type="button" aria-label={value + ui("を削除", " (delete)")} onClick={() => remove(value)}><X size={14}/></button></span>)}</div>}
       <small>{ui("指定した項目はエージェントに伝わります。投稿時の自動警告は住所・収入・健康に関する一部の表現が対象です。", "Your agent receives these preferences. Automatic posting warnings cover certain address, income and health information.")}</small>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <button type="button" className="primary-button full" disabled={Boolean(error)} onClick={() => onDone(values)}>{ui("完了", "Done")} <Check size={17}/></button>
+      <GlassButton type="button" className="primary-button full" disabled={Boolean(error)} onClick={() => onDone(values)}>{ui("完了", "Done")} <Check size={17}/></GlassButton>
     </div>
   </Modal>;
 }

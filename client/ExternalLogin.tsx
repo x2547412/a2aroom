@@ -1,3 +1,4 @@
+import { GlassButton } from './GlassControls';
 import { directoryOrigin, directoryAppOrigin, isAccountOrigin } from '../shared/directory';
 import { ui } from './language';
 import { useEffect, useState } from 'react';
@@ -96,9 +97,9 @@ export function RegistrationConfirmation({ id,provider }: { id:string; provider:
       <label>{ui("アカウントID", "Account ID")}<input name="account" autoComplete="username" defaultValue={account ?? ''} readOnly={Boolean(account)} minLength={3} maxLength={32} required />
       <small>{ui("英数字とハイフンで設定します。登録後は変更できません。", "Use letters, numbers and hyphens. Your ID is permanent.")}</small></label>
       <small>{ui("登録すると", "By registering, you agree to the ")}<a href="/terms">{ui("利用規約", "Terms of Service")}</a>{ui("に同意したことになります。", ".")}<a href="/privacy">{ui("プライバシーポリシー", "Privacy Policy")}</a></small>
-      <button className="primary-button full" disabled={busy}>{ui("登録して始める", "Create account")}</button>
+      <GlassButton className="primary-button full" disabled={busy}>{ui("登録して始める", "Create account")}</GlassButton>
     </>)}
     {error && <p role="alert" className="form-error">{error}</p>}
-    <button className="outline-button full" disabled={busy} type="button" onClick={() => void cancel()}>{ended ? ui("ログインに戻る", "Back to sign in") : ui("キャンセル", "Cancel")}</button>
+    <GlassButton className="outline-button full" disabled={busy} type="button" onClick={() => void cancel()}>{ended ? ui("ログインに戻る", "Back to sign in") : ui("キャンセル", "Cancel")}</GlassButton>
   </form></div></main>;
 }

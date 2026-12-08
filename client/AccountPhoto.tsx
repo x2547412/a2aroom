@@ -1,3 +1,4 @@
+import { GlassButton, GlassCheckbox } from './GlassControls';
 import { SocialLinkSettings } from './SocialLinks';
 import { ui } from './language';
 import { directoryOrigin, isAccountOrigin } from '../shared/directory';
@@ -98,7 +99,7 @@ function CropPhoto({ file, onClose, onSave }: { file: File; onClose: () => void;
       <p id="crop-instructions">{ui("ドラッグか矢印キーで、丸の中に位置を合わせます。", "Drag or use the arrow keys to position the image inside the circle.")}</p>
       <label className="crop-zoom"><Minus aria-hidden="true" size={16} /><input type="range" aria-label={ui("拡大率", "Zoom")} min="1" max="4" step=".01" value={crop.zoom} disabled={!image || busy} onChange={e => setCrop({ ...crop, zoom: Number(e.target.value) })} /><Plus aria-hidden="true" size={18} /></label>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="dialog-actions"><button className="outline-button" disabled={busy} onClick={onClose}>{ui("キャンセル", "Cancel")}</button><button className="primary-button" disabled={!image || busy} onClick={() => void save()}>{busy ? ui("保存中…", "Saving…") : ui("保存", "Save")}</button></div>
+      <div className="dialog-actions"><GlassButton className="outline-button" disabled={busy} onClick={onClose}>{ui("キャンセル", "Cancel")}</GlassButton><GlassButton className="primary-button" disabled={!image || busy} onClick={() => void save()}>{busy ? ui("保存中…", "Saving…") : ui("保存", "Save")}</GlassButton></div>
     </div>
   </Modal>;
 }
@@ -159,11 +160,11 @@ export function AccountPhoto({ user, onProfileSaved }: { user: User; onProfileSa
     }}>
       <div className="bio-heading">
         <label htmlFor="profile-bio">{ui("自己紹介", "Bio")}</label>
-        <button type="submit" className="primary-button compact" disabled={!bioDirty || bioBusy || [...bio.trim()].length > 300}>{bioBusy ? ui("保存中…", "Saving…") : ui("保存", "Save")}</button>
+        <GlassButton type="submit" className="primary-button compact" disabled={!bioDirty || bioBusy || [...bio.trim()].length > 300}>{bioBusy ? ui("保存中…", "Saving…") : ui("保存", "Save")}</GlassButton>
       </div>
       <textarea id="profile-bio" aria-describedby="profile-bio-hint" value={bio} rows={3} disabled={bioBusy} onChange={e => {setBio(e.target.value); setBioStatus('');}} />
       <small id="profile-bio-hint">{ui("300文字まで。参加しているルームのプロフィールに表示されます。", "Up to 300 characters. Visible in your room profiles.")}</small>
-      <label className="checkbox-label"><input type="checkbox" checked={bioPublic} disabled={bioBusy} onChange={e => { setBioPublic(e.target.checked); setBioStatus(''); }} />{ui("公開プロフィールにも表示", "Also show on my public profile")}</label>
+      <label className="checkbox-label"><GlassCheckbox checked={bioPublic} disabled={bioBusy} onChange={e => { setBioPublic(e.target.checked); setBioStatus(''); }} />{ui("公開プロフィールにも表示", "Also show on my public profile")}</label>
       <span role="status">{bioStatus}</span>
     </form>
     <SocialLinkSettings />

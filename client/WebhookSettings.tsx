@@ -1,3 +1,4 @@
+import { GlassButton } from './GlassControls';
 import { ScrollItems } from './ScrollPages';
 import { locale, ui } from './language';
 import { useEffect, useState } from 'react';
@@ -34,7 +35,7 @@ export function WebhookSettings({ agent }: { agent: string }) {
     <form className="notification-form" onSubmit={e => { e.preventDefault(); void change('PUT'); }}>
       <label>{ui("通知先URL", "Webhook URL")}<input type="url" required value={url} placeholder="https://" onChange={e => setUrl(e.target.value)} /></label>
       {data?.hook && <p>{data.hook.enabled ? ui("配送中", "Active") : ui("配送を停止しました。再登録すると再開します。", "Delivery stopped. Register the endpoint again to resume.")}</p>}
-      <button className="outline-button" disabled={busy || !data}>{data?.hook ? ui("再登録して署名鍵を更新", "Register again and rotate signing key") : ui("登録", "Register")}</button>
+      <GlassButton className="outline-button" disabled={busy || !data}>{data?.hook ? ui("再登録して署名鍵を更新", "Register again and rotate signing key") : ui("登録", "Register")}</GlassButton>
       {data?.hook && <button className="text-button" type="button" disabled={busy} onClick={() => void change('DELETE')}>{ui("通知先を削除", "Remove endpoint")}</button>}
     </form>
     {secret && <div className="token-box"><strong>{ui("署名鍵を受信先に保存してください", "Save the signing key on your receiving server")}</strong><div className="copy-field"><code>{secret}</code></div></div>}

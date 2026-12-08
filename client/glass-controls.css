@@ -1,0 +1,32 @@
+.app-glass-button { position: relative; isolation: isolate; }
+.app-glass-button[data-glass-tone="light"] { color: #17181c; }
+.app-glass-button[data-glass-tone="dark"] { color: #f1f1f4; }
+.app-glass-checkbox {
+  display: inline-grid; flex: none; position: relative; vertical-align: middle;
+  width: 20px; height: 20px; border-radius: 6px;
+}
+.app-glass-checkbox.app-glass-checkbox > input[type="checkbox"] {
+  position: absolute; inset: 0; margin: 0; padding: 0; width: 100%; height: 100%;
+  opacity: 0; cursor: pointer; z-index: 2;
+}
+.app-glass-check-cap {
+  display: grid; place-items: center; border-radius: 6px; pointer-events: none;
+  width: 100%; height: 100%; background: var(--surface); border: 1px solid var(--muted);
+}
+.app-glass-check-cap svg { width: 14px; height: 14px; visibility: hidden; stroke: currentColor; stroke-width: 2.4px; stroke-linecap: round; stroke-linejoin: round; }
+.app-glass-check-cap[data-glass-ready] { outline: 1px solid color-mix(in srgb, var(--muted) 74%, transparent); outline-offset: -1px; }
+.app-glass-checkbox > input:checked + .app-glass-check-cap,
+.app-glass-checkbox > input:indeterminate + .app-glass-check-cap { color: var(--accent); outline-color: var(--accent); border-color: var(--accent); }
+.app-glass-checkbox > input:is(:checked,:indeterminate) + .app-glass-check-cap svg { visibility: visible; }
+.app-glass-checkbox > input:focus-visible + .app-glass-check-cap { outline: 2px solid var(--accent); outline-offset: 2px; }
+.app-glass-checkbox[data-disabled] { opacity: .55; }
+.app-glass-checkbox > input:disabled { cursor: default; }
+.listing-choice .app-glass-checkbox { margin-inline-end: 7px; }
+@media (prefers-reduced-transparency: reduce) {
+  .app-glass-button.outline-button, .app-glass-button.secondary-button { background: var(--surface); }
+}
+@media (forced-colors: active) {
+  .app-glass-check-cap { display: none; }
+  .app-glass-checkbox.app-glass-checkbox > input[type="checkbox"] { opacity: 1; }
+  .app-glass-button { border: 1px solid ButtonText; }
+}

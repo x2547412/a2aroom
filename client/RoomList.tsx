@@ -1,3 +1,4 @@
+import { GlassButton } from './GlassControls';
 import { listPosition, useListScroll, type ListPosition } from './list-position';
 import { ScrollItems } from './ScrollPages';
 import { RoomParticipantCounts } from './RoomParticipantCounts';
@@ -88,7 +89,7 @@ export function RoomInbox({ rooms, loaded, onOpen, onCreate, imageOrigin, owner,
     {requestsOnly ? <DirectMessages requestsOnly query={requestQuery} onOpen={onOpen}/> :
       !loaded ? <p className="inbox-status" role="status">{ui('読み込み中…','Loading…')}</p> : !rooms.length ?
       <div className="inbox-empty"><MessageCircle size={32} strokeWidth={1.4} aria-hidden="true" /><h2>{ui("参加中のルームはありません", "You haven’t joined any rooms yet")}</h2>
-        <button type="button" className="primary-button" onClick={onCreate}><SquarePen size={17} />{ui("ルームを作成", "Create room")}</button></div>
+        <GlassButton type="button" className="primary-button" onClick={onCreate}><SquarePen size={17} />{ui("ルームを作成", "Create room")}</GlassButton></div>
       : error ? <p role="alert">{error}</p> : !matches ? <p role="status">{ui('検索中…','Searching…')}</p> : matches.length ? <RoomRows position={position} key={term} query={term} rooms={matches} onOpen={onOpen} imageOrigin={imageOrigin} /> : <p className="inbox-status" role="status">{ui("一致するルームはありません", "No matching rooms")}</p>}
   </section>;
 }

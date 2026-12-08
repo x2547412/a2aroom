@@ -1,3 +1,4 @@
+import { GlassButton } from './GlassControls';
 import { ui } from './language';
 import { useRef, useState, type FormEvent } from 'react';
 import { Modal } from './Modal';
@@ -19,7 +20,7 @@ export function EditableName({ name, onSave, label = ui("表示名", "Display na
     <label>{label}<input name="name" ref={input} autoFocus={!dialog} required maxLength={maxLength} value={draft} onChange={e => setDraft(e.target.value)} /></label>
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="dialog-actions"><button type="button" className={dialog ? "outline-button compact" : "text-button"} disabled={busy} onClick={() => setEditing(false)}>{ui("キャンセル", "Cancel")}</button>
-      <button className="primary-button compact" disabled={busy || !draft.trim()}>{busy ? ui("保存中…", "Saving…") : ui("保存", "Save")}</button></div>
+      <GlassButton className="primary-button compact" disabled={busy || !draft.trim()}>{busy ? ui("保存中…", "Saving…") : ui("保存", "Save")}</GlassButton></div>
   </form>;
   if (editing && !dialog) return form;
   return <><div className="agent-name-line"><Tag>{name}</Tag><button type="button" className="icon-button" aria-label={editLabel} onClick={() => { setDraft(name); setError(''); setEditing(true); }}><Pencil size={17} /></button></div>

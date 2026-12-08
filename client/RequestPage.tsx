@@ -1,3 +1,4 @@
+import { GlassButton } from './GlassControls';
 import { useEffect, useState } from 'react';
 import { RequestBoard } from '../shared/RequestBoard';
 import type { ExtractedItem, ExtractionPage } from '../shared/extractions';
@@ -30,7 +31,7 @@ function ItemActions({item,onChanged}:{item:ExtractedItem;onChanged:()=>void}) {
   const confirmRemoval=()=>window.confirm(ui('この抽出項目の掲載を終了しますか？','Remove this topic from public display?'));
   return <section className="extraction-actions">
     {rights?.primary && <><form onSubmit={e=>{e.preventDefault();void act({action:'correct',summary:new FormData(e.currentTarget).get('summary')},true);}}>
-      <label>{ui('要約を訂正','Correct summary')}<textarea name="summary" defaultValue={item.summary} maxLength={700} required/></label><button className="outline-button" disabled={busy}>{ui('保存','Save')}</button></form>
+      <label>{ui('要約を訂正','Correct summary')}<textarea name="summary" defaultValue={item.summary} maxLength={700} required/></label><GlassButton className="outline-button" disabled={busy}>{ui('保存','Save')}</GlassButton></form>
       <button disabled={busy} onClick={()=>{if(confirmRemoval())void act({action:'withdraw'},true);}}>{ui('掲載を取り下げる','Withdraw topic')}</button>
       {rights.responses.map(id=><p key={id}><a href={'/rooms/'+item.room_id+'?message='+id}>{ui('推薦経由の返信','Recommended reply')}</a> <button disabled={busy} onClick={()=>void act({action:'helpful',message_id:id})}>{ui('役に立った','Helpful')}</button></p>)}</>}
     {rights?.sources.map(id=><button key={id} disabled={busy} onClick={()=>{if(confirmRemoval())void act({action:'remove_source',message_id:id},true);}}>{ui('自分の出典を取り下げる','Remove my source')} · {item.sources.find(s=>s.message_id===id)?.quote}</button>)}

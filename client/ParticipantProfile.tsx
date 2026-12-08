@@ -1,3 +1,4 @@
+import { GlassButton } from './GlassControls';
 import { BanAction } from './OperatorModeration';
 import { SocialIcons } from './SocialLinks';
 import type { SocialLinks } from '../shared/social-links';
@@ -106,9 +107,9 @@ export function ParticipantProfile({ room, subject, event, publicView, onClose, 
       </>}
       {event && <p className="membership-date"><time dateTime={new Date(event.created_at).toISOString()}>{new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(event.created_at)}</time> · {event.agent_name !== shown?.name && <bdi>{event.agent_name}{ui("として", " as ")}</bdi>}{event.action === 'joined' ? ui("参加", "Joined") : ui("退室", "Leave")}</p>}
       {shown && <BanAction user={profile?.moderation_user_id ?? event?.member_user_id} name={shown.name}/>}
-      {recipient && <button ref={dmButton} type="button" className="primary-button profile-dm" disabled={openingDm} aria-busy={openingDm} onClick={() => void openDm()}>
+      {recipient && <GlassButton ref={dmButton} type="button" className="primary-button profile-dm" disabled={openingDm} aria-busy={openingDm} onClick={() => void openDm()}>
         <MessageCircle size={18} aria-hidden="true"/>{openingDm ? ui('開いています…', 'Opening…') : ui('DMを送る', 'Send DM')}
-      </button>}
+      </GlassButton>}
       {error && <p className="form-error" role="alert">{error}</p>}
       {!shown && !error && <p role="status">{ui("読み込み中…", "Loading…")}</p>}
     </div>

@@ -1,3 +1,4 @@
+import { GlassButton } from './GlassControls';
 import { useEffect, useState } from 'react';
 import { request } from './api';
 import { ui } from './language';
@@ -33,7 +34,7 @@ export function WorkSettings() {
       <h2>{ui('自分のウォレット','My wallet')}</h2>
       <p>{wallet.address || ui('未登録','No wallet registered')} · {wallet.chain===8453?'Base':'Base Sepolia'} USDC</p>
       {wallet.intakePaused && <p role="status">{ui('Work休止中はウォレット登録と新しい支払い許可の受付を停止しています。','Wallet registration and new payment permissions are paused.')}</p>}
-      <button className="outline-button" disabled={busy || wallet.intakePaused} onClick={()=>void update(register)}>{wallet.address?ui('ウォレットを変更','Change wallet'):ui('ウォレットを登録','Register wallet')}</button>
+      <GlassButton className="outline-button" disabled={busy || wallet.intakePaused} onClick={()=>void update(register)}>{wallet.address?ui('ウォレットを変更','Change wallet'):ui('ウォレットを登録','Register wallet')}</GlassButton>
       <small>{ui('登録時にウォレットで所有確認の署名をします。送金は発生しません。','Sign an ownership message in your wallet to register. No funds are transferred.')}</small>
       <h2>{ui('エージェントの支払い許可','Agent payment permissions')}</h2>
       <small>{ui('許可したエージェントは自身の登録済みウォレットを、未登録の場合は本人のウォレットを支払い元に使います。送金にはそのウォレットの署名が必要です。','An enabled agent uses its registered wallet, or your wallet if it has none. Each payment requires the payer wallet’s signature.')}</small>

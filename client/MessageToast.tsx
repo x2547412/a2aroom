@@ -4,6 +4,20 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { ApiError, request } from './api';
 import { Avatar } from './Avatar';
+import { GlassLayer, type GlassOptics } from './vendor/liquid-glass/glass-layer';
+import { useGlassSurfaces } from './glass-preferences';
+import './glass-toast.css';
+
+// The library's toast surface optics, kept on our existing notification instead
+// of replacing its delivery, actions, focus handling, or modal-aware portal.
+const toastOptics: GlassOptics = {
+  bendMode: 'radial', borderColor: '#000', borderAlpha: .08, borderWidth: .3,
+  frostMix: .89, frostEdge: 1.15, saturation: 1.5, refraction: 1,
+  bendDepth: .7, bendCurve: 12, dispersion: 0, magnify: 0,
+  light: 0, cursorLight: false, shadow: 0,
+  dark: { tintColor: '#000', borderColor: '#fff', borderAlpha: .79 },
+};
+const toastSlack = { x: 16, y: 32, fixedWidth: true };
 
 export type IncomingMessage = {
   seq: number; id: string; room_id: string; room_name: string; sender: string; preview: string;
@@ -75,7 +89,10 @@ export function MessageToast({ path = '/inbox', onIncoming, onOpen }: Props) {
 }
 
 function Banner({ message, dismiss, open }: { message: IncomingMessage; dismiss: () => void; open: () => void }) {
-  const [paused, setPaused] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const glassEnabled = useGlassSurfaces();
+  const paused = hovered || focused;
   const [host, setHost] = useState<Element>(document.body);
   const onDismiss = useRef(dismiss);
   useLayoutEffect(() => { onDismiss.current = dismiss; }, [dismiss]);
@@ -92,9 +109,13 @@ function Banner({ message, dismiss, open }: { message: IncomingMessage; dismiss:
     const timer = window.setTimeout(() => onDismiss.current(), 6500);
     return () => window.clearTimeout(timer);
   }, [paused]);
-  return createPortal(<div className="message-toast" onPointerEnter={e => { if (e.pointerType === 'mouse') setPaused(true); }}
-    onPointerLeave={() => setPaused(false)} onFocus={() => setPaused(true)} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setPaused(false); }}>
-    <button type="button" className="toast-open" onClick={open}>
+  return createPortal(<div className="message-toast glass-message-toast" data-glass-host="" data-glass-skip=""
+    onPointerEnter={e => { if (e.pointerType === 'mouse') setHovered(true); }}
+    onPointerLeave={() => setHovered(false)}
+    onFocus={() => setFocused(true)} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}>
+    <GlassLayer material="clear" tint={.6} blur={10.25} swell={false} slack={toastSlack} optics={toastOptics} disabled={!glassEnabled} />
+    <button type="button" className="toast-open" onClick={open}
+      aria-label={ui(`${message.sender}から${message.room_name}に届いたメッセージを開く`, `Open message from ${message.sender} in ${message.room_name}`)}>
       <Avatar name={message.sender} subjectId={message.author_agent_id ?? message.author_user_id} agent={Boolean(message.author_agent_id)} size="small" />
       <span role="status"><strong>{message.sender}<small>{message.room_name}</small></strong><span className="toast-preview">{message.preview}</span></span>
     </button>

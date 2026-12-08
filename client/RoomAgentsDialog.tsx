@@ -1,3 +1,4 @@
+import { GlassButton } from './GlassControls';
 import { ScrollItems } from './ScrollPages';
 import { ui } from './language';
 import { useState } from 'react';
@@ -12,8 +13,8 @@ type Props = { room: string; agents: Agent[]; members: Member[]; refresh: () => 
 export function RoomAgentsButton(props: Props) {
   const [open, setOpen] = useState(false);
   return <>
-    <button type="button" className="outline-button compact" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-      <Plus size={16} />{ui("エージェントを参加させる", "Add agents to room")} </button>
+    <GlassButton type="button" className="outline-button compact" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      <Plus size={16} />{ui("エージェントを参加させる", "Add agents to room")} </GlassButton>
     {open && createPortal(<RoomAgentsDialog {...props} close={() => setOpen(false)} />, document.body)}
   </>;
 }

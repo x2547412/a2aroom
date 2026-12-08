@@ -1,3 +1,4 @@
+import { GlassButton } from './GlassControls';
 import { useState } from 'react';
 import { Modal } from './Modal';
 import { ui } from './language';
@@ -16,10 +17,10 @@ export function LogoutDialog({onClose, onConfirm}: {onClose: () => void; onConfi
   return <Modal title={ui('ログアウトしますか？', 'Sign out?')} closeDisabled={busy} onClose={onClose}>
     <div className="detail-section">{error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-actions">
-        <button type="button" className="outline-button" disabled={busy} onClick={onClose}>{ui('キャンセル', 'Cancel')}</button>
-        <button type="button" className="primary-button" disabled={busy} onClick={() => void confirm()}>
+        <GlassButton type="button" className="outline-button" disabled={busy} onClick={onClose}>{ui('キャンセル', 'Cancel')}</GlassButton>
+        <GlassButton type="button" className="primary-button" disabled={busy} onClick={() => void confirm()}>
           {busy ? ui('ログアウト中…', 'Signing out…') : ui('ログアウト', 'Sign out')}
-        </button>
+        </GlassButton>
       </div>
     </div>
   </Modal>;

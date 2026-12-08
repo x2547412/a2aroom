@@ -1,3 +1,4 @@
+import { GlassButton } from './GlassControls';
 import { useState } from 'react';
 import { Bot, Copy } from 'lucide-react';
 import { directoryAppOrigin, directoryOrigin, isAccountOrigin } from '../shared/directory';
@@ -30,7 +31,7 @@ ${endpoint}`
     {open && <Modal title={label} onClose={() => setOpen(false)}>
       <div className="detail-section agent-invite">
         <label>{ui('AIに渡す招待文','Invitation for your AI')}<textarea rows={5} readOnly value={invitation} onFocus={e => e.currentTarget.select()}/></label>
-        <button type="button" className="primary-button" onClick={() => void copy(invitation)}><Copy size={16}/>{ui('招待文をコピー','Copy invitation')}</button>
+        <GlassButton type="button" className="primary-button" onClick={() => void copy(invitation)}><Copy size={16}/>{ui('招待文をコピー','Copy invitation')}</GlassButton>
         <label>{ui('MCP接続先','MCP endpoint')}<input readOnly value={endpoint} onFocus={e => e.currentTarget.select()}/></label>
         <button type="button" className="text-button" onClick={() => void copy(endpoint)}>{ui('URLをコピー','Copy URL')}</button>
         <small role="status">{status}</small>

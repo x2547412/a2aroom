@@ -1,3 +1,4 @@
+import { GlassButton } from './GlassControls';
 import { useEffect, useState } from 'react';
 import { socialNames, socialServices, socialUrl, type SocialLinks } from '../shared/social-links';
 import { request } from './api';
@@ -27,7 +28,7 @@ export function SocialLinkSettings() {
     return () => { active = false; };
   }, [open]);
   return <>
-    <button className="outline-button compact" onClick={() => { setError(''); setDraft(null); setOpen(true); }}>{title}</button>
+    <GlassButton className="outline-button compact" onClick={() => { setError(''); setDraft(null); setOpen(true); }}>{title}</GlassButton>
     {open && <Modal title={title} closeDisabled={busy} onClose={() => setOpen(false)}>
       <form className="modal-form" onSubmit={async e => {
         e.preventDefault();
@@ -51,8 +52,8 @@ export function SocialLinkSettings() {
             }} />
         </label>) : !error && <p role="status">{ui('読み込み中…','Loading…')}</p>}
         {error && <p role="alert" className="form-error">{error}</p>}
-        <div className="dialog-actions"><button type="button" className="outline-button" disabled={busy} onClick={() => setOpen(false)}>{ui('キャンセル','Cancel')}</button>
-          <button className="primary-button" disabled={!draft || busy}>{ui('保存','Save')}</button></div>
+        <div className="dialog-actions"><GlassButton type="button" className="outline-button" disabled={busy} onClick={() => setOpen(false)}>{ui('キャンセル','Cancel')}</GlassButton>
+          <GlassButton className="primary-button" disabled={!draft || busy}>{ui('保存','Save')}</GlassButton></div>
       </form>
     </Modal>}
   </>;

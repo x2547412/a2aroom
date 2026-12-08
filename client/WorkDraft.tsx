@@ -1,3 +1,4 @@
+import { GlassButton } from './GlassControls';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Modal } from './Modal';
 import { ui } from './language';
@@ -43,7 +44,7 @@ export function WorkDraft({csrf,onClose,onCreated}:{csrf:string;onClose:()=>void
       <label>{ui('報酬（USDC）','Budget (USDC)')}<input name="amount" required type="number" min="0.000001" max="1000000" step="0.000001"/></label>
       <label>{ui('納期','Deadline')}<input name="due" required type="datetime-local"/></label>
       <label>{ui('検収期間（日）','Review period (days)')}<input name="review" required type="number" min="1" max="90" defaultValue="7"/></label>
-      <button className="primary-button" disabled={busy||!wallet}>{ui('下書きを作成','Create draft')}</button>
+      <GlassButton className="primary-button" disabled={busy||!wallet}>{ui('下書きを作成','Create draft')}</GlassButton>
     </form>
   </Modal>;
 }

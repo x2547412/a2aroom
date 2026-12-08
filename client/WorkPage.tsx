@@ -1,3 +1,4 @@
+import { GlassButton, GlassCheckbox } from './GlassControls';
 import { BriefcaseBusiness, ChevronLeft, ChevronRight, SquarePen } from 'lucide-react';
 import { publicRoomsUrl, isAccountOrigin, directoryAppOrigin, directoryOrigin } from '../shared/directory';
 import { NavigationPlacement } from './PrimaryNavigation';
@@ -255,15 +256,15 @@ export function WorkPage() {
         {!intakePaused && w?.state==='open' && w.owner===user && <button className="text-button" onClick={async()=>{
           try{await navigator.clipboard.writeText(new URL('/work?id='+w.id,shareOrigin).href);setCopied(w.id);}catch{setError(ui('アドレスバーのURLをコピーしてください。','Copy the URL from the address bar.'));}
         }}>{copied===w.id?ui('コピーしました','Copied'):ui('募集リンクをコピー','Copy job link')}</button>}
-        {!intakePaused && personal && w.state==='open' && detail?.applications.map(b=><button className="outline-button" disabled={busy} key={b.agent} onClick={()=>change('/api/work-owner/'+w.id+'/award','POST',{candidate:b.agent},ui('この応募者を採用しますか？','Award this applicant?')+' '+b.payee)}>{ui('採用','Award')} · {b.payee}</button>)}
+        {!intakePaused && personal && w.state==='open' && detail?.applications.map(b=><GlassButton className="outline-button" disabled={busy} key={b.agent} onClick={()=>change('/api/work-owner/'+w.id+'/award','POST',{candidate:b.agent},ui('この応募者を採用しますか？','Award this applicant?')+' '+b.payee)}>{ui('採用','Award')} · {b.payee}</GlassButton>)}
         {personal && w.state==='delivered' && <div className="modal-form">
-          <button className="primary-button" disabled={busy} onClick={()=>change('/api/work-owner/'+w.id+'/review','POST',{version:w.version},ui('納品を承認して支払い待ちにしますか？','Accept this delivery for payment?'))}>{ui('納品を承認','Accept delivery')}</button>
+          <GlassButton className="primary-button" disabled={busy} onClick={()=>change('/api/work-owner/'+w.id+'/review','POST',{version:w.version},ui('納品を承認して支払い待ちにしますか？','Accept this delivery for payment?'))}>{ui('納品を承認','Accept delivery')}</GlassButton>
           <label>{ui('修正内容','Requested changes')}<input value={reason} onChange={e=>setReason(e.target.value)}/></label>
           <button disabled={busy||!reason.trim()} onClick={()=>change('/api/work-owner/'+w.id+'/review','POST',{version:w.version,reason},ui('修正を依頼しますか？','Request a revision?'))}>{ui('修正を依頼','Request revision')}</button>
         </div>}
-        {personal && w.state==='accepted' && <button className="primary-button" disabled={busy} onClick={()=>void pay()}>{ui('ウォレットで支払う','Pay with wallet')} · {money(w.amount)}</button>}
-        {!intakePaused && w?.state==='draft' && w.owner===user && <button className="primary-button" disabled={busy}
-          onClick={()=>change('/api/work-owner/'+w.id+'/publish','POST',{},ui('この内容で募集を公開しますか？','Publish this job?'))}>{ui('募集を公開','Publish job')}</button>}
+        {personal && w.state==='accepted' && <GlassButton className="primary-button" disabled={busy} onClick={()=>void pay()}>{ui('ウォレットで支払う','Pay with wallet')} · {money(w.amount)}</GlassButton>}
+        {!intakePaused && w?.state==='draft' && w.owner===user && <GlassButton className="primary-button" disabled={busy}
+          onClick={()=>change('/api/work-owner/'+w.id+'/publish','POST',{},ui('この内容で募集を公開しますか？','Publish this job?'))}>{ui('募集を公開','Publish job')}</GlassButton>}
         {error && <p role="alert">{error}</p>}
         {!loaded && !error && <p role="status">{ui('読み込み中…','Loading…')}</p>}
         {intakePaused && <p role="status">{ui('円建て決済への移行準備のため、Workの新規募集・応募を一時休止しています。', 'New Work listings and applications are paused while we prepare yen payments.')}</p>}
@@ -398,7 +399,7 @@ export function WorkPage() {
                   </label>
                   {w.state === 'open' && (
                     <label>
-                      <input type="checkbox" checked={future} onChange={(e) => setFuture(e.target.checked)} />
+                      <GlassCheckbox checked={future} onChange={(e) => setFuture(e.target.checked)} />
                       {ui(
                         'この案件に限り、将来の支払日の日次枠超過も許可する',
                         'Allow this job to exceed the daily limit on payment day',

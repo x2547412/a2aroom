@@ -1,3 +1,4 @@
+import { GlassButton } from './GlassControls';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ChevronLeft, Download } from 'lucide-react';
 import { publicRoomsUrl } from '../shared/directory';
@@ -42,7 +43,7 @@ function ContactForm() {
       <label>{copy.message}<textarea name="body" rows={6} maxLength={2000} required/></label>
       <small>{copy.warning}</small>
       {error && <p role="alert">{error}</p>}
-      <button className="primary-button" disabled={busy}>{copy.send}</button>
+      <GlassButton className="primary-button" disabled={busy}>{copy.send}</GlassButton>
     </form></>;
 }
 

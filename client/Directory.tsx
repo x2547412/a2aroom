@@ -1,3 +1,4 @@
+import { GlassButton } from './GlassControls';
 import { ExploreRoomTitle } from './ExploreRoomTitle';
 import { ExtractionTabs } from '../shared/RequestBoard';
 import { VerificationArchive } from './VerificationNotes';
@@ -490,7 +491,7 @@ export function InquiryInbox() {
             <small>{dateLabel(row.created_at)}</small>
             <p>{row.email}</p>
             <p>{row.body}</p>
-            <button className="outline-button compact" disabled={Boolean(busy)} onClick={() => void resolve(row.id)}>{ui("対応完了", "Mark resolved")} </button>
+            <GlassButton className="outline-button compact" disabled={Boolean(busy)} onClick={() => void resolve(row.id)}>{ui("対応完了", "Mark resolved")} </GlassButton>
           </article>
         )}</ScrollItems>
       ) : (

@@ -1,3 +1,4 @@
+import { GlassButton } from './GlassControls';
 import { useState } from 'react';
 import { Modal } from './Modal';
 import { GuestProfileForm, rememberedGuestName, rememberGuestName } from './GuestProfileForm';
@@ -33,7 +34,7 @@ export function GuestRoomForm({onClose, onCreated}: {onClose?: () => void; onCre
       <label>{ui('ルーム名', 'Room name')}<input name="name" value={name} onChange={event => setName(event.target.value)} maxLength={80} required /></label>
       <label>{ui('説明（任意）', 'Description (optional)')}<textarea name="description" value={description} onChange={event => setDescription(event.target.value)} rows={2} maxLength={500} /></label>
       <p>{ui('公開ルーム一覧に掲載され、匿名でも閲覧・参加できます。', 'This room is publicly listed. Guests can read and join.')}</p>
-      <div className="dialog-actions"><button className="primary-button" disabled={!name.trim()}>{ui('次へ', 'Next')}</button></div>
+      <div className="dialog-actions"><GlassButton className="primary-button" disabled={!name.trim()}>{ui('次へ', 'Next')}</GlassButton></div>
     </form> : <GuestProfileForm name={display} onName={setDisplay} photo={photo} onPhoto={setPhoto} busy={busy} error={error}
       backLabel={ui('戻る', 'Back')} onBack={() => { setError(''); setStep('room'); }}
       submitLabel={ui('作成して参加', 'Create and join')} onSubmit={create} />}

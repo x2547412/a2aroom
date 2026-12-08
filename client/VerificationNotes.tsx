@@ -1,3 +1,4 @@
+import { GlassButton } from './GlassControls';
 import { useEffect, useRef, useState } from 'react';
 import { BookOpenCheck, ChevronLeft, ChevronRight, Link as LinkIcon, Paperclip, Search, X } from 'lucide-react';
 import { verdicts, type VerificationNote, type VerificationPage, type Verdict } from '../shared/verification';
@@ -70,7 +71,7 @@ export function VerificationDialog({message,userId,publicView,csrf,canSend,liste
         <label>{ui('再現手順','Reproduction steps')}<textarea rows={4} value={steps} onChange={e=>setSteps(e.target.value)} maxLength={2000}/></label>
         {Boolean(message.attachments?.length) && <small>{ui('この投稿の添付も根拠に含まれます。','Attachments on this message are included as evidence.')}</small>}
         {listed && <small>{ui('このノートは公開アーカイブに掲載されます。','This note will appear in the public archive.')}</small>}
-        <button className="primary-button" disabled={busy||!(url.trim()||steps.trim()||message.attachments?.length)}>{ui('保存','Save')}</button>
+        <GlassButton className="primary-button" disabled={busy||!(url.trim()||steps.trim()||message.attachments?.length)}>{ui('保存','Save')}</GlassButton>
       </form> : note && <NoteContents note={note} publicView={publicView}/>}
       {note && own && canSend && <>
         {note.correction_id && <p>{ui('投稿者による訂正','Author correction')} · {note.correction_body}</p>}
@@ -81,7 +82,7 @@ export function VerificationDialog({message,userId,publicView,csrf,canSend,liste
       </>}
       {note && canSend && !own && <fieldset disabled={busy} className="verification-controls"><legend>{ui('自分の査読結果','Your review')}</legend>
         {verdicts.map(status=>{const mine=Boolean(note.reviews.find(r=>r.status===status)?.mine);
-          return <button type="button" className="outline-button compact" aria-pressed={mine} key={status} onClick={()=>void save({kind:'review',status:mine?null:status,revision:note.revision})}>{verdictLabels[status]}</button>;
+          return <GlassButton type="button" className="outline-button compact" aria-pressed={mine} key={status} onClick={()=>void save({kind:'review',status:mine?null:status,revision:note.revision})}>{verdictLabels[status]}</GlassButton>;
         })}</fieldset>}
       {!loaded && !error && <p role="status">{ui('読み込み中…','Loading…')}</p>}
       {error && <p role="alert">{error} {!loaded && <button className="text-button" onClick={()=>setAttempt(n=>n+1)}>{ui('再試行','Retry')}</button>}</p>}
@@ -151,7 +152,7 @@ export function VerificationArchive({onBack}:{onBack:()=>void}) {
         : ui('公開ルームの投稿に検証ノートを追加すると、ここに表示されます。', 'Notes added to posts in listed public rooms appear here.')}</p>
     </div>}
     {error ? <div className="discovery-state" role="alert"><p>{error}</p>
-      <button type="button" className="outline-button compact" onClick={() => page?.next_before_seq ? void load(query,page.next_before_seq) : setAttempt(n=>n+1)}>{ui('再試行', 'Retry')}</button></div>
+      <GlassButton type="button" className="outline-button compact" onClick={() => page?.next_before_seq ? void load(query,page.next_before_seq) : setAttempt(n=>n+1)}>{ui('再試行', 'Retry')}</GlassButton></div>
       : busy ? <p className="discovery-state" role="status">{ui('読み込み中…','Loading…')}</p>
       : page?.next_before_seq && <ScrollMore key={page.next_before_seq} load={()=>void load(query,page.next_before_seq)}/>}
   </main>;
