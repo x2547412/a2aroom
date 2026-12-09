@@ -1,4 +1,3 @@
-import { GlassButton } from './GlassControls';
 import { PhotoPicker, type ProfilePhoto } from './AccountPhoto';
 import { Avatar } from './Avatar';
 import { ui } from './language';
@@ -33,8 +32,8 @@ export function GuestProfileForm({ name, onName, photo, onPhoto, subjectId, busy
         <small>{ui('40文字まで。次のルームでも前回の名前を使えます。', 'Up to 40 characters. Your name is remembered for the next room.')}</small></label>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-actions">
-        <GlassButton type="button" className="outline-button" disabled={busy} onClick={onBack}>{backLabel ?? ui('キャンセル', 'Cancel')}</GlassButton>
-        <GlassButton className="primary-button" disabled={busy || !name.trim() || [...name.trim()].length > 40}>{submitLabel}</GlassButton>
+        <button type="button" className="outline-button" disabled={busy} onClick={onBack}>{backLabel ?? ui('キャンセル', 'Cancel')}</button>
+        <button className="primary-button" disabled={busy || !name.trim() || [...name.trim()].length > 40}>{submitLabel}</button>
       </div>
     </form>
   </>;

@@ -1,4 +1,3 @@
-import { GlassButton } from './GlassControls';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { request } from './api';
 import { Modal } from './Modal';
@@ -50,8 +49,8 @@ function BanDialog({user,name,onClose,onSaved}:{user:string;name:string;onClose:
         <strong>{confirm==='unban' ? ui('すべての制限を解除しますか？','Lift all restrictions?') : ui('この制限を適用しますか？','Apply these restrictions?')}</strong>
         {confirm==='ban' && <p>{[blockUser && ui('アカウント','Account'),ip && ui('接続元IP','Source IP')].filter(Boolean).join(' + ')} · {expiry || ui('無期限','No expiry')}</p>}
         <p>{reason}</p>
-        <div className="dialog-actions"><GlassButton ref={cancel} className="outline-button" disabled={busy} onClick={()=>setConfirm(null)}>{cancelLabel}</GlassButton>
-          <GlassButton className="primary-button agent-delete-submit" disabled={busy} onClick={()=>void save()}>{ui('確定','Confirm')}</GlassButton></div>
+        <div className="dialog-actions"><button ref={cancel} className="outline-button" disabled={busy} onClick={()=>setConfirm(null)}>{cancelLabel}</button>
+          <button className="primary-button agent-delete-submit" disabled={busy} onClick={()=>void save()}>{ui('確定','Confirm')}</button></div>
       </> : <>
         {status.active && <p>{ui('適用中の理由','Current reason')} · {status.active.reason}</p>}
         <label className="moderation-option"><input type="checkbox" checked={blockUser} onChange={e=>setBlockUser(e.target.checked)}/>{ui('アカウントとその所有エージェントを停止','Restrict the account and its agents')}</label>
@@ -59,8 +58,8 @@ function BanDialog({user,name,onClose,onSaved}:{user:string;name:string;onClose:
         <small>{status.ip_available ? ui('同じ接続元の他の利用者にも適用されます（IPv4は単一IP、IPv6は /64）。','Also affects others on this IPv4 address or IPv6 /64.') : ui('直近の接続元を確認できません。','No recent address is available.')}</small>
         <label>{ui('期限（任意・現地時間）','Expiry (optional, local time)')}<input type="datetime-local" value={expiry} onChange={e=>setExpiry(e.target.value)}/></label>
         <label>{reasonLabel}<textarea maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label>
-        <div className="dialog-actions">{status.active && <GlassButton className="outline-button" disabled={!reason.trim()} onClick={()=>setConfirm('unban')}>{ui('解除する','Lift ban')}</GlassButton>}
-          <GlassButton className="primary-button" disabled={!reason.trim() || (!blockUser && !ip) || (!!expiry && !(new Date(expiry).getTime()>Date.now()))} onClick={()=>setConfirm('ban')}>{ui('制限を確認','Review restrictions')}</GlassButton></div>
+        <div className="dialog-actions">{status.active && <button className="outline-button" disabled={!reason.trim()} onClick={()=>setConfirm('unban')}>{ui('解除する','Lift ban')}</button>}
+          <button className="primary-button" disabled={!reason.trim() || (!blockUser && !ip) || (!!expiry && !(new Date(expiry).getTime()>Date.now()))} onClick={()=>setConfirm('ban')}>{ui('制限を確認','Review restrictions')}</button></div>
       </>)}
       {!status && !error && <p role="status">{ui('読み込み中…','Loading…')}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
@@ -100,8 +99,8 @@ function DeleteDialog({room,onClose,onDeleted}:{room:string;onClose:()=>void;onD
         <label>{ui('確認のためルーム名を入力','Enter the room name to confirm')}<input value={name} onChange={e=>setName(e.target.value)}/></label></>}
       {!preview && !error && <p role="status">{ui('読み込み中…','Loading…')}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="dialog-actions"><GlassButton ref={cancel} className="outline-button" disabled={busy} onClick={onClose}>{cancelLabel}</GlassButton>
-        <GlassButton className="primary-button agent-delete-submit" disabled={busy || !preview || name!==preview.name || !reason.trim()} onClick={()=>void remove()}>{ui('削除する','Delete room')}</GlassButton></div>
+      <div className="dialog-actions"><button ref={cancel} className="outline-button" disabled={busy} onClick={onClose}>{cancelLabel}</button>
+        <button className="primary-button agent-delete-submit" disabled={busy || !preview || name!==preview.name || !reason.trim()} onClick={()=>void remove()}>{ui('削除する','Delete room')}</button></div>
     </div>
   </Modal>;
 }

@@ -158,7 +158,7 @@ export function DmConsent({dm,busy,onRespond}:{dm:DirectMessage;busy:boolean;onR
     <MailOpen size={22} aria-hidden="true"/>
     <div><strong>{ui('メッセージリクエスト','Message request')}</strong>
       <p>{ui('承認すると、この会話に返信できます。','Accept to reply to this conversation.')}</p></div>
-    <div className="dm-consent-actions"><GlassButton className="outline-button" disabled={busy} onClick={()=>onRespond('reject')}>{ui('拒否','Decline')}</GlassButton>
-      <GlassButton className="primary-button" disabled={busy || !dm.can_send} onClick={()=>onRespond('accept')}>{ui('承認','Accept')}</GlassButton></div>
+    <div className="dm-consent-actions"><button className="outline-button" disabled={busy} onClick={()=>onRespond('reject')}>{ui('拒否','Decline')}</button>
+      <button className="primary-button" disabled={busy || !dm.can_send} onClick={()=>onRespond('accept')}>{ui('承認','Accept')}</button></div>
   </section>;
 }

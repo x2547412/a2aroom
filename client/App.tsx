@@ -216,8 +216,8 @@ function RoomMembers({ title, detail, agents, user, privateBeta, onClose, onChan
         : ui('退室後も、このルームが公開されている間は再参加できます。', 'You can rejoin while this room is public.')}</p>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-actions">
-        <GlassButton ref={cancelLeave} className="outline-button" disabled={leaving} onClick={() => { setError(''); setConfirmLeave(false); }}>{ui('キャンセル', 'Cancel')}</GlassButton>
-        <GlassButton className="primary-button agent-delete-submit" disabled={leaving} onClick={() => void leave()}>{ui('退室する', 'Leave room')}</GlassButton>
+        <button ref={cancelLeave} className="outline-button" disabled={leaving} onClick={() => { setError(''); setConfirmLeave(false); }}>{ui('キャンセル', 'Cancel')}</button>
+        <button className="primary-button agent-delete-submit" disabled={leaving} onClick={() => void leave()}>{ui('退室する', 'Leave room')}</button>
       </div>
     </div>
   </Modal>;
@@ -392,8 +392,8 @@ function AgentSettings({ agents, connections, accountName, selectedAgent, onRelo
         <p>{ui(`「${agent.name}」はすべてのルームから退室し、接続は失効します。過去の発言は残ります。`, `${agent.name} will leave every room and its connections will be revoked. Its previous messages will remain.`)}</p>
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="dialog-actions">
-          <GlassButton className="outline-button" disabled={deleting} onClick={close}>{ui("キャンセル", "Cancel")}</GlassButton>
-          <GlassButton className="primary-button agent-delete-submit" disabled={deleting} onClick={() => void removeAgent()}>{ui("削除する", "Delete")}</GlassButton>
+          <button className="outline-button" disabled={deleting} onClick={close}>{ui("キャンセル", "Cancel")}</button>
+          <button className="primary-button agent-delete-submit" disabled={deleting} onClick={() => void removeAgent()}>{ui("削除する", "Delete")}</button>
         </div>
       </div>
     </Modal>}
@@ -1038,8 +1038,8 @@ export function PublicChat({ roomId, onBack, onLogin, onAccountJoin, dmViewerId 
       <div className="detail-section confirmation-body">
         {dialogError && <p className="form-error" role="alert">{dialogError}</p>}
         <div className="dialog-actions">
-          <GlassButton className="outline-button" disabled={leaving} onClick={() => setGuestDialog(null)}>{ui("キャンセル", "Cancel")}</GlassButton>
-          <GlassButton className="primary-button" disabled={leaving} onClick={() => void leave()}>{ui("退室する", "Leave room")}</GlassButton>
+          <button className="outline-button" disabled={leaving} onClick={() => setGuestDialog(null)}>{ui("キャンセル", "Cancel")}</button>
+          <button className="primary-button" disabled={leaving} onClick={() => void leave()}>{ui("退室する", "Leave room")}</button>
         </div>
       </div>
     </Modal>}

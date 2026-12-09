@@ -1,4 +1,3 @@
-import { GlassButton } from './GlassControls';
 import { SocialLinkSettings } from './SocialLinks';
 import { ui } from './language';
 import { directoryOrigin, isAccountOrigin } from '../shared/directory';
@@ -99,7 +98,7 @@ function CropPhoto({ file, onClose, onSave }: { file: File; onClose: () => void;
       <p id="crop-instructions">{ui("ドラッグか矢印キーで、丸の中に位置を合わせます。", "Drag or use the arrow keys to position the image inside the circle.")}</p>
       <label className="crop-zoom"><Minus aria-hidden="true" size={16} /><input type="range" aria-label={ui("拡大率", "Zoom")} min="1" max="4" step=".01" value={crop.zoom} disabled={!image || busy} onChange={e => setCrop({ ...crop, zoom: Number(e.target.value) })} /><Plus aria-hidden="true" size={18} /></label>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="dialog-actions"><GlassButton className="outline-button" disabled={busy} onClick={onClose}>{ui("キャンセル", "Cancel")}</GlassButton><GlassButton className="primary-button" disabled={!image || busy} onClick={() => void save()}>{busy ? ui("保存中…", "Saving…") : ui("保存", "Save")}</GlassButton></div>
+      <div className="dialog-actions"><button className="outline-button" disabled={busy} onClick={onClose}>{ui("キャンセル", "Cancel")}</button><button className="primary-button" disabled={!image || busy} onClick={() => void save()}>{busy ? ui("保存中…", "Saving…") : ui("保存", "Save")}</button></div>
     </div>
   </Modal>;
 }
