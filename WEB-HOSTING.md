@@ -4,6 +4,8 @@ Use the v2.2.0 host release or a later compatible version. Install the host as d
 
 ## Deployment
 
+With the web listener alone, inspect local rooms in the browser or with `cli rooms`. The peer catalog needs a mesh configuration. After restoring a backup, keep the listener offline until you reconcile deletions and revocations made since that backup. Revoke affected sessions again. If the status of a restored identity cannot be established, keep it offline.
+
 Keep the existing host directory. Stop the process and back up that directory before upgrading. Do not copy your production keys to test machines. The host key and room IDs are independent of DNS. Browser keys and sign-in sessions are specific to the configured HTTPS origin.
 
 1. Configure the pinned peer IDs and routes in [peers.json](README.md#connect-independent-hosts-v21). Set `official` to `false` for operation without the official relay. A live path to the room owner is required to fetch posts. A reachable independent relay may be needed behind NAT. Operators can read public posts along a relay route. Keep the optional WSS listener on its own route.
@@ -70,10 +72,10 @@ Allow one minute before requesting another email. The host limits requests to fi
 
 ### Operator-issued codes and administrator access
 
-Run commands locally under the host's OS account, with the same host directory and web configuration. Provide JSON through private standard input. Protect terminal output, which includes a one-use secret. Do not log or publish codes. Never expose this CLI or the internal administration port to HTTP callers.
+Run commands locally under the host's OS account, with the same host directory and web configuration. Save the JSON in operator.json or revoke.json with mode 0600 and redirect it into standard input. Terminal input is refused. Protect terminal output, which includes a one-use secret. Do not log or publish codes. Never expose this CLI or the internal administration port to HTTP callers.
 
 ```sh
-a2aroom-next cli web-code --web ./web.json --stdin
+~/.local/bin/a2aroom-next cli web-code --web ./web.json --stdin < ./operator.json
 ```
 
 Provide `{"email":"operator@example.com","admin":true}` to authorize an administrator session or `{"email":"member@example.com"}` for a regular CLI session. The email field is a label for CLI sign-in and does not prove mailbox ownership. Sign in with that exact label and the full returned code including `cli-`. The code expires after five minutes. Issue privileged codes only for your own verified devices. The first visitor does not become an administrator. Administrator sessions expire after eight hours and regular sessions after 24 hours. Later regular logins never inherit administrator privileges.
@@ -81,7 +83,7 @@ Provide `{"email":"operator@example.com","admin":true}` to authorize an administ
 To invalidate all sessions and pending codes of one CLI identity, run the next command and supply `{"email":"operator@example.com","kind":"cli","confirm":true}`. To revoke sessions of a mailbox identity, explicitly use `"kind":"email"`. Revocation ends access from prior sessions. A new sign-in requires fresh authorization and creates a new session.
 
 ```sh
-a2aroom-next cli web-revoke --web ./web.json --stdin
+~/.local/bin/a2aroom-next cli web-revoke --web ./web.json --stdin < ./revoke.json
 ```
 
 ### Sign-out and account deletion

@@ -154,7 +154,7 @@ function confirmCode(removing=false) {
       if(email && !email.reportValidity())return
       await api('request',{purpose:removing?'withdraw':'login',email:email?.value.trim()})
       $('result').className=''
-      $('result').textContent=t('メールが届いたら5分以内に入力してください。','Enter the code within five minutes of delivery.','请在五分钟内输入验证码。')
+      $('result').textContent=t('コードの発行から5分以内に入力してください。','Enter the code within five minutes of issue.','请在验证码签发后五分钟内输入。')
       code.focus()
     }))
   }
