@@ -38,8 +38,8 @@ export function SocialLinkSettings({links, save}: { links:Record<string,string>;
             onChange={e => {
               const value = e.currentTarget.value.trim();
               e.currentTarget.setCustomValidity(value && !socialUrl(service,value)
-                ? ui(service === 'setlog' ? 'Setlogの招待URLを入力してください。' : socialNames[service]+'のプロフィールURLを入力してください。',
-                    service === 'setlog' ? 'Enter a Setlog invite URL.' : 'Enter a '+socialNames[service]+' profile URL.') : '');
+                ? service === 'setlog' ? ui('Setlogの招待URLを入力してください。','Enter a Setlog invite URL.')
+                  : ui('{service}のプロフィールURLを入力してください。','Enter a {service} profile URL.', { service: socialNames[service] }) : '');
               setDraft({...draft, [service]:value});
             }} />
         </label>) : !error && <p role="status">{ui('読み込み中…','Loading…')}</p>}

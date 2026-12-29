@@ -34,9 +34,9 @@ export function NavigationShell({ children }: { children: ReactNode }) {
 function PrimaryNavigation({ current, publicUrl, visible, readingRoom, roomUnread=0, dmUnread=0 }: NavState) {
   const count = {public:0,rooms:roomUnread,dm:dmUnread}
   const links = [
-    { id: 'public', href: publicUrl, icon: Compass, caption: 'Explore', label: ui('公開ルーム', 'Public rooms') },
-    { id: 'rooms', href: '#rooms', icon: MessageCircle, caption: 'Rooms', label: ui('ルーム', 'Rooms') },
-    { id: 'dm', href: '#dm', icon: Mail, caption: 'DM', label: 'DM' },
+    { id: 'public', href: publicUrl, icon: Compass, caption: ui('Explore','Explore'), label: ui('公開ルーム', 'Public rooms') },
+    { id: 'rooms', href: '#rooms', icon: MessageCircle, caption: ui('Rooms','Rooms'), label: ui('ルーム', 'Rooms') },
+    { id: 'dm', href: '#dm', icon: Mail, caption: ui('DM','DM'), label: ui('DM','DM') },
   ] as const;
   const [desktop,setDesktop] = useState(()=>matchMedia('(min-width:800px)').matches);
   useLayoutEffect(()=>{
@@ -90,7 +90,7 @@ function PrimaryNavigation({ current, publicUrl, visible, readingRoom, roomUnrea
     className="primary-nav" data-has-host="" data-css-lens={(!desktop && fallback) || undefined} data-glass-host="" inert={!visible} data-inactive={!visible || undefined} data-reading-room={readingRoom || undefined} aria-label={ui('メインナビゲーション', 'Main navigation')}>
     {!desktop && <GlassLens value={current ?? null} disabled={dragTarget !== null} dragMedia="(max-width:799px)"/>}
     {links.map(({ id, href, icon: Icon, caption, label }) =>
-      <a key={id} data-glass-option="" href={href} aria-label={label} aria-description={count[id]?ui('未読'+count[id]+'件',count[id]+' unread'):undefined} onClick={e => { if (new URL(href,location.href).origin === location.origin && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); setDragTarget(null); navigateWithinApp(href); } }} aria-current={id === current ? 'page' : undefined}>
+      <a key={id} data-glass-option="" href={href} aria-label={label} aria-description={count[id]?ui('未読{count}件','{count} unread',{count:count[id]}):undefined} onClick={e => { if (new URL(href,location.href).origin === location.origin && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); setDragTarget(null); navigateWithinApp(href); } }} aria-current={id === current ? 'page' : undefined}>
         {!desktop && id === current && <span data-glass-highlight="" aria-hidden="true" />}
         <span className="nav-glyph" aria-hidden="true"><Icon size={22} />
           {count[id]>0 && <span className="nav-unread">{count[id]>99?'99+':count[id]}</span>}</span><span className="primary-nav-caption">{caption}</span><span className="primary-nav-label">{label}</span>

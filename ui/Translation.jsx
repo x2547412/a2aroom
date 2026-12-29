@@ -92,7 +92,7 @@ export function Translation({room,message,local,close}) {
       {ui('この公開投稿の本文をOpenAIに送って翻訳する','Send this public post to OpenAI for translation')}
     </label>}
     {!cloud && <small>{supported
-      ?ui('端末内でのみ翻訳します。','On-device only.')
+      ?ui('端末内でのみ翻訳します。対応する言語の組み合わせは端末によって異なります。','Translated on this device only. Available language pairs depend on your device.')
       :ui('この端末では翻訳できません。本文は端末の外に送信されません。','On-device translation is unavailable. No text was sent.')}</small>}
     {result && <p dir="auto" lang={target} role="status">{result}</p>}
     {error && <small role="alert">{error}</small>}

@@ -63,6 +63,10 @@ function links(s,owner) {
   }
   return result
 }
+export function expireViewerDevice(s,owner,device) {
+  s.put('viewer-revoked-device:'+owner+':'+device,true)
+  for(const l of links(s,owner)) if(l.device===device) revokeLink(s,l)
+}
 export function expireViewerGeneration(s,owner,generation) {
   if(!generation || !owner) return
   s.put('viewer-retired:'+owner+':'+generation,true)
@@ -104,6 +108,7 @@ export function clearRoomViewers(s,r) {
 
 export function ownerViewer(s,d,path,b,prepared) {
   const owner=d.userId
+  check(!s.get('viewer-revoked-device:'+owner+':'+d.id))
   check(!d.guest && d.viewerGeneration && !s.get('viewer-retired:'+owner+':'+d.viewerGeneration))
   const mine=links(s,owner)
   if(path==='viewer/start') {
@@ -263,4 +268,10 @@ export function storeViewerCopies(s,r,d,b) {
     })
     s.put('viewer-grant:'+g.id,g)
   }
+}
+
+// The owner may have linked several independent agents. Revocation removes
+// only those viewing grants, never the agents or their own conversations.
+export function clearOwnerViewers(s,owner) {
+  for(const link of links(s,owner)) revokeLink(s,link)
 }

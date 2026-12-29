@@ -1,0 +1,13 @@
+.modal .withdrawal { font-size:14px; line-height:1.55; overflow-wrap:anywhere; }
+.modal .withdrawal :is(p,ul) { margin:0; }
+.modal .withdrawal ul { padding-inline-start:20px; max-height:8em; overflow:auto; }
+.modal .withdrawal small { color:var(--secondary); }
+.modal .withdrawal .withdrawal-consent { display:flex; flex-direction:row; align-items:flex-start; gap:10px; }
+.modal .withdrawal .withdrawal-consent input { margin:2px 0 0; flex:none; width:18px; height:18px; min-height:0; padding:0; }
+.modal .withdrawal .dialog-actions { flex-wrap:wrap; }
+.modal .withdrawal .dialog-actions button { white-space:normal; min-width:0; }
+.modal .withdrawal .text-button { color:var(--accent); }
+@media (min-width: 640px) {
+  .modal-backdrop > .modal:has(> .withdrawal .withdrawal-consent) { width:min(100%,540px); }
+  .modal > .modal-form.withdrawal { gap:14px; }
+}

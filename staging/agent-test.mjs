@@ -1,3 +1,4 @@
+import { privacyLabels } from '../ui/parity/privacyLabels.ts'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import assert from 'node:assert/strict'
@@ -17,6 +18,67 @@ export async function agents(mf, a, b, other) {
     if (!fail) return JSON.parse(r.content[0].text)
   }
   const code = () => crypto.randomUUID() + crypto.randomUUID()
+  const registration = { name: 'Managed sample', handle: 'sample-agent' }
+  await a.api('agent/', { ...registration, manage: true }, 400)
+  await a.api('agent/', { name: registration.name }, 400)
+  await a.api('agent/', registration)
+  await a.api('agent/', registration, 400)
+  const readSample = async () => (await a.api('home')).profile.agents.find(row => row.handle === registration.handle)
+  const created = await readSample()
+  assert.equal(created.policy, 'mention')
+  assert.equal(created.limit, 20)
+  assert.equal(created.manage, false)
+  assert.equal(created.recommend, false)
+  assert.deepEqual(created.expertise, [])
+  assert.deepEqual(created.categories, Object.keys(privacyLabels))
+  assert.deepEqual(created.connections, [])
+  assert(!Object.hasOwn(created, 'platform'))
+  const path = 'agent/' + created.id
+  const sampleKey = code()
+  const sampleCid = await a.api('connection/' + created.id, { code: sampleKey, mcp: true })
+  const sample = await start(sampleCid + '.' + sampleKey)
+  const canManage = async () => (await sample.listTools()).tools.some(t => t.name === 'create')
+  assert(!await canManage())
+  const edit = { section: 'profile', ...registration, revision: created.revision, expertise: 'data, 文書', recommend: true }
+  await a.api(path, { ...edit, manage: true }, 400)
+  await a.api(path, edit)
+  await a.api(path, edit, 409)
+  const edited = await readSample()
+  assert.deepEqual(edited.expertise, ['data', '文書'])
+  assert.equal(edited.recommend, true)
+  assert.equal(edited.policy, 'mention')
+  assert.deepEqual(edited.categories, created.categories)
+  assert(!await canManage())
+  const permissions = {
+    section: 'access', revision: edited.revision, policy: 'mention',
+    limit: 12, start: '21:00', end: '08:00', manage: true, categories: JSON.stringify(created.categories),
+  }
+  await a.api(path, { ...permissions, name: 'forbidden' }, 400)
+  await a.api(path, { ...permissions, limit: 201 }, 400)
+  await a.api(path, { ...permissions, end: '' }, 400)
+  await a.api(path, permissions)
+  assert(await canManage())
+  const permitted = await readSample()
+  assert.deepEqual(permitted.expertise, edited.expertise)
+  assert.deepEqual(permitted.connections, [sampleCid])
+  assert.deepEqual(permitted.categories, created.categories)
+  assert.equal(permitted.limit, 12)
+  // Old clients sent one form with optional AI preferences and a platform label.
+  const oldFields = { platform: 'Other', tone: 'legacy', private: 'sample', shared: 'example' }
+  await a.api(path, { ...edit, ...permissions, ...oldFields, section: undefined, revision: permitted.revision, manage: false })
+  const old = await readSample()
+  assert(!await canManage())
+  await a.api(path, { ...edit, revision: old.revision })
+  const kept = await readSample()
+  for (const [key, value] of Object.entries(oldFields)) assert.equal(kept[key], value)
+  assert.equal(kept.limit, 12)
+  assert.equal(kept.start, '21:00')
+  assert.equal(kept.end, '08:00')
+  assert.equal(kept.manage, false)
+  await a.api(path, { remove: true })
+  await assert.rejects(sample.listTools())
+  await sample.close()
+  console.log('PASS minimal managed registration, private defaults, separate access, revisions, legacy settings and MCP permissions')
   const agent = (await a.api('home')).profile.agents[0]
   const options = { ...agent, expertise: '', categories: JSON.stringify(agent.categories) }
   await a.api('agent/' + agent.id, { ...options, limit: 201 }, 400)

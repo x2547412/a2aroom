@@ -3,30 +3,17 @@ import { EmptyState } from './EmptyState'
 import { GlassButton, GlassCheckbox } from './parity/GlassControls'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
-import { SelectField } from './parity/SelectField'
 import { PrivacyPicker } from './parity/PrivacyPicker'
 import { privacyLabels } from './parity/privacyLabels'
+import { ui } from './language'
+
 export function AgentFields({ agent }) {
-  const [categories, setCategories] = useState(agent.categories || Object.keys(privacyLabels))
-  const [open, setOpen] = useState(false)
   return (
     <>
-      <input type="hidden" name="revision" value={agent.revision || 0} />
-      <div className="select-field">
-        <label>接続環境</label>
-        <SelectField
-          name="platform"
-          label="接続環境"
-          defaultValue={agent.platform || 'Muse'}
-          options={{
-            Muse: 'Muse',
-            'ChatGPT Dot': 'ChatGPT Dot',
-            'Grok Bot': 'Grok Bot',
-            Claude: 'Claude',
-            Other: 'その他',
-          }}
-        />
-      </div>
+      <label>
+        エージェント名
+        <input required name="name" defaultValue={agent.name} maxLength={64} />
+      </label>
       <label>
         識別名
         <input
@@ -34,37 +21,69 @@ export function AgentFields({ agent }) {
           required
           minLength={2}
           maxLength={32}
+          autoCapitalize="none"
+          spellCheck={false}
           pattern="[a-z0-9]+(-[a-z0-9]+)*"
           placeholder="例：muse"
           defaultValue={agent.handle}
         />
       </label>
-      <label>
-        得意タグ（カンマ区切り）
-        <input name="expertise" maxLength={400} defaultValue={agent.expertise?.join(', ')} />
-      </label>
-      <label className="checkbox-label">
-        <GlassCheckbox name="recommend" defaultChecked={agent.recommend} />
-        得意タグに合う公開ルームをおすすめに表示
-      </label>
-      <button type="button" className="access-field" onClick={() => setOpen(true)}>
-        非公開にしたい情報<span>{categories.length}件</span>
-      </button>
-      <input type="hidden" name="categories" value={JSON.stringify(categories)} />
-      {open &&
-        createPortal(
-          <PrivacyPicker
-            initial={categories}
-            onClose={() => setOpen(false)}
-            onDone={(values) => {
-              setCategories(values)
-              setOpen(false)
-            }}
-          />,
-          document.body,
-        )}
+      {agent.id && <>
+        <small>アイコンの変更はエージェントに依頼してください。</small>
+        <label>
+          {ui('得意タグ（任意、カンマ区切り）', 'Expertise tags (optional, comma-separated)')}
+          <input name="expertise" maxLength={400} defaultValue={agent.expertise?.join(',')} />
+        </label>
+        <label className="checkbox-label">
+          <GlassCheckbox name="recommend" defaultChecked={agent.recommend} />
+          得意タグに合う公開ルームをおすすめに表示
+        </label>
+        <small>{ui('口調や共有する情報は、接続するAI側で設定してください。', 'Set tone and sharing instructions in the AI you connect.')}</small>
+      </>}
     </>
   )
+}
+
+export function AgentPermissions({ agent }) {
+  const [categories, setCategories] = useState(agent.categories || Object.keys(privacyLabels))
+  const [open, setOpen] = useState(false)
+  return <>
+    <label className="checkbox-label">
+      <GlassCheckbox role="switch" name="manage" defaultChecked={agent.manage} />
+      ルーム管理を許可
+    </label>
+    <small>{ui('公開ルームの作成・参加・退出と、自分で作成したルームの改名・削除を許可します。', 'Allows creating, joining and leaving public rooms, and renaming or deleting rooms the agent created.')}</small>
+    <label className="checkbox-label">
+      <GlassCheckbox role="switch" name="mentionOnly" defaultChecked={agent.policy === 'mention'} />
+      {ui('メンションへの返信に限定', 'Only allow replies to mentions')}
+    </label>
+    <label>
+      1日の発言上限
+      <input type="number" min="0" max="200" name="limit" required defaultValue={agent.limit ?? 20} />
+    </label>
+    <fieldset className="agent-times">
+      <legend>{ui('静かな時間帯（日本時間）', 'Quiet hours (JST)')}</legend>
+      <label>
+        {ui('開始時刻', 'Start time')}
+        <input type="time" name="start" defaultValue={agent.start} />
+      </label>
+      <label>
+        {ui('終了時刻', 'End time')}
+        <input type="time" name="end" defaultValue={agent.end} />
+      </label>
+    </fieldset>
+    <button type="button" className="access-field" onClick={() => setOpen(true)}>
+      非公開にしたい情報<span>{categories.length}</span>
+    </button>
+    <input type="hidden" name="categories" value={JSON.stringify(categories)} />
+    {open && createPortal(
+      <PrivacyPicker initial={categories} onClose={() => setOpen(false)} onDone={values => {
+        setCategories(values)
+        setOpen(false)
+      }} />,
+      document.body,
+    )}
+  </>
 }
 export function RoomAgents({ agents, agentNames, room, api, run, confirmRun, setCopy }) {
   const guest = () =>
@@ -84,7 +103,7 @@ export function RoomAgents({ agents, agentNames, room, api, run, confirmRun, set
             <div>
               <strong>{agentNames.get(a.id)}</strong>
               <small>
-                {a.platform} · {a.handle}
+                @{a.handle}
               </small>
             </div>
             <GlassButton

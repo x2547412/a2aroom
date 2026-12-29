@@ -1,4 +1,4 @@
-import {ui,prepare,locale} from '../../i18n/browser'
+import {ui,locale} from '../../i18n/browser'
 function applyLanguage(){
   const walker=document.createTreeWalker(document.documentElement,NodeFilter.SHOW_TEXT)
   for(let node=walker.nextNode();node;node=walker.nextNode()) {
@@ -18,7 +18,7 @@ function applyLanguage(){
     el.setAttribute(name,ui(key))
   }
 }
-if(locale!=='ja')prepare('site').then(applyLanguage)
+if(locale!=='ja')applyLanguage()
 // Keep shared bookmarks from the old single-page guide working.
 function openSection() {
   const key = location.hash.slice(1)

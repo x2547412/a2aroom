@@ -1,5 +1,5 @@
-// BCP 47 languages offered by the application. Use native names even on the
-// first visit, before a translation bundle is loaded.
+// Candidate BCP 47 tags for on-device message translation. Availability
+// depends on the device and requested pair. UI coverage is checked separately.
 export const locales = ('ja en zh-Hans zh-Hant ko es fr de pt it ar hi bn ru id tr vi th '+
   'af am az be bg bs ca ceb co cs cy da el eo et eu fa fi fil ga gd gl gu ha haw he hr ht hu hy ig is '+
   'jv ka kk km kn ku ky la lb lo lt lv mg mi mk ml mn mr ms mt my ne nl no ny or pa pl ps ro sd si sk sl sm '+

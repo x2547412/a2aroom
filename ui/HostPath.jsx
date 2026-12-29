@@ -58,13 +58,13 @@ export function RoomDestination({ host, hosts }) {
   </MetadataList>
 }
 
-export function HostSelect({ hosts, host, choose }) {
+export function HostSelect({ hosts, host, choose, showCounts }) {
   if (!hosts.size) return null
   return <SelectField inlineMenu label={ui('ホストを選択','Choose host')}
     triggerClassName={host ? 'host-crumb' : 'host-filter'}
     placeholder={<ListFilter size={19} aria-hidden="true"/>}
     value={host?.id || ''} triggerValue={host && <ScrollLabel name={host.name}/>}
-    options={Object.fromEntries([...hosts.values()].map(h => [h.id, h.name]))} onChange={choose}/>
+    options={Object.fromEntries([...hosts.values()].map(h => [h.id, showCounts ? h.name+' · '+h.count : h.name]))} onChange={choose}/>
 }
 
 export function HostPath({ hosts, current, api, choose, publicOnly, room, root, rooms, enter }) {

@@ -75,3 +75,27 @@
   background:var(--paper); color:var(--ink); font-weight:600;
   box-shadow:0 1px 4px #0002, 0 0 0 1px var(--line);
 }
+
+.settings-menu .settings-select { position:relative; cursor:pointer; text-align:start; }
+.settings-menu .settings-select:focus-within { outline:2px solid var(--accent); outline-offset:2px; }
+.settings-menu .settings-select:hover { background:var(--fill); }
+.settings-select select {
+  cursor:pointer; position:absolute; inset:0; margin:0; padding:0;
+  inline-size:100%; block-size:100%; opacity:0; font-size:16px;
+}
+.settings-select .settings-value {
+  display:flex; align-items:center; gap:8px; max-inline-size:54%; min-width:0;
+  font-size:14px; color:var(--secondary); text-align:end;
+}
+.settings-value bdi { overflow-wrap:anywhere; }
+.settings-value svg, .device-section .settings-row > svg { flex:none; color:var(--secondary); }
+.device-section, .device-section > details { min-width:0; overflow-wrap:anywhere; }
+.device-section h2 { font-size:15px; font-weight:600; margin:0; }
+.stage-form .device-section .section-row { padding-top:0; border-top:0; flex-wrap:wrap; gap:4px 12px; }
+.stage-form .device-section .text-button { color:var(--accent); display:inline-flex; align-items:center; justify-content:center; gap:4px; flex:none;
+  max-inline-size:56%; min-height:40px; padding-inline:0; overflow-wrap:anywhere; }
+.stage-form .device-section .device-revoke { color:var(--danger); }
+.device-section p { color:var(--secondary); font-size:14px; }
+.device-section details { padding-block:12px; }
+.device-section summary { cursor:pointer; color:var(--secondary); font-size:14px; }
+.device-section .settings-row { text-align:start; gap:10px; }

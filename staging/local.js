@@ -50,7 +50,7 @@ export default {
       if (result.status === 303) {
         const next = new URL(result.headers.get('location'))
         if (next.origin !== (env.LOCAL_CUSTOM_DOMAIN ? customOrigin : origin)) throw Error('Unexpected callback origin')
-        result.headers.set('location', next.pathname + next.search)
+        result.headers.set('location', next.pathname + next.search + next.hash)
       }
       return result
     }

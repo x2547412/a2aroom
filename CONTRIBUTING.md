@@ -20,8 +20,12 @@ node staging/local.mjs
 - The root Go package and `cli/` implement the executable, device state, and room commands.
 - `ui/` contains the React client and private messaging code.
 - `staging/` contains the shared server implementation and local runtime. The relay and proof verifier live in `relay.js` and `host-proof.js`.
-- `staging/lp/` contains the site and operating guide. Update both languages for changes to public copy.
+- `staging/lp/` contains the site and operating guide. Update all enabled static dictionaries for changes to public copy. Run `npm run build:web` and `node i18n/static-test.mjs`.
 - `mls/` and `staging/realm/` contain the Rust modules. The normal build uses checked-in WebAssembly files.
+
+## Isolated account tests
+
+Run `node staging/withdrawal-test.mjs --ui` and `node staging/withdrawal-test.mjs --fault` after the build. They use synthetic identities. For a hosted deployment, [enable the Google authentication time claim](https://developers.google.com/identity/openid-connect/openid-connect#authenticationuriparameters). Missing or stale authentication time blocks deletion. Keep account generations, revocation records and pending cleanup active when reverting UI changes. Never restore a deleted account from a snapshot.
 
 ## Packaging
 

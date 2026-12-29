@@ -219,7 +219,7 @@ function RoomRows({ rooms, open }) {
                 </>
               )}
             </span>
-            {room.unread>0 && <span className="unread-count" aria-label={ui('未読'+room.unread+'件',room.unread+' unread')}>{room.unread>99?'99+':room.unread}</span>}
+            {room.unread>0 && <span className="unread-count" aria-label={ui('未読{count}件','{count} unread',{count:room.unread})}>{room.unread>99?'99+':room.unread}</span>}
           </button>
         </li>
       ))}

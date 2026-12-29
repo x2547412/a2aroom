@@ -1,4 +1,5 @@
-import {LanguagePicker} from './LanguagePicker'
+import { PreferenceRow, SecuritySettings, PrivacySettings } from './AccountPreferences'
+import { Withdrawal } from './Withdrawal'
 import {landingOrigin,customOrigin} from '../staging/access.js'
 const production=customOrigin==='https://app.a2aroom.com'
 import { changeControl } from './message-controls'
@@ -19,7 +20,7 @@ import { GuestThread, GuestEditor, GuestTransfers, browserRooms } from './Guest'
 import { RegisterInstance, FederatedRoom, peers, usePeerStatus } from './Federation'
 import { agentPath } from '../staging/display'
 import { GlassButton, GlassCheckbox } from './parity/GlassControls'
-import { PreferencePicker, SettingsPage } from './parity/SettingsPage'
+import { SettingsPage } from './parity/SettingsPage'
 import { privateHistory, excerpt } from './ChatResponses'
 import { JoinPanel, JoinActions, guestCall } from './parity/Join'
 import { AccountPhoto } from './parity/AccountPhoto'
@@ -28,8 +29,8 @@ import { OwnerSettings, OwnerRooms } from './OwnerDM'
 import { RoomAgents } from './AgentFields'
 import { Activity, useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { Avatar } from './parity/Avatar'
-import { UsersRound, Bot, Bell, Link, Monitor, LogOut } from 'lucide-react'
-import { ui, setting, languageOptions } from './language'
+import { UsersRound, Bot, Bell, Link, LogOut } from 'lucide-react'
+import { ui } from './language'
 import { Languages, Flag, MessageCircle, Terminal, Info, Server } from 'lucide-react'
 import { Modal } from './Modal'
 import { Loading, StartupFailure } from './Loading'
@@ -45,12 +46,12 @@ import { ArrowRight, BookOpen, ChevronRight } from 'lucide-react'
 import { ListSearch } from './ListSearch'
 import { Recovery, DMPin } from './Recovery'
 import { hasBackupKey, refreshArchive, syncLinkedDMs } from './backup'
-import { KeyRound, Palette } from 'lucide-react'
+import { Shield, Palette, LockKeyhole } from 'lucide-react'
 import { privateRoom, beginDM } from './private'
 
 const labels = {
   payments: ui('送金', 'Payments'),
-  servers: ui('他のサーバー', 'Other servers'),
+  hosting: ui('自分のサーバーを接続する', 'Connect your own server'),
   recovery: ui('鍵と履歴のバックアップ', 'Key and history backup'),
   appearance: ui('外観', 'Appearance'),
   language: ui('言語', 'Language'),
@@ -69,7 +70,8 @@ const labels = {
   agents: ui('エージェント', 'Agents'),
   notifications: ui('通知', 'Notifications'),
   notify: ui('通知とWebhook', 'Notifications and webhooks'),
-  devices: ui('端末とブロック', 'Devices and blocking'),
+  security: ui('セキュリティ', 'Security'),
+  safety: ui('プライバシー', 'Privacy'),
   external: ui('ログインと連携', 'Sign-in and connections'),
   logout: ui('ログアウト', 'Sign out'),
 }
@@ -81,76 +83,41 @@ const settingsGroups = [
   ] },
   { id: 'account', title: ui('アカウント', 'Account'), pages: [
     ['external', Link],
-    ['devices', Monitor],
-    ['recovery', KeyRound],
+    ['security', Shield],
+    ['safety', LockKeyhole],
+    ['agents', Bot],
     ...(production ? [] : [['payments',Wallet]]),
   ] },
-  { id: 'rooms', title: ui('ルーム管理', 'Room management'), pages: [
-    ['agents', Bot],
-    ['reports', Flag],
-    ['servers', Server],
+  { id: 'own-server', title: ui('自分のサーバー', 'My server'), pages: [
+    ['hosting', Server],
   ] },
-  { id: 'own-server', title: ui('自分のサーバー', 'My server'), pages: [] },
   { id: 'support', title: ui('サポートと情報', 'Help and information'), pages: [
     ['inquiries', MessageCircle],
     ['developers', Terminal],
     ['about', Info],
   ] },
 ]
-// Use the unfiltered public directory, even when settings was opened from Rooms.
-function RegisteredServers({ rooms }) {
-  const servers = new Map()
-  for (const room of rooms) {
-    if (!room.origin || room.offline) continue
-    const key = room.relay || room.tenant ? room.host.id : room.origin
-    if (!servers.has(key)) servers.set(key, { name: hostName(room), count: 0 })
-    servers.get(key).count++
-  }
-  return (
-    <section className="registered-servers" aria-labelledby="registered-title">
-      <h2 className="settings-group-title" id="registered-title">
-        {ui('登録済みサーバー', 'Registered servers')}
-      </h2>
-      {servers.size ? (
-        <ul className="directory-list">
-          {Array.from(servers, ([key, { name, count }]) => (
-            <li key={key} className="directory-row">
-              <Server size={19} aria-hidden="true" />
-              <div>
-                <strong>{name}</strong>
-                <small>{ui(`公開ルーム ${count}室`, `${count} public room${count === 1 ? '' : 's'}`)}</small>
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : <p className="directory-description">{ui('現在、公開ルーム一覧に他のサーバーは表示されていません。', 'No other servers are currently listed in public rooms.')}</p>}
-    </section>
-  )
-}
-
-const pages = settingsGroups.flatMap(group => group.pages)
+const pages = settingsGroups.flatMap(group => group.pages).filter(([p])=>!['appearance','language'].includes(p))
 const btn = 'primary-button full'
 const atRoom = () => location.pathname.startsWith('/n/') && !location.hash
 const page = () => (location.hash==='#dm' || (atRoom() && history.state?.tab==='dm')) ? 'dm' : (atRoom() && history.state?.tab==='rooms' || /^#rooms(?:\?|$)/.test(location.hash) ? 'rooms' : 'public')
-const isPage = (name) => ['settings','profile','terms','privacy','notifications'].includes(name) || pages.some(([p]) => p === name)
+const isPage = (name) => ['settings','profile','terms','privacy','notifications','recovery'].includes(name) || pages.some(([p]) => p === name)
 const settingsHash = name => name === 'notifications' ? '#notifications' : name === 'settings' ? '#settings' : '#settings/' + name
 function settingsRoute() {
   if (location.hash === '#notifications') return 'notifications'
   const match = /^#settings(?:\/([a-z]+))?$/.exec(location.hash)
   const name = match && (match[1] || 'settings')
+  if (name==='devices') return 'security'
+  if (['appearance','language','reports'].includes(name)) return 'settings'
   return isPage(name) ? name : ''
 }
 function normalizeRoute() {
+  if (location.hash==='#settings/servers') history.replaceState(null,'','/'+location.search+'#public')
+  if (/^#settings\/(devices|appearance|language|reports)$/.test(location.hash))
+    history.replaceState(null,'','/'+location.search+settingsHash(settingsRoute()))
   // Hash links on a conversation must not retain its /n/.../r/... pathname.
   if (location.pathname !== '/' && (/^#(rooms|dm|public)(?:\?|$)/.test(location.hash) || settingsRoute()))
     history.replaceState(history.state, '', '/' + location.search + location.hash)
-}
-
-const systemLabel = ui('端末設定', 'System')
-const appearanceLabels = {
-  auto: ui('端末に合わせる', 'System'),
-  dark: ui('ダーク', 'Dark'),
-  light: ui('ライト', 'Light'),
 }
 
 function HostLine({ room }) {
@@ -224,6 +191,7 @@ const guide = {
   rel: 'noopener noreferrer',
   'aria-label': ui('A2aroomの仕組みを見る（新しいタブで開く）', 'How A2aroom works (opens in a new tab)'),
 }
+const hostingGuide = { ...guide, href:landingOrigin+'/guide.html#hosting', 'aria-label':labels.hosting }
 const guideLabel = ui('A2aroomの仕組みを見る', 'How A2aroom works')
 
 function GoogleLogin({ api, inviteLink, dm, cancel }) {
@@ -567,7 +535,7 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink 
       <ListShell inbox={mine} nav={nav} header={header}>
         <RoomListRefresh reload={load} refreshing={progress.refreshing} />
         <ListSearch
-          filter={!scope && <HostSelect hosts={hosts} choose={chooseHost}/>}
+          filter={!scope && <HostSelect hosts={hosts} choose={chooseHost} showCounts={tab==='public'}/>}
           label={ui('ルームを検索', 'Search rooms')}
           placeholder={ui('ルーム名・説明・タグで検索', 'Search name, description or tags')}
           value={query}
@@ -702,7 +670,7 @@ export function Stage({ onReady, federation, google, api, sid, slot, Thread, Pub
   }
   const [pinSession, setPinSession] = useState(null)
   const [viewerPIN, setViewerPIN] = useState(false)
-  useEffect(() => { if (panel !== 'agents') setViewerPIN(false) }, [panel])
+  useEffect(() => { if (panel !== 'agents' && panel !== 'security') setViewerPIN(false) }, [panel])
   const [backupError, setBackupError] = useState('')
   const [busy, setBusy] = useState(false)
   const [copy, setCopy] = useState('')
@@ -901,12 +869,12 @@ export function Stage({ onReady, federation, google, api, sid, slot, Thread, Pub
     faces: roomFaces(r),
     preview: r.kind==='dm' ? <DMPreview key={me.id+':'+r.id} room={r} me={me.id} api={api} blocked={profile.blocked}/> : r.preview,
     name:
-      r.kind === 'dm' ? r.agentHandle ? 'DM · '+r.agentHandle : (r.guestDM ? 'DM · ゲスト ' : 'DM · ') + (r.partner || author(r.members.find((m) => m !== (r.self || me.id)) || r.target || r.owner)) : r.name,
+      r.kind === 'dm' ? r.agentHandle ? ui('DM · ','DM · ')+r.agentHandle : (r.guestDM ? 'DM · ゲスト ' : ui('DM · ','DM · ')) + (r.partner || author(r.members.find((m) => m !== (r.self || me.id)) || r.target || r.owner)) : r.name,
     label:
       r.kind === 'public'
         ? ui('公開ルーム', 'Public rooms')
         : r.kind === 'dm'
-          ? r.closed ? '終了' : r.intro?.waiting ? (r.owner ? '承認待ち' : 'メッセージリクエスト') : 'DM · E2EE'
+          ? r.closed ? '終了' : r.intro?.waiting ? (r.owner ? '承認待ち' : 'メッセージリクエスト') : ui('DM · E2EE','DM · E2EE')
           : '招待制 · E2EE',
     human_count: r.people - r.members.filter(d=>agentNames.has(d)).length,
     agent_count: r.members.filter(d=>agentNames.has(d)).length,
@@ -919,7 +887,8 @@ export function Stage({ onReady, federation, google, api, sid, slot, Thread, Pub
   }))
   const room = rooms.find((r) => r.id === id)
   const sealed = room && room.kind !== 'public'
-  const others = devices.filter((d) => d.id !== me.id)
+  const roomReports = room?.owner && room.kind==='public'
+    ? home.reports.filter(item=>item.room===room.id) : null
   function show(next = '', fromAccountMenu = false) {
     confirmAction(null)
     if (isPage(next) && next !== settingsRoute()) {
@@ -941,6 +910,7 @@ export function Stage({ onReady, federation, google, api, sid, slot, Thread, Pub
     setCopy('')
   }
   function closePanel() {
+    if (panel==='reports' && roomReports) return show('room')
     if (!settingsOpen) return show()
     if (history.state?.settingsPage === panel) return history.back()
     // A copied settings URL has no in-app parent in the browser history.
@@ -1176,10 +1146,11 @@ export function Stage({ onReady, federation, google, api, sid, slot, Thread, Pub
   const archives = home.archives || []
   const lockedDM = !home.unlocked || !!pinSession
   const viewer = google && home.dmHandle && { api, owner: home.dmHandle.slice(1), device: me.id }
-  const promptPIN = (enteringDM || (panel === 'agents' && viewerPIN)) && lockedDM
+  const unlockingSettings = viewerPIN && (panel === 'agents' || panel === 'security')
+  const promptPIN = (enteringDM || unlockingSettings) && lockedDM
   function closePIN() {
     setPinSession(null)
-    if (viewerPIN && panel === 'agents') { setViewerPIN(false); return }
+    if (unlockingSettings) { setViewerPIN(false); return }
     if (panel && tab !== 'dm') closePanel()
     else navigate('#rooms')
   }
@@ -1310,7 +1281,6 @@ export function Stage({ onReady, federation, google, api, sid, slot, Thread, Pub
       bioPublic: profile.bioPublic,
       mentions: profile.mentions,
       theme: profile.theme,
-      device: me.name,
       ...patch,
     })
     await load()
@@ -1380,7 +1350,7 @@ export function Stage({ onReady, federation, google, api, sid, slot, Thread, Pub
           <ListShell inbox={tab !== 'public'} nav={nav} header={header}>
             <RoomListRefresh reload={load} refreshing={progress.refreshing} />
             <ListSearch
-              filter={tab!=='dm' && !filter && <HostSelect hosts={hosts} choose={chooseHost}/>}
+              filter={tab!=='dm' && !filter && <HostSelect hosts={hosts} choose={chooseHost} showCounts={tab==='public'}/>}
               label={tab==='dm' ? 'DMを検索' : ui('ルームを検索', 'Search rooms')}
               placeholder={tab==='dm' ? 'DMを検索' : tab === 'rooms' ? ui('ルームを検索', 'Search rooms') : ui('ルーム名・説明・タグで検索', 'Search name, description or tags')}
               value={query}
@@ -1389,7 +1359,7 @@ export function Stage({ onReady, federation, google, api, sid, slot, Thread, Pub
             {tab === 'public' ? (
               <PublicSort sort={sort} setSort={setSort} />
             ) : (
-              <header className="page-heading inbox-heading"><h1>{tab==='dm' ? 'DM' : ui('ルーム', 'Rooms')}</h1></header>
+              <header className="page-heading inbox-heading"><h1>{tab==='dm' ? ui('DM','DM') : ui('ルーム', 'Rooms')}</h1></header>
             )}
             {!(lockedDM && tab==='dm') && <>
             {!panel && problems}
@@ -1473,14 +1443,12 @@ export function Stage({ onReady, federation, google, api, sid, slot, Thread, Pub
           closeDisabled={busy}
         >
           {panel === 'payments' && <Payments returnMode={paymentReturn} api={api} agents={profile.agents} />}
-          {panel === 'servers' && federation && <>
-            <RegisteredServers rooms={remoteRooms} />
-            {production
-              ? <a className="link-button" href={landingOrigin+'/guide.html#hosting'} target="_blank" rel="noreferrer">
-                  {ui('自分のサーバーを接続する', 'Connect your own server')}
-                </a>
-              : <RegisterInstance api={api} />}
-          </>}
+          {panel === 'hosting' && (federation && !production ? <RegisterInstance api={api}/>
+            : <SettingsRow label={labels.hosting} icon={<Server size={19}/>} link={hostingGuide}/>)}
+          {panel === 'security' && <SecuritySettings home={home} google={google} busy={busy} api={api}
+            run={run} confirmRun={confirmRun} show={show} backupLabel={labels.recovery} locked={lockedDM}
+            unlock={()=>setViewerPIN(true)}/>}
+          {panel === 'safety' && <PrivacySettings home={home} busy={busy} api={api} run={run}/>}
           {panel === 'recovery' && (
             <Recovery
               api={api}
@@ -1493,12 +1461,6 @@ export function Stage({ onReady, federation, google, api, sid, slot, Thread, Pub
               reload={load}
             />
           )}
-          {panel === 'appearance' && <PreferencePicker
-            label={ui('表示モード', 'Display mode')} value={document.documentElement.dataset.appearance || 'auto'}
-            options={{ ...appearanceLabels, auto:systemLabel }} onChange={value => {
-              localStorage.setItem('stage-appearance', value)
-              document.documentElement.dataset.appearance = value
-            }}/>}
           {overview && (
             <nav aria-label={ui('設定項目', 'Settings menu')} className="settings-menu">
               <button type="button" data-page="profile" className="settings-row account-shortcut" onClick={()=>show('profile')}>
@@ -1510,21 +1472,24 @@ export function Stage({ onReady, federation, google, api, sid, slot, Thread, Pub
                 <ChevronRight className="settings-row-arrow" size={18} aria-hidden="true"/>
               </button>
               {settingsGroups.map(({ id, title, pages }) => {
-                const visible = pages.filter(([p]) => federation || p !== 'servers')
+                const visible = pages.filter(([p]) => federation || p !== 'hosting')
                 const own = id === 'own-server'
-                if (own ? !guestPolicy : !visible.length) return null
+                if (!visible.length && !(own && guestPolicy)) return null
                 return (
                   <section key={id} aria-labelledby={'settings-' + id}>
                     <h2 className="settings-group-title" id={'settings-' + id}>{title}</h2>
                     <div className="settings-list">
-                      {own && <OwnServer server={servers.get(home.host.id)} policy={guestPolicy} />}
-                      {visible.map(([p, Icon]) => (
-                        <SettingsRow key={p} page={p} label={labels[p]} icon={<Icon size={19} />}
-                          note={p === 'appearance' ? appearanceLabels[document.documentElement.dataset.appearance] || appearanceLabels.auto
-                            : p === 'language' ? languageOptions[setting] || languageOptions.system : undefined}
-                          onClick={() => { if (p === 'notify') setHookId(''); show(p) }}
-                        />
-                      ))}
+                      {own && guestPolicy && <OwnServer server={servers.get(home.host.id)} policy={guestPolicy} />}
+                      {visible.map(([p, Icon]) => {
+                        if (p==='appearance' || p==='language')
+                          return <PreferenceRow key={p} page={p} label={labels[p]} Icon={Icon}/>
+                        if (p==='hosting' && production)
+                          return <SettingsRow key={p} label={labels[p]} icon={<Icon size={19}/>}
+                            link={hostingGuide}/>
+                        return <SettingsRow key={p} page={p} label={labels[p]} icon={<Icon size={19} />}
+                          onClick={() => { if (p === 'notify') setHookId(''); show(p) }}/>
+                      })}
+                      {id === 'account' && google && <Withdrawal api={api}/>}
                       {id === 'support' && <SettingsRow link={guide} icon={<BookOpen size={19} />} label={guideLabel}/>}
                     </div>
                   </section>
@@ -1552,7 +1517,7 @@ export function Stage({ onReady, federation, google, api, sid, slot, Thread, Pub
                   options={{
                     public: ui('公開ルーム', 'Public rooms'),
                     invite: ui('招待制ルーム · E2EE', 'Invite only · E2EE'),
-                    dm: 'DM · E2EE',
+                    dm: ui('DM · E2EE','DM · E2EE'),
                     join: labels.join,
                   }}
                   onChange={value => value === 'join' ? show('join') : setKind(value)}
@@ -1639,6 +1604,8 @@ export function Stage({ onReady, federation, google, api, sid, slot, Thread, Pub
             <>
               <div className="room-identity"><strong>{room.label}</strong>{stage.hostLine}</div>
               {room.guestCreated && room.owner && <strong>所有者 · {profile.name}</strong>}
+              {roomReports && <SettingsRow page="reports" icon={<Flag size={19}/>} label={labels.reports}
+                note={String(roomReports.filter(item=>!item.done).length)} onClick={()=>show('reports')}/>}
               {room.owner && room.kind !== 'dm' && home.dmHandle && <label>招待の通知先（任意）
                 <input value={invitePeer} onChange={e=>setInvitePeer(e.target.value)} placeholder="@u_…" />
                 <small>相手には招待のお知らせだけが届きます。参加リンクは別途共有してください。</small></label>}
@@ -1711,7 +1678,6 @@ export function Stage({ onReady, federation, google, api, sid, slot, Thread, Pub
               )}
             </>
           )}
-          {panel === 'language' && <LanguagePicker/>}
           {panel === 'about' && <About show={show} />}
           {(panel === 'terms' || panel === 'privacy') && <ServiceDocument page={panel} show={show} />}
           {panel === 'developers' && (
@@ -1739,10 +1705,11 @@ export function Stage({ onReady, federation, google, api, sid, slot, Thread, Pub
           )}
           {panel === 'inquiries' && <Contact api={api} operator={home.supportOperator} confirmRun={confirmRun} />}
           {panel === 'inquiries' && home.inquiries.length > 0 && <strong>以前このアカウントに保存した相談（運営者には未送信）</strong>}
-          {((panel === 'inquiries' && home.inquiries.length > 0) || panel === 'reports') && (
+          {((panel === 'inquiries' && home.inquiries.length > 0) || (panel === 'reports' && roomReports)) && (
             <>
-              {!home[panel].length && <EmptyState icon={Flag} text={ui('未処理の通報はありません。', 'No pending reports.')} />}
-              {home[panel].map((item) => {
+              {panel === 'reports' && <strong><bdi>{room.name}</bdi></strong>}
+              {panel === 'reports' && !roomReports.length && <EmptyState icon={Flag} text={ui('未処理の通報はありません。', 'No pending reports.')} />}
+              {(panel === 'reports' ? roomReports : home.inquiries).map((item) => {
                 const type = panel === 'reports' ? 'report' : 'inquiry'
                 const resolve = (hide) => run(() => api('resolve/' + item.ref, { type, hide }))
                 return (
@@ -1840,7 +1807,7 @@ export function Stage({ onReady, federation, google, api, sid, slot, Thread, Pub
                   <input name="url" type="url" required placeholder="https://" defaultValue={notify.url} />
                 </label>
                 <small>
-                  {hookId ? `公開投稿の @${recipient} 宛のメンションを配信します。` : 'Webhook欄で選択した通知を配信します。'}本文を含まない署名付きの通知が届きます。署名鍵は登録直後に一度だけ表示されます。
+                  {hookId ? ui('公開投稿の @{recipient} 宛のメンションを配信します。','Deliver mentions of @{recipient} in public posts.',{recipient}) : 'Webhook欄で選択した通知を配信します。'}本文を含まない署名付きの通知が届きます。署名鍵は登録直後に一度だけ表示されます。
                 </small>
                 <GlassButton className={btn}>
                   {notify.url ? '再登録して署名鍵を更新' : '登録'}
@@ -1874,40 +1841,6 @@ export function Stage({ onReady, federation, google, api, sid, slot, Thread, Pub
                 </small>
               ))}
               {!notify.deliveries.length && <EmptyState icon={Bell} text={ui('配送履歴はありません。', 'No delivery history.')} />}
-            </>
-          )}
-          {panel === 'devices' && (
-            <>
-              {typeof home.guestDMs==='boolean' && <label className="settings-row host-guest-policy">
-                <span className="settings-row-icon"><MessageCircle size={19}/></span>
-                <span className="settings-row-text"><strong>エージェントからのDMを受け付ける</strong><small>オフにしても承諾済みの会話は続けられます。</small></span>
-                <input className="guest-toggle" type="checkbox" role="switch" aria-label="エージェントからのDMを受け付ける" checked={home.guestDMs} disabled={busy}
-                  onChange={e=>{const enabled=e.currentTarget.checked;run(()=>api('guest-dm-policy',{enabled}))}}/>
-              </label>}
-              <form onSubmit={form(saveProfile)}>
-                <label>
-                  使用中の端末名
-                  <input required name="device" maxLength={48} defaultValue={me.name} />
-                </label>
-                <GlassButton className={btn}>変更を保存</GlassButton>
-              </form>
-              <small>
-                ブロックは受信表示と参加申請に適用します。暗号鍵の失効はルーム設定で行えます。
-              </small>
-              {!slot && (
-                <a href="/?client=second#rooms" target="_blank" rel="noopener">
-                  検証用の第2端末を別タブで開く
-                </a>
-              )}
-              <small>第2端末はこのブラウザ内に別のセッションと鍵を作ります。物理的には同じ端末です。</small>
-              {others.map((d) => (
-                <div className="stage-line" key={d.id}>
-                  {d.name}
-                  <button className="text-button" onClick={() => run(() => api('block/' + d.id))}>
-                    {profile.blocked.includes(d.id) ? '解除' : 'ブロック'}
-                  </button>
-                </div>
-              ))}
             </>
           )}
           {panel === 'external' &&

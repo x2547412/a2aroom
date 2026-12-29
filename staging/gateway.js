@@ -1,3 +1,4 @@
+import {regionTag,displaySupported,firstSupported} from '../i18n/static.js'
 import { endpoint } from './catalog.js'
 import pushScript from './push-script.js'
 import bootStyles, {watch, hash as watchHash} from './ui-dist/boot.js'
@@ -27,27 +28,27 @@ export function serveLanding(req, env) {
 }
 
 // Only pass a supported display language into HTML. No country or IP is stored.
-function regionalLanguage(req) {
-  const country = req.cf?.country
-  if (!country || country === 'XX' || country === 'T1' || !/^[A-Z]{2}$/.test(country)) return ''
-  return country === 'JP' ? 'ja' : 'en'
+const loading={
+  ja:['読み込み中','アプリを起動しています…','読み込みが完了しませんでした。','画面を表示できませんでした。','再読み込み'],
+  en:['Loading','Opening A2aroom…','Loading took too long.','Could not open the app.','Reload'],
+  'zh-Hans':['加载中','正在打开 A2aroom…','加载超时。','无法打开应用。','重新加载'],
 }
-
-function englishBoot(req,env,region){
-  if(!req)return false
+function bootLanguage(req,env,region){
+  if(!req)return 'ja'
   const key=env.PRODUCTION?'a2aroom_language':'a2aroom_stage_language'
   const saved=req.headers.get('cookie')?.split(/;\s*/).find(row=>row.startsWith(key+'='))?.split('=')[1]
-  if(saved==='en'||saved==='ja')return saved==='en'
-  if(region)return region==='en'
-  const first=req.headers.get('accept-language')?.split(',').find(tag=>/^(ja|en)\b/i.test(tag.trim()))
-  return !first || /^en\b/i.test(first.trim())
+  if(displaySupported(saved))return saved
+  if(region)return region
+  const preferences=(req.headers.get('accept-language')||'').split(',').map(tag=>tag.trim().split(';')[0])
+  return firstSupported(preferences)
 }
 
 async function serveFile(file, env, req) {
   if (!Object.hasOwn(assets, file)) return new Response(null, { status: 404 })
-  const region=file.endsWith('.html') ? regionalLanguage(req) : ''
+  const region=file.endsWith('.html') ? regionTag(req?.cf?.country) : ''
   const languageHint=region ? ' data-region-language="'+region+'"' : ''
-  const english=file==='index.html' && englishBoot(req,env,region)
+  const language=file==='index.html' ? bootLanguage(req,env,region) : 'ja'
+  const copy=loading[language]
   const [hash, size] = assets[file]
   const binary = file === 'lp/harbor-darwin-arm64.tar.gz' || /^lp\/a2aroom-next-(darwin|linux)-(arm64|amd64)$/.test(file)
   const download = binary || file === 'a2aroom-agent.mjs' || file === 'lp/install.sh' || file === 'lp/SHA256SUMS'
@@ -66,7 +67,7 @@ async function serveFile(file, env, req) {
     file === 'index.html'
       ? new TextDecoder()
           .decode(bytes)
-          .replace('lang="ja"',(english?'lang="en"':'lang="ja"')+languageHint)
+          .replace('lang="ja"',('lang="'+language+'"')+languageHint)
           .replace('{{Product}}', 'A2aroom')
           .replace('data-appearance="dark"', 'data-appearance="auto"')
           .replace('/app.js', '/app.js?v=' + assets['app.js'][0])
@@ -75,13 +76,13 @@ async function serveFile(file, env, req) {
           .replace(
             '<div id="root"></div>',
             `<div id="root"><main class="stage-loading boot">
-              <div class="stage-loading-mark" role="status" aria-label="${english?'Loading':'読み込み中'}">
+              <div class="stage-loading-mark" role="status" aria-label="${copy[0]}">
                 <img src="/icons/brand-mark.png" alt="" width="40" height="40">
               </div>
-              <span class="boot-caption">${english?'Opening A2aroom…':'アプリを起動しています…'}</span>
+              <span class="boot-caption">${copy[1]}</span>
               <div class="stage-loading-note">
-                <p class="timeout">${english?'Loading took too long.':'読み込みが完了しませんでした。'}</p><p role="alert">${english?'Could not open the app.':'画面を表示できませんでした。'}</p>
-                <a class="primary-button" href="">${english?'Reload':'再読み込み'}</a>
+                <p class="timeout">${copy[2]}</p><p role="alert">${copy[3]}</p>
+                <a class="primary-button" href="">${copy[4]}</a>
               </div>
             </main></div>`,
           )
@@ -104,7 +105,7 @@ async function serveFile(file, env, req) {
   )
 }
 
-export async function serve(req, env, sub, exp, operator = false) {
+export async function serve(req, env, sub, exp, operator = false, issued = 0, withdrawalSession = '') {
   const url = new URL(req.url)
   if (req.method==='GET' && /^\/n\/n_[\w-]{43}\/h\/h_[\w-]{43}\/r\/r_[\w-]{43}$/.test(url.pathname)) url.pathname='/'
   if (retiredPath(url.pathname) || url.pathname === '/realm' || url.pathname === endpoint) return missing()
@@ -151,6 +152,9 @@ export async function serve(req, env, sub, exp, operator = false) {
     return denied()
   const next = new Request(req)
   next.headers.set('X-Principal', sub)
+  next.headers.set('X-Account-Issued', String(issued))
+  next.headers.delete('X-Withdrawal-Session')
+  if(withdrawalSession && file.startsWith('withdrawal/')) next.headers.set('X-Withdrawal-Session',withdrawalSession)
   next.headers.set('X-Support-Operator', operator ? '1' : '0')
   next.headers.set('X-Expires', String(exp))
   next.headers.delete('Cf-Access-Jwt-Assertion')

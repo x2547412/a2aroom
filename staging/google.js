@@ -48,13 +48,13 @@ function back(origin, success) {
     },
   })
 }
-async function start(env, store, origin) {
+async function start(env, store, origin, withdrawal) {
   if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return reject(503)
   const handle = random(),
     state = crypto.randomUUID(),
     nonce = crypto.randomUUID(),
     verifier = random()
-  await store.issueLogin(await digest(handle), { state, nonce, verifier, origin })
+  await store.issueLogin(await digest(handle), { state, nonce, verifier, origin, started:Date.now(), withdrawal })
   const url = new URL('https://accounts.google.com/o/oauth2/v2/auth')
   url.search = new URLSearchParams({
     client_id: env.GOOGLE_CLIENT_ID,
@@ -66,6 +66,10 @@ async function start(env, store, origin) {
     code_challenge: await digest(verifier),
     code_challenge_method: 'S256',
     prompt: 'select_account',
+    ...(withdrawal && {
+      max_age: '0',
+      claims: JSON.stringify({id_token:{auth_time:{essential:true}}}),
+    }),
   })
   return Response.json(url.href, {
     headers: { ...headers, 'Set-Cookie': cookie(pendingCookie, handle, 300) },
@@ -136,7 +140,25 @@ async function complete(req, env, store, url, origin) {
     (Array.isArray(p.aud) && p.aud.length > 1 && p.azp !== env.GOOGLE_CLIENT_ID)
   )
     return back(origin, false)
-  const principal = 'google:' + (await digest(p.sub))
+  const subject = 'google:' + (await digest(p.sub))
+  const principal = await store.googlePrincipal(subject,pending.started || 0)
+  if (pending.withdrawal) {
+    const {id,account,principal:expected}=pending.withdrawal
+    const token=read(req,accountCookie)
+    // max_age=0 requires auth_time. A newly minted ID token alone is not
+    // evidence that Google recently authenticated this account.
+    const now=Date.now()
+    const recent=Number.isSafeInteger(p.auth_time) && p.auth_time*1000>=pending.started-5000 &&
+      p.auth_time*1000<=now && p.iat*1000>=pending.started-5000 && p.iat*1000<=now &&
+      p.auth_time<=p.iat
+    const ok=recent && principal && principal===expected && token && await digest(token)===account &&
+      (await store.accountSession(account))?.principal===principal &&
+      await env.HOST.getByName(principal).verifyWithdrawal(id)
+    const response=back(origin,true)
+    response.headers.set('Location',origin+'/?withdrawal='+(ok?'review':'failed')+'#settings')
+    return response
+  }
+  if(!principal)return back(origin,false)
   let profile = p
   if ((!p.name || !p.picture) && access_token) {
     const info = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
@@ -156,8 +178,8 @@ async function complete(req, env, store, url, origin) {
   const key = random(),
     previous = read(req, accountCookie)
   // Only the signed ID token can establish the operator role. Keep sub as the account identity.
-  const operator = await operatorEmail(env,p)
-  await store.replaceAccount(previous ? await digest(previous) : '', await digest(key), principal, lifetime, operator)
+  const operator = principal===subject && await operatorEmail(env,p)
+  if(await store.replaceAccount(previous ? await digest(previous) : '', await digest(key), principal, lifetime, operator)===false)return back(origin,false)
   const response = back(origin, true)
   response.headers.append('Set-Cookie', cookie(accountCookie, key, lifetime))
   return response
@@ -277,7 +299,23 @@ export async function googleGateway(req, env, exp, origin = new URL(req.url).ori
   const sid = key && (await digest(key))
   const account = sid && (await store.accountSession(sid))
   if (!account) return reject(401)
-  const result = await serve(req, env, account.principal, Math.min(exp, account.until / 1000), account.operator === true)
+  const withdrawal=path.startsWith('/withdrawal/')
+  if (withdrawal && (!uiPost || req.headers.has('X-Room-Check') || req.headers.get('X-Room-Client')==='second'))return reject(403)
+  const result = await serve(req, env, account.principal, Math.min(exp, account.until / 1000), account.operator === true, account.issued || 0,withdrawal ? sid : '')
+  if(result.ok && path==='/withdrawal/start'){
+    const {id}=await result.json()
+    return start(env,store,origin,{id,principal:account.principal,account:sid})
+  }
+  if(result.ok && path==='/withdrawal/confirm' && (await result.clone().json()).accepted===true){
+    const response=new Response(result.body,result)
+    for(const name of [accountCookie,pendingCookie,'__Host-device','__Host-second'])
+      response.headers.append('Set-Cookie',cookie(name,'',0))
+    return response
+  }
+  if (result.ok && path==='/login' && !req.headers.has('X-Room-Check') && req.headers.get('X-Room-Client')!=='second') {
+    const device=await result.clone().json()
+    if(!await store.bindDeviceSession(sid,account.principal,device))return reject(401)
+  }
   if (result.ok && /^\/(connection|guest)\//.test(path)) {
     const id = await result.clone().json()
     if (typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id))

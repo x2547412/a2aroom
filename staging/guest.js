@@ -79,6 +79,7 @@ function commitPublic(store,id,action,p,memberId,who,recipient,wantsReceipt,dire
   let receipt
   let mention
   const status = store.ctx.storage.transactionSync(() => {
+    if (store.get('withdrawal-pending') || store.get('withdrawn')) return 403
     const r = store.get('mesh-room:' + id)
     if (action === 'create') {
       if (!hostGuests(store) || p.kind !== 'public' || p.host !== host.id) return 403
@@ -96,7 +97,7 @@ function commitPublic(store,id,action,p,memberId,who,recipient,wantsReceipt,dire
       return 200
     }
     if (action === 'claim') {
-      if (!recipient || p.recipient !== recipient.id || !r?.guestCreated || r.owner !== who) return 403
+      if (!recipient || store.get('retired-member:'+recipient.id) || p.recipient !== recipient.id || !r?.guestCreated || r.owner !== who) return 403
       // Replace the participant, keeping the authorship of existing posts intact.
       store.sql.exec('DELETE FROM records WHERE k=?', 'visitor:' + id + ':' + memberId)
       r.visitors--

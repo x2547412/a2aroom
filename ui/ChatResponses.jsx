@@ -61,7 +61,7 @@ export function Quote({original, stage, cancel, disabled}) {
   const text = original ? excerpt(original) : ui('元の投稿を表示できません','Original unavailable')
   if (cancel) return <div className="reply-preview" role="status">
     <Reply size={17} aria-hidden/>
-    <span><strong>{name ? ui(name+' に返信','Reply to '+name) : ui('返信先','Reply to')}</strong>{text}</span>
+    <span><strong>{name ? ui('{name} に返信','Reply to {name}',{name}) : ui('返信先','Reply to')}</strong>{text}</span>
     <button type="button" aria-label={ui('返信をやめる','Cancel reply')} disabled={disabled} onClick={cancel}><X size={18}/></button>
   </div>
   return <button type="button" className="reply-context" disabled={!original} onClick={()=>jumpToPost(original.sequence)}>

@@ -44,6 +44,7 @@ function valid(action, args) {
 // caller-provided network destinations are accepted.
 export function mediaRequest(store, owner, action, args) {
   if (!owner || store.ctx.id.name !== 'media:v1') return { status: 403 }
+  if (store.get('retired-media:'+owner)) return { status: 403 }
   if (!valid(action,args)) return { status: 400 }
   const db = store.sql
   db.exec(`CREATE TABLE IF NOT EXISTS media(

@@ -1,6 +1,17 @@
 import { realmName } from './realm'
 const realms = (host, sub, generation) =>
   [1, 2, 3].map((i) => host.env.HOST.getByName(realmName(sub, generation, i)))
+// Track generations before any remote issue or replacement. A process crash
+// or a partial realm outage must not make a generation unreachable at closure.
+const track = (host, generation) => host.put('vault-generation:' + generation, { generation })
+async function retireGeneration(host, sub, generation) {
+  const results = await Promise.allSettled(
+    realms(host, sub, generation).map(async realm => realm.clearShare()),
+  )
+  if (results.every(result => result.status === 'fulfilled')) {
+    host.sql.exec('DELETE FROM records WHERE k=?', 'vault-generation:' + generation)
+  }
+}
 function requireValue(ok, status = 403) {
   if (!ok) throw new Response(null, { status })
 }
@@ -23,6 +34,7 @@ export async function vault(host, sub, path, device, b, digest) {
     const write = b.write === true
     requireValue(write ? authorized : current)
     const generation = write ? crypto.randomUUID() : current.generation
+    if (write) track(host, generation)
     const tokens = await Promise.all(
       realms(host, sub, generation).map(async (realm) => {
         try {
@@ -32,8 +44,12 @@ export async function vault(host, sub, path, device, b, digest) {
         }
       }),
     )
+    if (write && !tokens.every(Boolean)) await retireGeneration(host, sub, generation)
     requireValue(tokens.filter(Boolean).length >= (write ? 3 : 2), 503)
-    if (write)
+    if (write) {
+      const prior = host.get('setup:' + device.id)
+      const abandoned = prior && host.get('archive:' + prior.owner)?.generation !== prior.generation
+      if (abandoned) track(host, prior.generation)
       host.put('setup:' + device.id, {
         generation,
         owner,
@@ -41,6 +57,8 @@ export async function vault(host, sub, path, device, b, digest) {
         revision: current?.revision,
         until: Date.now() + 300000,
       })
+      if (abandoned) await retireGeneration(host, sub, prior.generation)
+    }
     return { tokens, generation }
   }
   requireValue(typeof b.blob === 'string' && b.blob.length < 440000 && b.blob.startsWith('eyJ'), 400)
@@ -76,6 +94,7 @@ export async function vault(host, sub, path, device, b, digest) {
   // Two browsers can both see the initial setup screen. Only the first may create an archive.
   if (b.initial === true) requireValue(!host.all('archive:').length, 409)
   const install = () => {
+    if (current) track(host, current.generation)
     host.put(key, { owner, generation: setup.generation, blob: b.blob, digest, numericPin: b.numericPin === true, fourDigitPin: b.fourDigitPin === true, revision: 1, time: Date.now() })
     host.put('dm-access:' + device.id, { owner, generation: setup.generation })
     host.put('setup:' + device.id, null)
@@ -95,7 +114,7 @@ export async function vault(host, sub, path, device, b, digest) {
     })
     requireValue(status===200,status)
   }
-  if (current) await Promise.allSettled(realms(host, sub, current.generation).map((s) => s.clearShare()))
+  if (current) await retireGeneration(host, sub, current.generation)
   host.notify()
   return 1
 }

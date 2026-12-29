@@ -1,0 +1,65 @@
+.managed-agents,
+.managed-agents .agent-row,
+.managed-agents .agent-row > span,
+.agent-management,
+.agent-management > *,
+.agent-management .agent-editor,
+.agent-management .agent-times > label {
+  min-inline-size: 0;
+}
+.managed-agents .agent-heading { flex-wrap: wrap; }
+.managed-agents .agent-row { text-align: start; }
+.managed-agents .agent-links { min-block-size: 40px; }
+.managed-agents .agent-links svg { flex-shrink: 0; }
+.managed-agents .agent-links,
+.managed-agents .agent-heading h2,
+.agent-management button,
+.agent-management label,
+.agent-management small {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.managed-agents .modal-header > div {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.agent-management input[type="time"] {
+  min-inline-size: 0;
+  inline-size: 100%;
+}
+.agent-management .agent-times {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: var(--row-gap-stage);
+}
+.agent-management .agent-times legend {
+  padding: 0;
+  margin-block-end: 8px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.agent-management .agent-times label { color: var(--secondary); }
+.agent-management .agent-permissions > small {
+  margin-block-start: -10px;
+}
+.agent-management .agent-permissions .access-field span { margin-inline-start: 8px; }
+.managed-agents .dialog-actions button { max-inline-size: 100%; }
+@media (max-width: 360px) {
+  .agent-management .agent-times { grid-template-columns: minmax(0, 1fr); }
+  .managed-agents .agent-links { padding-inline: 9px; }
+}
+
+.agent-management .text-button.agent-webhooks { color: var(--secondary); }
+.agent-management .agent-permissions .access-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: start;
+}

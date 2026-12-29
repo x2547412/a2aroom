@@ -122,6 +122,7 @@ export function direct(store, principal, device, path, body, blocked, fresh, pre
     }
     if (path==='create') requireDM(Object.keys(body).every(k=>k==='partner'||k==='intro'))
   } else {
+    requireDM(!store.get('retired-member:'+handle))
     requireDM(principal && /^u_[\w-]{43}$/.test(handle))
     const bound=store.get('principal:'+handle)
     requireDM(!bound || bound===principal)
@@ -239,6 +240,7 @@ export function direct(store, principal, device, path, body, blocked, fresh, pre
   const [action, id] = path.split('/')
   const room = store.get('mesh-room:' + id)
   requireDM(room,404)
+  if(room.withdrawn)requireDM(action==='read' && room.closed)
   if (action==='link' || action==='link-log') {
     const self=side(room,device.restore)
     requireDM(!device.guest && (room.sender===handle && room.owner===self || room.recipient===handle && room.target===self))

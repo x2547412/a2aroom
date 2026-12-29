@@ -25,11 +25,11 @@ export function useRoomTags(initial: string[] = [], saved?: string[], save?: Sav
   const values = splitTags([...tags, draft].join(' '))
   const error =
     values.length > maxTags
-      ? ui(`タグは${maxTags}個まで設定できます。`, `Add up to ${maxTags} tags.`)
+      ? ui("タグは{count}個まで設定できます。", "Add up to {count} tags.", {count:maxTags})
       : values.join(' ').length > maxTagLength
         ? ui(
-            `タグは区切りを含めて合計${maxTagLength}文字以内で入力してください。`,
-            `Use up to ${maxTagLength} characters in total, including separators.`,
+            "タグは区切りを含めて合計{count}文字以内で入力してください。",
+            "Use up to {count} characters in total, including separators.", {count:maxTagLength},
           )
         : ''
 
@@ -99,7 +99,7 @@ export function RoomTags({ field }: { field: ReturnType<typeof useRoomTags> }) {
             <button
               type="button"
               disabled={field.busy}
-              aria-label={ui(`${tag}を削除`, `Remove ${tag}`)}
+              aria-label={ui("{tag}を削除", "Remove {tag}", {tag})}
               onClick={() => {
                 field.remove(tag)
                 input.current?.focus()
@@ -169,8 +169,8 @@ export function RoomTags({ field }: { field: ReturnType<typeof useRoomTags> }) {
           ? ui('保存中…', 'Saving…')
           : field.error ||
             ui(
-              `スペースか読点で区切って${maxTags}個まで。`,
-              `Separate up to ${maxTags} tags with spaces or commas.`,
+              "スペースか読点で区切って{count}個まで。",
+              "Separate up to {count} tags with spaces or commas.", {count:maxTags},
             )}
       </small>
     </div>

@@ -83,7 +83,7 @@ export function ThreadSearch({messages, scroll, close}) {
         onChange={e => { if (!e.nativeEvent.isComposing) update(e.currentTarget.value) }}
         onCompositionEnd={e => update(e.currentTarget.value)} />
       <span role="status" aria-atomic="true">{term && (hits.length
-        ? ui(`${index + 1} / ${hits.length}`, `${index + 1} of ${hits.length}`)
+        ? ui('{index} / {total}', '{index} of {total}', {index:index+1, total:hits.length})
         : ui('0件', 'No results'))}</span>
     </div>
     <button className="icon-button" type="button" aria-label={ui('前の検索結果','Previous match')}

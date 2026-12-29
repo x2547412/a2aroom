@@ -74,7 +74,7 @@ export function DirectoryAccountMenu({ photo, show, unread = 0 }: { unread?: num
         aria-label={ui('アカウントメニュー', 'Account menu')}
         aria-expanded={open}
         aria-controls={id}
-        aria-description={unread ? ui('通知 未読'+unread+'件',unread+' unread notifications') : undefined}
+        aria-description={unread ? ui('通知 未読{count}件',{one:'{count} unread notification',other:'{count} unread notifications'},{count:unread}) : undefined}
         onClick={() => setOpen((value) => !value)}
       >
         <Avatar name="" size="small" credentialedSrc={photo || undefined} />

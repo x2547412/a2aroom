@@ -14,17 +14,25 @@ function source(ja,en) {
 }
 function translate(file) {
   const code=readFileSync(file,'utf8')
-  if(file.endsWith('Stickers.tsx'))return
   const ast=parse(code,{sourceType:'module',plugins:['jsx','typescript']})
+  if(file.endsWith('privacyLabels.ts')) {
+    const labels=ast.program.body[0].declaration.declarations[0].init.expression.properties
+    for(const entry of labels)source(...entry.value.elements.map(n=>n.value))
+    return
+  }
   const edits=[]
   function visit(n,p) {
     if(!n || typeof n.type!=='string')return
     if(n.type==='CallExpression' && n.callee.name==='ui') {
       const [a,b]=n.arguments
-      if(a?.type==='StringLiteral')source(a.value,b?.value)
+      if(a?.type==='StringLiteral') {
+        const en=b?.type==='ObjectExpression' ? Object.fromEntries(b.properties.map(p=>[p.key.name,p.value.value])) : b?.value
+        source(a.value,en)
+      }
       return
     }
     if(n.type==='StringLiteral' || n.type==='JSXText') {
+      if(file.endsWith('Stickers.tsx') && p.key?.name==='label')return
       const jsx=n.type==='JSXText'
       const val=jsx?n.value.replace(/\s*\n\s*/g,' ').trim():n.value
       if(!japanese.test(val) || val.includes('[添付]') || val.startsWith('[スタンプ') ||
@@ -52,8 +60,8 @@ function translate(file) {
   return {contents:out,loader:file.split('.').pop()}
 }
 export const copyPlugin={name:'static-copy',setup(builder){
-  builder.onLoad({filter:/\/ui\/([^/]+\/)?[^/]+\.(jsx|tsx|js)$/},({path})=>{
-    if(!/^(ui\/(parity\/)?[^/]+\.(jsx|tsx)|ui\/(room-order|service-documents)\.js)$/.test(relative(process.cwd(),path)))return
+  builder.onLoad({filter:/\/ui\/([^/]+\/)?[^/]+\.(jsx|tsx|ts|js)$/},({path})=>{
+    if(!/^(ui\/(parity\/)?[^/]+\.(jsx|tsx)|ui\/(language|parity\/privacyLabels)\.ts|ui\/(room-order|service-documents)\.js)$/.test(relative(process.cwd(),path)))return
     return translate(path)
   })
   builder.onEnd(({errors})=>{

@@ -1,3 +1,4 @@
+import { currentPrincipal, sharedList, retireIdentity, verifyWithdrawal, withdraw, continueWithdrawal } from './withdrawal'
 import { changeMessage } from './message-changes'
 import { paymentMentions } from '../ui/payment-recipients.js'
 import { mediaRequest } from './media'
@@ -20,8 +21,10 @@ import { acceptsGuest, guestRequest, hostGuests, directPublic } from './guest'
 import { publicKey, proof, syncSite, visibleSites, scheduleSync, refreshDirectory } from './federation'
 import { agentPath } from './display'
 import { mcp } from './mcp'
+import { managedAgent } from './managed-agent'
 import { processRealm } from './realm'
-import {prepareViewer,expireViewerGeneration} from './viewers'
+import {prepareViewer,expireViewerGeneration,expireViewerDevice} from './viewers'
+import {verifyDevice,revokeDevice} from './device-settings'
 import { vault } from './vault'
 import { socialProfile } from './social'
 import { origin } from './access'
@@ -61,6 +64,11 @@ export class StageHost extends DurableObject {
       CREATE TABLE IF NOT EXISTS post_reads(room TEXT,seq INTEGER,reader TEXT,PRIMARY KEY(room,seq,reader));
       CREATE TABLE IF NOT EXISTS events(room TEXT,seq INTEGER,op TEXT,body TEXT,PRIMARY KEY(room,seq),UNIQUE(room,op));`)
   }
+  googlePrincipal(subject,started) { return currentPrincipal(this,subject,started) }
+  withdrawalRooms(owner) { return sharedList(this,owner) }
+  retireIdentity(job) { return retireIdentity(this,job) }
+  verifyWithdrawal(id) { return verifyWithdrawal(this,id) }
+  retiredMember(id) { return !!this.get('retired-member:'+id) }
   projectRooms(rows) {return externalRefs(this,rows)}
   async localHost(slot='primary',name='alpha') {
     return {...await makeHost(this,slot,name),local:true,operator:'A2aroom 運営'}
@@ -82,6 +90,8 @@ export class StageHost extends DurableObject {
     return JSON.parse(this.sql.exec('SELECT v FROM records WHERE k=?', k).toArray()[0]?.v ?? 'null')
   }
   put(k, v) {
+    // A request already awaiting I/O must not resurrect an erased profile.
+    if (k!=='withdrawn' && this.ctx.id.name?.startsWith('google:') && this.get('withdrawn')) throw new Response(null,{status:401})
     this.sql.exec('INSERT OR REPLACE INTO records VALUES(?,?)', k, JSON.stringify(v))
   }
   all(prefix) {
@@ -91,7 +101,13 @@ export class StageHost extends DurableObject {
       .map((x) => JSON.parse(x.v))
   }
   media(owner,action,args) { return mediaRequest(this,owner,action,args) }
-  queryPosts(id,actor,args) { return queryPublic(this,id,actor,args,reactionSummary,readReceipts) }
+  inactiveOwner() {
+    return !!(this.get('withdrawal-pending') || this.get('withdrawn'))
+  }
+  queryPosts(id,actor,args) {
+    if(this.inactiveOwner()) return {status:403}
+    return queryPublic(this,id,actor,args,reactionSummary,readReceipts)
+  }
   notify() {
     wakeReaders(this)
     for (const ws of this.ctx.getWebSockets()) {
@@ -146,13 +162,14 @@ export class StageHost extends DurableObject {
   // Only Google account hosts can supply the public directory. Never accept
   // a host name, principal or session identifier from the visiting browser.
   rememberSource(principal) {
-    if (principal?.startsWith('google:') && !this.get('source:' + principal))
+    if (principal?.startsWith('google:') && !this.get('retired-account:'+principal) && !this.get('source:' + principal))
       this.put('source:' + principal, { principal })
   }
   // Web rooms live on mesh:shared in production. Include account hosts
   // only when a managed agent has actually created a public room.
   registerManagedSource(principal) {
     check(this.ctx.id.name==='central:google' && principal?.startsWith('google:'),403)
+    if(this.get('retired-account:'+principal))return
     this.put('managed-source:'+principal,{principal})
   }
   publicSources() {
@@ -231,9 +248,11 @@ export class StageHost extends DurableObject {
     return {account}
   }
   aiJoined(id, actor) {
+    if(this.inactiveOwner()) return false
     return !!this.get('visitor:' + id + ':' + actor)?.direct
   }
   async aiPublic(id,action,actor,args,fresh) {
+    if(this.inactiveOwner()) return 403
     if (action==='create') {
       if (this.ctx.id.name!=='mesh:shared' || fresh?.identity?.id!==id || !(await this.guestEnabled())) return 403
     }
@@ -242,6 +261,7 @@ export class StageHost extends DurableObject {
     return result
   }
   async participate(id, audience, action, body, recipient) {
+    if(this.inactiveOwner()) return 403
     if (action === 'create') await this.guestEnabled()
     return guestRequest(this, id, audience, action, body, recipient)
   }
@@ -252,6 +272,7 @@ export class StageHost extends DurableObject {
     const {identity,privateKey}=await mint('r')
     const id=identity.id
     this.ctx.storage.transactionSync(()=>{
+      check(!this.retiredMember(actor.id),403)
       this.put('mesh-key:'+id,privateKey)
       this.put('notice-member:'+actor.id,{principal:actor.principal,name:actor.name})
       this.put('mesh-room:'+id,{id,identity,host,hostId:host.id,kind:'public',listed:true,mode:'inherit',
@@ -263,6 +284,7 @@ export class StageHost extends DurableObject {
   // Only this RPC accepts the account identity resolved by a verified device session.
   publicAccount(path, actor, body, secret) {
     // The account object resolves the opaque member ID, never the browser.
+    if(this.retiredMember(actor.id)) return {status:403}
     if(actor.principal) this.put('notice-member:'+actor.id,{principal:actor.principal,name:actor.name})
     try {
       const data = this.ctx.storage.transactionSync(() => {
@@ -287,6 +309,7 @@ export class StageHost extends DurableObject {
     }
   }
   publicRooms() {
+    if(this.inactiveOwner()) return []
     const agents = new Set((this.get('profile')?.agents || []).map((a) => a.id))
     return this.all('mesh-room:')
       .filter((r) => r.kind === 'public' && r.listed === true)
@@ -309,6 +332,7 @@ export class StageHost extends DurableObject {
       })
   }
   publicHistory(id, after, agent, limit=100) {
+    if(this.inactiveOwner()) return null
     const room = this.get('mesh-room:' + id)
     if (room?.kind !== 'public' || room.listed !== true) return null
     const events = this.sql
@@ -331,23 +355,34 @@ export class StageHost extends DurableObject {
     return this.ctx.storage.transactionSync(() => mailbox(this, action, data))
   }
   replaceAccount(old, id, principal, seconds, operator) {
+    if(this.get('retired-account:'+principal))return false
     this.rememberSource(principal)
     if (old) this.endAccount(old)
-    this.put('account:' + id, { principal, operator, until: Date.now() + seconds * 1000 })
+    this.put('account:' + id, { principal, operator, issued: Date.now(), until: Date.now() + seconds * 1000 })
   }
   accountSession(id) {
     const session = this.get('account:' + id)
-    return session?.until > Date.now() ? session : null
+    return session?.until > Date.now() && !this.get('retired-account:'+session.principal) ? session : null
+  }
+  bindDeviceSession(id,principal,device) {
+    const current=this.accountSession(id)
+    if(!current || current.principal!==principal || typeof device!=='string' || !/^[a-f0-9-]{36}$/.test(device)) return false
+    if(current.device!==device) this.put('account:'+id,{...current,device})
+    return true
+  }
+  endDeviceSessions(principal,device) {
+    this.sql.exec("DELETE FROM records WHERE k GLOB 'account:*' AND json_extract(v,'$.principal')=? AND json_extract(v,'$.device')=?",principal,device)
   }
   endAccount(id) {
     this.rememberSource(this.get('account:' + id)?.principal)
     this.sql.exec('DELETE FROM records WHERE k=?', 'account:' + id)
   }
   routeCredential(id, principal) {
-    this.put('route:' + id, principal)
+    if(!this.get('retired-account:'+principal)) this.put('route:' + id, principal)
   }
   lookupCredential(id) {
-    return this.get('route:' + id)
+    const principal=this.get('route:' + id)
+    return principal && !this.get('retired-account:'+principal) ? principal : null
   }
   cards(principal, room, events) {
     return chatCards(this, principal, room, events)
@@ -387,6 +422,9 @@ export class StageHost extends DurableObject {
   agentDMReady(handle) {
     return !!this.get('agent-dm:'+handle)
   }
+  retireViewerDevice(owner,device) {
+    return this.ctx.storage.transactionSync(()=>expireViewerDevice(this,owner,device))
+  }
   retireViewers(owner,generation) {
     return this.ctx.storage.transactionSync(()=>expireViewerGeneration(this,owner,generation))
   }
@@ -411,12 +449,14 @@ export class StageHost extends DurableObject {
     }
   }
   receiveNotice(event,room,sequence,amounts) {
+    if(this.inactiveOwner()) return
     receive(this,event,room,sequence,undefined,amounts)
   }
   noticeRecipient(handle) {
     return this.get('principal:'+handle)
   }
   registerGoogle(name, photo, email) {
+    check(!this.get('withdrawal-pending') && !this.get('withdrawn'),403)
     const address=typeof email==='string' && /^[^\s@,<>]+@[^\s@,<>]+$/.test(email) ? email : null
     if(this.get('notice-mail')!==address) {
       this.put('notice-mail',address)
@@ -451,6 +491,11 @@ export class StageHost extends DurableObject {
     return this.ctx.blockConcurrencyWhile(()=>tenantDispatch(this,action,arg))
   }
   async alarm() {
+    if(this.get('withdrawn'))return
+    if(this.get('withdrawal-pending'))return this.ctx.blockConcurrencyWhile(async()=>{
+      try { await continueWithdrawal(this) }
+      catch { if(this.get('withdrawal-pending')) await this.ctx.storage.setAlarm(Date.now()+60000) }
+    })
     if(this.ctx.id.name?.startsWith('tenancy:'))return this.tenancy('alarm')
     if(this.ctx.id.name==='mesh:node')return this.ctx.blockConcurrencyWhile(()=>operate(this,'tick'))
     if (this.ctx.id.name==='private:dm') return checkTransfers(this)
@@ -460,6 +505,7 @@ export class StageHost extends DurableObject {
   federationProof(issuer,principal,id,action) {return proof(this,issuer,principal,id,action)}
   async fetch(req) {
     try {
+      if(this.get('withdrawn') || this.get('withdrawal-pending'))return new Response(null,{status:401})
       if(new URL(req.url).pathname===endpoint)return this.ctx.blockConcurrencyWhile(()=>operate(this,'http',req))
       if (relay.isRelay(this)) return relay.attach(this,req)
       if (new URL(req.url).pathname === '/realm') {
@@ -494,11 +540,19 @@ export class StageHost extends DurableObject {
         return json({userId, audience:new URL(req.url).origin+'/login/'+await hash(this.ctx.id.toString())})
       }
       if (path === 'login' || callback?.login) {
+        // A legacy account cookie alone cannot recreate a revoked device. Existing
+        // valid sessions on unrelated browsers keep their device IDs and keys.
+        const retired=this.get('device-invalidated')
+        if (retired && req.headers.get('X-Principal')?.startsWith('google:') &&
+          (!device || device.disabled || session.until<=Date.now()))
+          check(Number(req.headers.get('X-Account-Issued'))>retired,401)
         const host = await this.ensureHost()
         if (!this.get('mesh-user')) {
           const body = await req.json().catch(()=>({}))
           if (body.publicKey) {
             const identity=await enroll(body,new URL(req.url).origin+'/login/'+await hash(this.ctx.id.toString()))
+            if(req.headers.get('X-Principal')?.startsWith('google:'))
+              check(!await this.env.HOST.getByName('private:dm').retiredMember(identity.id),403)
             if (!this.get('mesh-user')) {
               this.put('user:'+identity.id,identity)
               this.put('mesh-user',identity)
@@ -594,15 +648,24 @@ export class StageHost extends DurableObject {
         check(slot === '__Host-device')
         return await begin(this, new URL(req.url).origin, sid, path.split('/')[1])
       }
-      if (path === 'home' && !device.verified) {
-        device.verified = true
-        this.put('device:' + device.id, device)
-        this.notify()
-      }
+      if (path === 'home') verifyDevice(this,device,req.headers)
       const raw = await req.text()
       check(raw.length <= 450000, 413)
       const body = raw ? JSON.parse(raw) : {}
       const secret = body.code ? await hash(field(body.code, 100)) : null
+      if (path.startsWith('withdrawal/')) {
+        check(slot==='__Host-device' && !device.disabled,403)
+        return this.ctx.blockConcurrencyWhile(async()=>{
+          try {
+            const active=this.get('session:'+sid)
+            check(active?.id===device.id && active.until>Date.now() && !active.resume && !this.get('device:'+device.id)?.disabled,403)
+            return json(await withdraw(this,{
+              principal:req.headers.get('X-Principal'),account:req.headers.get('X-Withdrawal-Session'),
+              device,sid,path,body,operator:req.headers.get('X-Support-Operator')==='1',hash,
+            }))
+          } catch (e) { return e instanceof Response ? e : new Response(null,{status:503}) }
+        })
+      }
       if (path.startsWith('vault-'))
         return json(await vault(this, req.headers.get('X-Principal'), path, device, body, secret))
       if (path === 'logout') {
@@ -666,9 +729,15 @@ export class StageHost extends DurableObject {
       const access = google && (dmOperation || path === 'home') && this.get('dm-access:' + device.id)
       const unlocked = access && this.get('archive:' + access.owner)?.generation === access.generation
       if (google && dmOperation) check(device.verified && unlocked, 403)
+      if (path==='devices/revoke') {
+        const status=await revokeDevice(this,principal,user.id,device,body.device,sid)
+        check(status===200,status)
+        return json(true)
+      }
       if (viewer) {
         check(google && device.verified && unlocked,403)
         const result=await ledger.directMessage(principal,{
+          // Both DM participants see this link. Keep the OS/browser label private.
           id:device.id, userId:user.id, name:device.name, viewerGeneration:access.generation,
         },path,body,[])
         check(!result.status,result.status)
@@ -882,6 +951,10 @@ export class StageHost extends DurableObject {
       const k = b.type + ':' + id
       const item = this.get(k)
       check(item, 404)
+      if (b.type==='report') {
+        const room=this.get('mesh-room:'+item.room)
+        check(room?.kind==='public' && managesRoom(room),403)
+      }
       if (b.hide) {
         check(b.type === 'report')
         this.put('hidden:' + item.room + ':' + item.sequence, true)
@@ -914,6 +987,7 @@ export class StageHost extends DurableObject {
       return { change: true }
     }
     if (action === 'home') {
+      const managedPublic=new Set(rooms.filter(r=>r.kind==='public' && managesRoom(r)).map(r=>r.id))
       // Group visible rooms by owner without returning a guest's signing key.
       const creators = new Map()
       function creatorGroup(r) {
@@ -990,7 +1064,7 @@ export class StageHost extends DurableObject {
           })),
           devices,
           rows,
-          reports: this.all('report:'),
+          reports: this.all('report:').filter(t=>managedPublic.has(t.room)),
           inquiries: this.all('inquiry:'),
           providers: providers(this.env),
           links: ['tiktok', 'chatgpt'].filter((n) => this.get('link:' + n)),
@@ -1017,8 +1091,11 @@ export class StageHost extends DurableObject {
       return { change: true }
     }
     if (action === 'profile') {
-      me.name = field(b.device, 48)
-      this.put('device:' + who, me)
+      // Older clients supply a display name. Never use it to change a browser label.
+      if (b.device!==undefined) {
+        me.name = field(b.device, 48)
+        this.put('device:' + who, me)
+      }
       check(['light', 'dark', 'auto'].includes(b.theme))
       check(
         !b.photo ||
@@ -1037,7 +1114,7 @@ export class StageHost extends DurableObject {
       return { change: true }
     }
     if (action === 'block') {
-      check(id !== who && devices.some((d) => d.id === id))
+      check(id !== who && (profile.blocked.includes(id) || devices.some((d) => d.id === id)))
       profile.blocked = profile.blocked.includes(id)
         ? profile.blocked.filter((x) => x !== id)
         : [...profile.blocked, id]
@@ -1046,7 +1123,9 @@ export class StageHost extends DurableObject {
     }
     if (action === 'agent') {
       if (b.remove) {
-        check(profile.agents.some((a) => a.id === id))
+        const deleted = profile.agents.find(a => a.id === id)
+        check(deleted)
+        for (const cid of deleted.connections) this.put('credential:' + cid, null)
         for (const r of rooms.filter((r) => r.kind === 'public' && r.members.includes(id))) {
           r.members = r.members.filter((m) => m !== id)
           this.put('mesh-room:' + r.id, r)
@@ -1054,51 +1133,7 @@ export class StageHost extends DurableObject {
         profile.agents = profile.agents.filter((a) => a.id !== id)
         this.put('hook:' + id, null)
       } else {
-        check(['all', 'smart', 'mention', 'summary'].includes(b.policy))
-        const limit = Number(b.limit)
-        check(Number.isInteger(limit) && limit >= 0 && limit <= 200)
-        const prior = profile.agents.find((a) => a.id === id)
-        check(!id || prior)
-        if (prior) check(Number(b.revision) === (prior.revision || 0), 409)
-        const handle = field(b.handle || prior?.handle || 'bot-' + uuid().slice(0, 8), 32)
-        check(
-          /^[a-z0-9]+(-[a-z0-9]+)*$/.test(handle) &&
-            !profile.agents.some((a) => a.handle === handle && a.id !== id),
-        )
-        check(
-          (!b.start && !b.end) ||
-            ([b.start, b.end].every((s) => /^([01]\d|2[0-3]):[0-5]\d$/.test(s)) && b.start !== b.end),
-        )
-        const categories = JSON.parse(b.categories || '[]')
-        check(
-          Array.isArray(categories) &&
-            categories.length <= 30 &&
-            categories.every((c) => typeof c === 'string' && c.length <= 100),
-        )
-        const agent = {
-          id: id || uuid(),
-          name: field(b.name, 64),
-          handle,
-          avatar: prior?.avatar || '',
-          categories,
-          revision: (prior?.revision || 0) + 1,
-          platform: field(b.platform || 'Other', 48),
-          expertise: field(b.expertise || '', 400, false)
-            .split(/[,、]/)
-            .map((s) => s.trim())
-            .filter(Boolean)
-            .slice(0, 20),
-          recommend: !!b.recommend,
-          policy: b.policy,
-          limit,
-          manage: !!b.manage,
-          start: field(b.start, 5, false),
-          end: field(b.end, 5, false),
-          private: field(b.private, 512, false),
-          shared: field(b.shared, 2000, false),
-          tone: field(b.tone, 1000, false),
-          connections: profile.agents.find((a) => a.id === id)?.connections || [],
-        }
+        const agent = managedAgent(profile.agents, id, b, { field, check })
         profile.agents = [...profile.agents.filter((a) => a.id !== agent.id), agent]
       }
       this.put('profile', profile)
@@ -1107,8 +1142,10 @@ export class StageHost extends DurableObject {
     if (action === 'connection') {
       const agent = profile.agents.find((a) => a.id === id)
       check(agent)
-      if (b.remove) agent.connections = agent.connections.filter((c) => c !== b.remove)
-      else {
+      if (b.remove) {
+        if (agent.connections.includes(b.remove)) this.put('credential:' + b.remove, null)
+        agent.connections = agent.connections.filter((c) => c !== b.remove)
+      } else {
         check(secret && b.code.length >= 64)
         const cid = uuid()
         agent.connections.push(cid)

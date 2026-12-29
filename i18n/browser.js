@@ -1,13 +1,11 @@
-import {locales,matchLocale,supported,nameOf,rightToLeft} from './locales.js'
-import {cloudEnabled} from './config.js'
-import packs from './packs.json'
-import index from './index.json'
-import base from './base.json'
+import {locales,nameOf} from './locales.js'
+import {direction,displaySupported,firstSupported,formatCopy} from './static.js'
+import base from './base.json' with {type:'json'}
+import chinese from './zh-Hans.json' with {type:'json'}
 
 const host=location.hostname
 const domain=['staging.a2aroom.com','a2aroom.com'].find(d=>host===d||host==='app.'+d)
 const cookie=domain==='staging.a2aroom.com'?'a2aroom_stage_language':'a2aroom_language'
-const displaySupported = tag => cloudEnabled ? supported(tag) : ['ja','en'].includes(tag)
 function saved(){
   try {
     const choice=document.cookie.split('; ').find(s=>s.startsWith(cookie+'='))?.split('=')[1] || localStorage.getItem('display-language')
@@ -19,11 +17,11 @@ export const setting=saved()
 function automaticLanguage() {
   const regional=document.documentElement.dataset.regionLanguage
   if(displaySupported(regional))return regional
-  return [...(navigator.languages||[]),navigator.language].map(matchLocale).find(displaySupported)||'en'
+  return firstSupported([...(navigator.languages||[]),navigator.language])
 }
 export const locale=setting==='system'?automaticLanguage():setting
 document.documentElement.lang=locale
-document.documentElement.dir=rightToLeft(locale)?'rtl':'ltr'
+document.documentElement.dir=direction(locale)
 export const options=Object.fromEntries(locales.map(code=>[code,nameOf(code)]).sort(([,a],[,b])=>a.localeCompare(b,locale)))
 export const displayOptions=Object.fromEntries(Object.entries(options).filter(([tag])=>displaySupported(tag)))
 export function chooseLanguage(next) {
@@ -35,28 +33,9 @@ export function chooseLanguage(next) {
 const update=()=>{if(saved()!==setting || setting==='system' && locale!==automaticLanguage())location.reload()}
 window.addEventListener('languagechange',update)
 window.addEventListener('pageshow',update)
-const messages=Object.create(null)
-export function ui(ja,en) {
-  if(locale==='ja')return ja
-  if(typeof ja!=='string')return en
-  return messages[ja]??en??base[ja]??ja
-}
-export async function prepare(area) {
-  if(!cloudEnabled || locale==='ja' || locale==='en')return
-  const keys=index[area].slice()
-  let pending=false
-  async function load() {
-    while(keys.length) {
-      const id=keys.shift(), pack=packs[id]
-      try {
-        const res=await fetch('/languages/'+locale+'/'+id,{signal:AbortSignal.timeout(48000)})
-        if(!res.ok){pending=true; continue}
-        const values=await res.json()
-        if(values.length!==pack.length||!values.every(s=>typeof s==='string'))throw Error()
-        pack.forEach((s,i)=>{messages[s]=values[i]})
-      } catch {pending=true}
-    }
-  }
-  await Promise.all(Array.from({length:5},load))
-  if(pending)document.documentElement.dataset.languageFallback='true'
+const messages=locale==='zh-Hans' ? chinese : null
+export function ui(ja,en,params) {
+  if(locale==='ja')return formatCopy(ja,'ja',params)
+  if(messages && Object.hasOwn(messages,ja))return formatCopy(messages[ja],locale,params)
+  return formatCopy(en ?? (Object.hasOwn(base,ja) ? base[ja] : ja),'en',params)
 }
