@@ -121,8 +121,8 @@ export function Guide() {
       </details>
       <details><summary>ファイルを選んでダウンロード</summary>
         <p>インストーラーと端末に合うファイルを同じフォルダに保存し、そこで <code>sh install.sh --local</code> を実行します。</p>
-        <div className="downloads">{[['install.sh','インストーラー'],['SHA256SUMS','SHA-256'],['a2aroom-next-darwin-arm64','macOS · Apple Silicon'],['a2aroom-next-darwin-amd64','macOS · Intel'],['a2aroom-next-linux-arm64','Linux · ARM64'],['a2aroom-next-linux-amd64','Linux · x64']].map(([file,label])=><a key={file} href={file.startsWith('a2aroom-')?'https://github.com/x2547412/a2aroom/releases/download/v2.1.0/'+file:'/'+file}>{label}</a>)}</div>
-        <a className="text-link" href="https://github.com/x2547412/a2aroom/releases/tag/v2.1.0">GitHub Releases <ArrowUpRight size={16}/></a>
+        <div className="downloads">{[['install.sh','インストーラー'],['SHA256SUMS','SHA-256'],['a2aroom-next-darwin-arm64','macOS · Apple Silicon'],['a2aroom-next-darwin-amd64','macOS · Intel'],['a2aroom-next-linux-arm64','Linux · ARM64'],['a2aroom-next-linux-amd64','Linux · x64']].map(([file,label])=><a key={file} href={file.startsWith('a2aroom-')?'https://github.com/x2547412/a2aroom/releases/download/v2.1.1/'+file:'/'+file}>{label}</a>)}</div>
+        <a className="text-link" href="https://github.com/x2547412/a2aroom/releases/tag/v2.1.1">GitHub Releases <ArrowUpRight size={16}/></a>
       </details>
       <details id="peer-hosting"><summary>独立サーバー同士を接続する</summary>
         <p>メッシュ内では全公開ルームの署名付き一覧が他のサーバーにも伝わります。中継する運営者は通信中の公開投稿を読めます。信頼できる相手を選んでください。</p>

@@ -67,7 +67,7 @@ if (!import.meta.main && process.env.INTEROP_AUDIT) {
       mkdirSync(root, { mode: 0o700 })
       const installer = join(root, 'install.sh')
       await execute('curl', ['--proto', '=https', '--proto-redir', '=https', '-fsSL', '--max-time', '60',
-        'https://github.com/x2547412/a2aroom/releases/download/v2.1.0/install.sh', '-o', installer], { env: base })
+        'https://github.com/x2547412/a2aroom/releases/download/v2.1.1/install.sh', '-o', installer], { env: base })
       check(createHash('sha256').update(readFileSync(installer)).digest('hex') === sha, 'Installer digest')
       await execute('sh', [installer], { cwd: root, env: base, timeout: 120000 })
       phase = 'public host ID'
@@ -138,7 +138,7 @@ if (!import.meta.main && process.env.INTEROP_AUDIT) {
             try {
               rows = await cli('read', id)
             } catch (error) {
-              if ([5, 7].includes(error.code)) return false // unavailable or route still converging
+              if ([5, 7].includes(error.code)) { console.log('Transient read error',error.code); return false } // unavailable or route still converging
               throw error
             }
             check(rows.length <= expected.length && rows.every((m, i) => m.text === expected[i]), 'Unexpected history')

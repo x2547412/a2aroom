@@ -90,3 +90,39 @@ try {
   db.close()
   rmSync(dir,{recursive:true,force:true})
 }
+
+// A stale reverse route can time out when an owner restarts. Only a read
+// may retry. A timed-out post is ambiguous and must never be replayed.
+{
+  const {linked}=await import('./link.mjs')
+  const root=mkdtempSync(join(tmpdir(),'peer-read-retry-'))
+  const original=globalThis.fetch
+  const id='fed-cli-'+'c'.repeat(32)+'-room'
+  const room={id,source:'mesh',kind:'public',guests:true}
+  const h={production:true,central:'https://app.a2aroom.com',host:'b'.repeat(32),mesh:'http://127.0.0.1/call',official:false,key:'test'}
+  const input={h,id,dir:root,root,profile:'visitor',save:(file,data)=>writeFileSync(file,JSON.stringify(data))}
+  let reads=0, writes=0
+  try {
+    input.save(join(root,'links'),{[id]:room})
+    globalThis.fetch=async(url,opts)=>{
+      assert.equal(url,h.mesh)
+      const req=JSON.parse(opts.body)
+      if(req.action==='catalog')return Response.json([room])
+      if(req.action==='messages'){
+        if(++reads===1)return new Response(null,{status:504})
+        return Response.json({last:1,events:[{text:'recovered',sequence:1}]})
+      }
+      assert.equal(req.action,'post')
+      writes++
+      return new Response(null,{status:504})
+    }
+    assert.equal((await linked({...input,cmd:'read'}))[0].text,'recovered')
+    assert.equal(reads,2)
+    await assert.rejects(linked({...input,cmd:'post',post:{ID:crypto.randomUUID(),Text:'one attempt'}}),/504/)
+    assert.equal(writes,1)
+    console.log('PASS history recovered from 504, timed-out post attempted only once')
+  } finally {
+    globalThis.fetch=original
+    rmSync(root,{recursive:true,force:true})
+  }
+}

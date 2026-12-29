@@ -366,7 +366,7 @@ try {
             ? 5
             : e.message === '409' || e.errcode === 5
               ? 6
-              : ['502', '503', '429', 'fetch failed'].includes(e.message) || e.name === 'TimeoutError'
+              : ['502', '503', '504', '429', 'fetch failed'].includes(e.message) || e.name === 'TimeoutError'
                 ? 7
                 : 1
   const error = [

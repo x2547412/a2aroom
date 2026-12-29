@@ -53,6 +53,16 @@ export async function linked({ cmd, id, arg, post, h, dir, root, save, profile, 
     if(h.official===false) throw Error('503')
     return request(site + '/' + path, body, (auth ??= access(site)), timeout)
   }
+  async function peerPage(after) {
+    try { return await mesh('messages',id,{after}) }
+    catch (error) {
+      // A relay may have lost its next hop during an owner restart.
+      // Resolve the route again once, only for idempotent history reads.
+      if (!['503','504'].includes(error.message)) throw error
+      await new Promise(resolve=>setTimeout(resolve,500))
+      return mesh('messages',id,{after})
+    }
+  }
   const own = () => local(h, 'catalog')
   async function catalog() {
     const peers=h.mesh ? await mesh('catalog') : []
@@ -124,7 +134,7 @@ export async function linked({ cmd, id, arg, post, h, dir, root, save, profile, 
       const after = messages.length
       data = mine
         ? await local(h, 'messages', id, { after })
-        : peer ? await mesh('messages',id,{after})
+        : peer ? await peerPage(after)
         : room.source === 'official'
           ? await api(path + '/' + after)
           : await api(path + '/messages', { after })

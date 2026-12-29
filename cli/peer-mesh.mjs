@@ -181,7 +181,13 @@ export function routing({db,identity,call,log}) {
     const next=links.get(msg.path[0])
     if(!next) return {status:503}
     log('route '+action+' hops '+msg.path.length+' via '+next.host)
-    return new Promise(resolve=>track(msg,token,next,null,resolve))
+    const result=await new Promise(resolve=>track(msg,token,next,null,resolve))
+    if(result.status===504 || result.status===503) {
+      log('route unavailable '+action+' via '+next.host)
+      const current=records.get(owner)
+      if(current && current.paths.size>1) current.paths.delete(next.host)
+    }
+    return result
   }
   async function dispatch(link,token,msg) {
     requireValid(exact(msg,'action,at,data,from,id,kind,path,room') && validPath(msg.path) &&
