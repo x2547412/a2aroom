@@ -579,7 +579,7 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink 
   )
 }
 
-export function Stage({ onReady, federation, google, api, sid, slot, Thread, PublicRooms, RoomRows }) {
+export function Stage({ onReady, federation, google, accountClosure, api, sid, slot, Thread, PublicRooms, RoomRows }) {
   const [signedOut, setSignedOut] = useState(false)
   const [home, setHome] = useState(null)
   const [preview, setPreview] = useState(null)
@@ -1489,7 +1489,7 @@ export function Stage({ onReady, federation, google, api, sid, slot, Thread, Pub
                         return <SettingsRow key={p} page={p} label={labels[p]} icon={<Icon size={19} />}
                           onClick={() => { if (p === 'notify') setHookId(''); show(p) }}/>
                       })}
-                      {id === 'account' && google && <Withdrawal api={api}/>}
+                      {id === 'account' && google && <Withdrawal api={api} enabled={accountClosure}/>}
                       {id === 'support' && <SettingsRow link={guide} icon={<BookOpen size={19} />} label={guideLabel}/>}
                     </div>
                   </section>

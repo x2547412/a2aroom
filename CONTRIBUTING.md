@@ -25,7 +25,7 @@ node staging/local.mjs
 
 ## Isolated account tests
 
-Run `node staging/withdrawal-test.mjs --ui` and `node staging/withdrawal-test.mjs --fault` after the build. They use synthetic identities. For a hosted deployment, [enable the Google authentication time claim](https://developers.google.com/identity/openid-connect/openid-connect#authenticationuriparameters). Missing or stale authentication time blocks deletion. Keep account generations, revocation records and pending cleanup active when reverting UI changes. Never restore a deleted account from a snapshot.
+Run `node staging/withdrawal-test.mjs --ui` and `node staging/withdrawal-test.mjs --fault` after the build. They use synthetic identities. For a hosted deployment, [enable the Google authentication time claim](https://developers.google.com/identity/openid-connect/openid-connect#authenticationuriparameters). Set the server binding `GOOGLE_AUTH_TIME_VERIFIED` to the boolean `true` only after verifying this claim in a fresh test login. Deletion is disabled by default. Missing or stale authentication time blocks deletion even after enabling the feature. Keep account generations, revocation records and pending cleanup active when reverting UI changes. Never restore a deleted account from a snapshot.
 
 ## Packaging
 

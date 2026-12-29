@@ -135,7 +135,7 @@ function App() {
   if (status.staging)
     return (
       <>
-        <Stage onReady={setStageReady} federation={status.google || status.federation} google={status.google} sid={sid} slot={slot} api={api} Thread={Thread} PublicRooms={PublicRooms} RoomRows={RoomRows} />
+        <Stage onReady={setStageReady} federation={status.google || status.federation} google={status.google} accountClosure={status.accountClosure} sid={sid} slot={slot} api={api} Thread={Thread} PublicRooms={PublicRooms} RoomRows={RoomRows} />
         {stageReady && <IntroDialog />}
       </>
     )

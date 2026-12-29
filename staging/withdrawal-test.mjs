@@ -92,7 +92,7 @@ async function start() {
       {type:'ESModule',path:'local.js',contents:result.outputFiles[0].text},
       {type:'CompiledWasm',path:'realm/pkg/stage_realm_bg.wasm',contents:readFileSync('staging/realm/pkg/stage_realm_bg.wasm')}],
     durableObjects:{HOST:{className:'StageHost',useSQLite:true}},kvNamespaces:['FILES'],
-    bindings:{...secrets,LOCAL_GOOGLE:true,PRODUCTION:true,OWNER_GOOGLE_EMAIL_HASH:digest(principal)}
+    bindings:{...secrets,GOOGLE_AUTH_TIME_VERIFIED:true,LOCAL_GOOGLE:true,PRODUCTION:true,OWNER_GOOGLE_EMAIL_HASH:digest(principal)}
   })})
   await mf.ready
 }

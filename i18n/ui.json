@@ -692,6 +692,7 @@
   "未読の通知はありません。": "You’re all caught up.",
   "未送信（受領未確認）。同じ内容で再送できます。": "",
   "本人情報": "",
+  "本人確認の準備中のため、現在は退会を受け付けていません。": "Account deletion is paused until identity verification is available.",
   "本人確認または削除対象の照合が完了しませんでした。Googleの再認証時刻を確認できない場合は退会できません。": "Verification failed. Deletion requires a recent authentication time from Google and an unchanged list of items.",
   "本人確認中": "Checking your session",
   "本人確認書類": "Identity documents",

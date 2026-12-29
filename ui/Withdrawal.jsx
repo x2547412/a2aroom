@@ -37,7 +37,17 @@ function download({ profile, rooms, agents, owner }) {
   setTimeout(() => URL.revokeObjectURL(a.href), 10000)
 }
 
-export function Withdrawal({ api }) {
+export function Withdrawal({ api, enabled }) {
+  if (enabled === true) return <VerifiedWithdrawal api={api}/>
+  return <div className="settings-row" aria-disabled="true">
+    <span className="settings-row-icon" aria-hidden="true"><UserRoundMinus size={19}/></span>
+    <span className="settings-row-text"><strong>{ui('退会', 'Delete account')}</strong>
+      <small>{ui('本人確認の準備中のため、現在は退会を受け付けていません。', 'Account deletion is paused until identity verification is available.')}</small>
+    </span>
+  </div>
+}
+
+function VerifiedWithdrawal({ api }) {
   const [open, show] = useState(false)
   const [busy, wait] = useState(false)
   const [review, setReview] = useState(null)

@@ -226,6 +226,10 @@ export async function googleGateway(req, env, exp, origin = new URL(req.url).ori
   if (!isStageOrigin(origin)) return reject(403)
   const url = new URL(req.url),
     path = url.pathname
+  // The operator must first confirm support for fresh, signed authentication
+  // times on this Google project. A client-supplied capability is never trusted.
+  const accountClosure = env.GOOGLE_AUTH_TIME_VERIFIED === true
+  if (path.startsWith('/withdrawal/') && !accountClosure) return reject(503)
   if (path==='/payments/stripe-webhook') {
     if(req.method!=='POST') return reject(405)
     let event
@@ -262,7 +266,7 @@ export async function googleGateway(req, env, exp, origin = new URL(req.url).ori
     ? guestDirect(req,env,path.slice(10)) : reject(403)
   if (path === '/auth/google') return uiPost ? start(env, store, origin) : reject(403)
   if (path === '/status' && uiPost)
-    return Response.json({ web: true, online: true, staging: true, google: true }, { headers })
+    return Response.json({ web: true, online: true, staging: true, google: true, accountClosure }, { headers })
   if (path==='/ai/mcp') return reject(410)
   // Pre-existing connection keys continue through the account gateway below.
   if (path==='/mcp' && (!req.headers.has('authorization') || /^Bearer agk_/i.test(req.headers.get('authorization'))))
