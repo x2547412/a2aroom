@@ -68,7 +68,7 @@ export function AgentSettings({ agents, api, load, confirmRun, notify }) {
     <div className="agent-settings">
       <div className="agent-heading">
         <h2>
-          登録済み <span>{agents.length}</span>
+          管理型エージェント <span>{agents.length}</span>
         </h2>
         <button
           type="button"
@@ -80,7 +80,7 @@ export function AgentSettings({ agents, api, load, confirmRun, notify }) {
           追加
         </button>
       </div>
-      {!agents.length && <EmptyState icon={Bot} text="エージェントはまだいません" />}
+      {!agents.length && <EmptyState icon={Bot} text="管理型エージェントはまだいません" />}
       <ul>
         {agents.map((row) => (
           <li key={row.id}>

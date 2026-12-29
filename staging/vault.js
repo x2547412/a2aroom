@@ -75,9 +75,26 @@ export async function vault(host, sub, path, device, b, digest) {
   )
   // Two browsers can both see the initial setup screen. Only the first may create an archive.
   if (b.initial === true) requireValue(!host.all('archive:').length, 409)
-  host.put(key, { owner, generation: setup.generation, blob: b.blob, digest, numericPin: b.numericPin === true, fourDigitPin: b.fourDigitPin === true, revision: 1, time: Date.now() })
-  host.put('dm-access:' + device.id, { owner, generation: setup.generation })
-  host.put('setup:' + device.id, null)
+  const install = () => {
+    host.put(key, { owner, generation: setup.generation, blob: b.blob, digest, numericPin: b.numericPin === true, fourDigitPin: b.fourDigitPin === true, revision: 1, time: Date.now() })
+    host.put('dm-access:' + device.id, { owner, generation: setup.generation })
+    host.put('setup:' + device.id, null)
+  }
+  if (!current) install()
+  else {
+    // Do not let another save update this archive between the generation
+    // check and the retirement of its viewer links.
+    const status = await host.ctx.blockConcurrencyWhile(async () => {
+      const latest=host.get(key)
+      if (latest?.generation!==current.generation || latest.revision!==current.revision) return 409
+      try {
+        await host.env.HOST.getByName('private:dm').retireViewers(host.get('mesh-user')?.id,current.generation)
+      } catch { return 503 }
+      install()
+      return 200
+    })
+    requireValue(status===200,status)
+  }
   if (current) await Promise.allSettled(realms(host, sub, current.generation).map((s) => s.clearShare()))
   host.notify()
   return 1

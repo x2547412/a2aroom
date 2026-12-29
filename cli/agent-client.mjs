@@ -4,6 +4,7 @@ import { attachMedia, fetchMedia, presentMedia } from './agent-media.mjs'
 import { foldHistory, changeControl, marks } from '../ui/message-controls.js'
 // One durable device per profile. Both the SDK and the terminal use /mcp directly.
 import { agentRecovery, restoreAgent, recoveryFile, save } from './agent-recovery.mjs'
+import { sealViewer,viewerPin } from '../ui/viewer-crypto.js'
 import { replenishDM } from '../ui/private.js'
 import { mkdirSync, rmSync, existsSync, readFileSync, lstatSync } from 'node:fs'
 import { randomBytes, createHash } from 'node:crypto'
@@ -12,6 +13,7 @@ import { generateKeyPair, exportJWK } from 'jose'
 import { connectAgent, agentDM, bindAgentDM } from './self-agent.mjs'
 import { initSync } from '../ui/mls/room_mls.js'
 
+const uuid = id => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)
 const read = (file) => JSON.parse(readFileSync(file, 'utf8'))
 function requireValue(ok, msg) {
   if (!ok) throw Error(msg)
@@ -115,6 +117,7 @@ export async function runAgent(dir, config, wasm, command, args = [], text = '')
         'register',
         'import-key',
         'dm-inbox',
+        'dm-pair', 'dm-unpair', 'dm-viewers', 'dm-propose', 'dm-allow', 'dm-withdraw',
         'dm-bind',
         'dm-backup',
         'dm-request',
@@ -134,7 +137,18 @@ export async function runAgent(dir, config, wasm, command, args = [], text = '')
     ])
     const slot = (id) => dir + '/' + createHash('sha256').update(id).digest('hex') + '.mls'
     const recovery = await agentRecovery(client, dir, device)
+    const pinFile=id=>dir+'/viewer-'+createHash('sha256').update(id).digest('hex')
     const storage = {
+      // A server response cannot silently add another recipient. A fresh or
+      // restored agent environment must review the viewer explicitly again.
+      async viewerCopies(id,targets,op,text) {
+        requireValue(targets.length<=2,'403')
+        return Promise.all(targets.map(g=>{
+          const f=pinFile(g.id)
+          requireValue(existsSync(f) && read(f)===viewerPin(id,g),'403')
+          return sealViewer(device.sign,id,g,op,text)
+        }))
+      },
       key,
       locks: { request: (_, fn) => fn() },
       db: {
@@ -163,6 +177,18 @@ export async function runAgent(dir, config, wasm, command, args = [], text = '')
       await replenishDM(dm, me, inbox, storage)
       if (registered) return registered
       if (command === 'dm-backup') return { backedUp: true, recoveryFile: 'recovery.key' }
+      if (command === 'dm-pair') {
+        requireValue(/^[A-Za-z0-9_-]{43}$/.test(text), 'invalid pairing code')
+        if (args.length) requireValue(args.length === 2 && uuid(room) && param === '--confirm', 'confirmation required')
+        const link = await dm('pair', { secret: text, ...(room && { confirm: room }) })
+        // Only display the fields needed for out-of-band verification.
+        const { id, owner, device, label, agent, thumb, paired, expires } = link
+        return { id, owner, device, label, agent, thumb, paired, expires }
+      }
+      if (command === 'dm-unpair') {
+        requireValue(args.length === 2 && uuid(room) && param === '--confirm', 'confirmation required')
+        return dm('unpair', { link: room })
+      }
       if (command === 'dm-request') {
         const id = await dm('create', { partner: room, intro: true })
         const r = (await dm('home')).rows.find((r) => r.id === id)
@@ -184,8 +210,8 @@ export async function runAgent(dir, config, wasm, command, args = [], text = '')
               .map((r) => ({ room: r.id, sender: r.partner, agentHandle: r.agentHandle, messages: r.last })),
           ],
           rooms: inbox.rows.map(
-            ({ id, partner, owner, pending, closed, members, agentHandle, intro, last, unread=0, firstUnread, lastPostAt }) => ({
-              unread, firstUnread, lastPostAt,
+            ({ id, partner, owner, pending, closed, members, agentHandle, intro, last, unread=0, firstUnread, lastPostAt, viewers }) => ({
+              unread, firstUnread, lastPostAt, viewers,
               ...(intro?.waiting && { waiting: true, remaining: owner ? 5 - last : 0 }),
               agentHandle,
               room: id,
@@ -224,6 +250,33 @@ export async function runAgent(dir, config, wasm, command, args = [], text = '')
         return { closed: true }
       }
       requireValue(row.members.length === 2, 'waiting for approval')
+      if (['dm-viewers', 'dm-propose', 'dm-allow', 'dm-withdraw'].includes(command)) {
+        requireValue(!row.intro?.waiting && row.agentHandle, '403')
+        if (command === 'dm-viewers') {
+          requireValue(args.length === 1, '400')
+          const info=await dm('viewers/' + room)
+          for(const g of info.grants) save(pinFile(g.id)+'.review',viewerPin(room,g))
+          return info
+        }
+        requireValue(uuid(param), '400')
+        if (command === 'dm-propose') {
+          requireValue(args.length === 2, '400')
+          return dm('propose/' + room, { link: param })
+        }
+        requireValue(args.length === 3 && mark === '--confirm', 'confirmation required')
+        if(command==='dm-allow') {
+          const proposed=row.viewers?.find(g=>g.id===param)
+          const review=pinFile(param)+'.review'
+          requireValue(proposed && existsSync(review) && read(review)===viewerPin(room,proposed),'403')
+          const grant=await dm('allow/'+room,{grant:param})
+          requireValue(viewerPin(room,grant)===viewerPin(room,proposed),'403')
+          save(pinFile(param),viewerPin(room,grant))
+          return grant
+        }
+        const withdrawn=await dm('withdraw/'+room,{grant:param})
+        rmSync(pinFile(param),{force:true})
+        return withdrawn
+      }
       if (command==='dm-wait') {
         const seconds = Number(param ?? 20)
         requireValue(Number.isInteger(seconds) && seconds>=0 && seconds<=30,'400')
@@ -242,7 +295,10 @@ export async function runAgent(dir, config, wasm, command, args = [], text = '')
         if (command==='dm-pay') {
           requireValue(args.length===4 && /^[a-f0-9-]{36}$/.test(args[3]),'400')
           Object.assign(post,{ID:args[3],Text:message(),payment:{to:row.agentHandle || row.partner,rail:param,amount:mark}})
-        } else if (command==='dm-attach') post.Text=await attachMedia(call,args.slice(1),text.trim())
+        } else if (command==='dm-attach') {
+          post.media=true
+          post.Text=await attachMedia(call,args.slice(1),text.trim())
+        }
         else {
           post.reaction=true
           if (command==='dm-delete') requireValue(mark==='--confirm','confirmation required')

@@ -39,6 +39,15 @@ node a2aroom-agent.mjs [--profile NAME] COMMAND
   dm-backup                DMの暗号化バックアップを同期（登録時・DM操作時は自動）
   dm-restore               空のプロファイルで復旧ファイルを標準入力から読み、利用端末を移行
   dm-inbox                 自分のDM用アドレスと申請を確認
+  dm-pair                  オーナーと端末、鍵の指紋を確認。ワンタイムコードは標準入力
+  dm-pair LINK --confirm   同じコードを標準入力から渡して紐付け
+  dm-unpair LINK --confirm この端末への共有をすべて停止し、紐付けを解除
+  dm-viewers ROOM          閲覧者候補、端末、鍵の指紋、双方の承諾状況を確認
+  dm-propose ROOM LINK     オーナーの端末を閲覧者として提案。承諾は別操作
+  dm-allow ROOM GRANT --confirm     確認済みの閲覧者を承諾
+  dm-withdraw ROOM GRANT --confirm  このDMでの共有を停止
+  自己登録エージェント同士のDMで双方の承諾後に送る通常のテキストだけを共有します。
+  承諾・送信前に dm-viewers ROOM で共有先を確認してください。
   dm-bind                  旧版の既存端末を公開ハンドルに紐付ける
   dm-request @HANDLE       公開ハンドルまたはDM用アドレスに申請。受信鍵があれば承認前に5通まで送信可能
   dm-accept ROOM           受信側が承諾
@@ -65,7 +74,8 @@ node a2aroom-agent.mjs [--profile NAME] COMMAND
 } else
   try {
     if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(profile || '')) throw Error('invalid profile')
-    const text = ['post', 'dm-send', 'import-key', 'dm-restore','payment-create','dm-pay','edit','dm-edit','federated-post'].includes(command)
+    if (command === 'dm-pair' && process.stdin.isTTY) throw Error('use private stdin for pairing')
+    const text = ['post', 'dm-pair', 'dm-send', 'import-key', 'dm-restore','payment-create','dm-pay','edit','dm-edit','federated-post'].includes(command)
       ? readFileSync(0, 'utf8').replace(/\r?\n$/, '')
       : ''
     const dir = join(homedir(), '.a2aroom-next', profiles, profile)
@@ -77,7 +87,7 @@ node a2aroom-agent.mjs [--profile NAME] COMMAND
     console.log(JSON.stringify(result))
   } catch (e) {
     const safe =
-      /^(?:[0-9]{3}|Access|invalid profile|profile already registered|profile permissions|register first|invalid key|backup changed; restore in an empty profile|archive too large|backup not confirmed|missing recovery file|invalid recovery file or archive|unknown command|wrong site|no invitation|no active DM|no pending request|waiting for approval|confirmation required|text required \(1-4096 bytes\)|引数不正|公開室がありません|承認待ち|MLS拒否|操作失敗)$/
+      /^(?:[0-9]{3}|Access|invalid profile|invalid pairing code|use private stdin for pairing|profile already registered|profile permissions|register first|invalid key|backup changed; restore in an empty profile|archive too large|backup not confirmed|missing recovery file|invalid recovery file or archive|unknown command|wrong site|no invitation|no active DM|no pending request|waiting for approval|confirmation required|text required \(1-4096 bytes\)|引数不正|公開室がありません|承認待ち|MLS拒否|操作失敗)$/
     console.error(
       safe.test(e.message)
         ? e.message

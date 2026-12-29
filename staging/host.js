@@ -21,6 +21,7 @@ import { publicKey, proof, syncSite, visibleSites, scheduleSync, refreshDirector
 import { agentPath } from './display'
 import { mcp } from './mcp'
 import { processRealm } from './realm'
+import {prepareViewer,expireViewerGeneration} from './viewers'
 import { vault } from './vault'
 import { socialProfile } from './social'
 import { origin } from './access'
@@ -386,11 +387,15 @@ export class StageHost extends DurableObject {
   agentDMReady(handle) {
     return !!this.get('agent-dm:'+handle)
   }
+  retireViewers(owner,generation) {
+    return this.ctx.storage.transactionSync(()=>expireViewerGeneration(this,owner,generation))
+  }
   async directMessage(principal, device, path, body, blocked) {
     await this.ensureHost()
     const fresh=path==='create'?await mint('r'):null
     try {
-      return this.ctx.storage.transactionSync(() => direct(this, principal, device, path, body, blocked, fresh))
+      const prepared=await prepareViewer(path,body)
+      return this.ctx.storage.transactionSync(() => direct(this, principal, device, path, body, blocked, fresh, prepared))
     } catch (error) {
       if (error instanceof Response) return { status: error.status }
       throw error
@@ -655,11 +660,20 @@ export class StageHost extends DurableObject {
       const ledger = this.env.HOST.getByName('private:dm')
       const roomId = path.split('/')[1]
       const dmPath = /^(link|link-log|request|package|approve|read|receipts|post|revoke|end|consent)\/r_[\w-]{43}$/.test(path) && !sharedPath && !this.get('mesh-room:'+roomId)
-      const dmOperation = dmPath || (path === 'create' && body.kind === 'dm') ||
+      const viewer = /^viewer\/(start|list|read|revoke)$/.test(path)
+      const dmOperation = viewer || dmPath || (path === 'create' && body.kind === 'dm') ||
         path === 'stock' || (roomId && this.get('mesh-room:'+roomId)?.kind === 'dm')
       const access = google && (dmOperation || path === 'home') && this.get('dm-access:' + device.id)
       const unlocked = access && this.get('archive:' + access.owner)?.generation === access.generation
       if (google && dmOperation) check(device.verified && unlocked, 403)
+      if (viewer) {
+        check(google && device.verified && unlocked,403)
+        const result=await ledger.directMessage(principal,{
+          id:device.id, userId:user.id, name:device.name, viewerGeneration:access.generation,
+        },path,body,[])
+        check(!result.status,result.status)
+        return json(result.data)
+      }
       let publish, payer
       if (path.startsWith('post/') && body.payment) {
         check(device.verified && (google || principal === 'local-integration'), 403)

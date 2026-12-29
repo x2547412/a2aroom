@@ -346,6 +346,13 @@ export async function privateRoom(api, me, room, action = 'sync', args = {}, sto
             if (args.Text.startsWith('[change:')) checkChange(state.log, room.self || me, args.Text)
             body.reaction = true
           }
+          if (data.viewerTargets?.length && !args.payment && !args.reaction) {
+            if (args.media) body.viewerSkip='media'
+            else {
+              if (!storage.viewerCopies) throw Error('403')
+              body.viewerCopies = await storage.viewerCopies(id,data.viewerTargets,body.ID,args.Text)
+            }
+          }
           body.cipher = run('seal', encode(args.Text)).data
           if (args.mentioned === true) body.mentioned = true
           if (args.mentionDevice) body.mentionDevice = args.mentionDevice

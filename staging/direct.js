@@ -1,3 +1,4 @@
+import {ownerViewer,agentViewer,disclosures,clearRoomViewers,encryptionTargets,storeViewerCopies} from './viewers.js'
 import { inboxSummary } from './inbox'
 import { recordAgentTransfer } from './payments.js'
 import { readAgentArchive, writeAgentArchive } from './agent-archive'
@@ -79,7 +80,7 @@ function replenish(store,handle,who,body) {
   store.put('dm-stock:'+handle,{device:who,keys,generation:body.generation,version:crypto.randomUUID(),until:current.until || Date.now()+7*86400000})
   return {data:true}
 }
-export function direct(store, principal, device, path, body, blocked, fresh) {
+export function direct(store, principal, device, path, body, blocked, fresh, prepared) {
   const handle=device.userId
   if (device.guest) {
     requireDM(!principal && handle === device.id && /^g_[\w-]{43}$/.test(handle))
@@ -113,6 +114,8 @@ export function direct(store, principal, device, path, body, blocked, fresh) {
       if (version) requireDM(alias===device.agentHandle && version===body.archiveVersion, 412)
       delete body.archiveVersion
     }
+    if (/^(pair|unpair|(?:viewers|propose|allow|withdraw)\/r_[\w-]{43})$/.test(path))
+      return agentViewer(store,device,path,body,prepared)
     if (!store.get('guest-dm:'+handle)) {
       requireDM(path==='home')
       store.put('guest-dm:'+handle,true)
@@ -126,6 +129,7 @@ export function direct(store, principal, device, path, body, blocked, fresh) {
       store.put('principal:'+handle, principal)
       store.put('handle:'+principal, handle)
     }
+    if (path.startsWith('viewer/')) return ownerViewer(store,device,path,body,prepared)
     if (path==='guest-dm-policy') {
       requireDM(typeof body.enabled==='boolean',400)
       store.put('accept-guest-dm:'+handle,body.enabled)
@@ -181,7 +185,9 @@ export function direct(store, principal, device, path, body, blocked, fresh) {
       }
       if (r.guestDM && r.closed && !r.members.includes(who)) continue
       if (!owner && !(r.recipient === handle && r.target === who && r.members.includes(who))) continue
+      const viewers=disclosures(store,r,device)
       rows.push({
+        ...(viewers.length && {viewers}),
         ...info, ...inboxSummary(store,r,who,blocked), kind: 'dm', connected: true, owner, self:who, members: r.members, people: r.members.length,
         last: r.count, tags: [], description: '', mode: 'invite', closed: r.closed, target: r.target,
         partner: '@' + (owner ? r.recipient : r.sender), pending: owner ? Object.keys(r.pending) : [],
@@ -292,6 +298,7 @@ export function direct(store, principal, device, path, body, blocked, fresh) {
       // The non-creator cannot remove the MLS group creator. End this
       // two-party channel permanently, including access by its creator.
       requireDM(recipient && room.target===who && !room.closed && room.members.includes(who))
+      clearRoomViewers(store,room)
       room.closed = true
       room.members = [who]
       store.put('mesh-room:'+id,room)
@@ -321,6 +328,13 @@ export function direct(store, principal, device, path, body, blocked, fresh) {
     requireDM(target && body.payment.to === '@' + target)
   }
   const result = store.route(path, device, body)
+  if (action==='read' && device.agentHandle) {
+    const targets=encryptionTargets(store,room,device)
+    if(targets.length) result.data.viewerTargets=targets
+  }
+  if (action==='post' && result.change && room.guestDM)
+    storeViewerCopies(store,room,device,body)
+  if (action==='revoke' && result.change) clearRoomViewers(store,room)
   if (device.guest && action==='post' && result.change) {
     limit(store,'dm-post-rate:'+id+':'+who,5000,30)
     limit(store,'dm-room-rate:'+id,0,30)

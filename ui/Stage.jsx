@@ -24,6 +24,7 @@ import { privateHistory, excerpt } from './ChatResponses'
 import { JoinPanel, JoinActions, guestCall } from './parity/Join'
 import { AccountPhoto } from './parity/AccountPhoto'
 import { AgentSettings } from './AgentSettings'
+import { OwnerSettings, OwnerRooms } from './OwnerDM'
 import { RoomAgents } from './AgentFields'
 import { Activity, useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { Avatar } from './parity/Avatar'
@@ -700,6 +701,8 @@ export function Stage({ onReady, federation, google, api, sid, slot, Thread, Pub
     confirmAction({ question, fn, label })
   }
   const [pinSession, setPinSession] = useState(null)
+  const [viewerPIN, setViewerPIN] = useState(false)
+  useEffect(() => { if (panel !== 'agents') setViewerPIN(false) }, [panel])
   const [backupError, setBackupError] = useState('')
   const [busy, setBusy] = useState(false)
   const [copy, setCopy] = useState('')
@@ -1172,13 +1175,16 @@ export function Stage({ onReady, federation, google, api, sid, slot, Thread, Pub
   const enteringDM = (!panel && tab==='dm') || fromProfile || (panel==='create' && kind==='dm')
   const archives = home.archives || []
   const lockedDM = !home.unlocked || !!pinSession
-  const promptPIN = enteringDM && lockedDM
+  const viewer = google && home.dmHandle && { api, owner: home.dmHandle.slice(1), device: me.id }
+  const promptPIN = (enteringDM || (panel === 'agents' && viewerPIN)) && lockedDM
   function closePIN() {
     setPinSession(null)
+    if (viewerPIN && panel === 'agents') { setViewerPIN(false); return }
     if (panel && tab !== 'dm') closePanel()
     else navigate('#rooms')
   }
   function finishPIN(warning) {
+    setViewerPIN(false)
     setPinSession(null)
     setBackupError('')
     setNotice(warning)
@@ -1309,6 +1315,13 @@ export function Stage({ onReady, federation, google, api, sid, slot, Thread, Pub
     })
     await load()
   }
+  const noRooms = !shown.length && !(tab === 'dm' && invites.length) && (
+    <EmptyRooms tab={filter ? 'host' : tab} query={query}>
+      <GlassButton className="primary-button" onClick={startRoom}>
+        {tab==='dm' ? '新しいDM' : ui('ルームを作成', 'Create room')}
+      </GlassButton>
+    </EmptyRooms>
+  )
   return (
     <>
       {promptPIN && <DMPin key={me.id} api={api} me={me.id} archives={pinSession || archives}
@@ -1402,17 +1415,14 @@ export function Stage({ onReady, federation, google, api, sid, slot, Thread, Pub
                 </div>
               ))}
             {rooms.filter((r) => (tab==='dm')===(r.kind==='dm') && r.id !== id && (!filter || r.host?.id === filter.id)).map((r) => <div key={r.id}>{approvals(r)}</div>)}
-            {!shown.length && tab==='dm' && invites.length ? null : !shown.length ? (
-              <EmptyRooms tab={filter ? 'host' : tab} query={query}>
-                <GlassButton className="primary-button" onClick={startRoom}>
-                  {tab==='dm' ? '新しいDM' : ui('ルームを作成', 'Create room')}
-                </GlassButton>
-              </EmptyRooms>
-            ) : tab !== 'public' ? (
+            {!!shown.length && (tab !== 'public' ? (
               <RoomRows rooms={distinguish(shown)} open={enter} />
             ) : (
               <DirectoryRooms PublicRooms={PublicRooms} rooms={shown} open={enter} query={query} setQuery={setQuery} />
-            )}
+            ))}
+            {viewer && tab === 'rooms' && !filter && !lockedDM && !panel
+              ? <OwnerRooms key={me.id} {...viewer} RoomRows={RoomRows} query={query}>{noRooms}</OwnerRooms>
+              : noRooms}
             </>}
           </ListShell>
         )}
@@ -1778,6 +1788,8 @@ export function Stage({ onReady, federation, google, api, sid, slot, Thread, Pub
           )}
           {panel === 'agents' && <AgentSettings agents={profile.agents} api={api} load={load}
             confirmRun={confirmRun} notify={id=>{setHookId(id);show('notify')}}/>}
+          {panel === 'agents' && viewer && <OwnerSettings key={me.id} {...viewer} locked={lockedDM}
+            unlock={() => setViewerPIN(true)} confirmRun={confirmRun}/>}
           {panel === 'notifications' && (
             <Notifications data={home.notifications} api={api} run={run} busy={busy} />
           )}
