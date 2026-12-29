@@ -9,6 +9,7 @@ rt="$src/runtime"
 mkdir -p "$src/ui" "$rt/cli" "$rt/staging/realm/pkg" "$rt/ui/official"
 cp *.go go.mod go.sum "$src/"
 cp -R ui/official "$src/ui/"
+cp cli/web.html cli/web.css cli/web-browser.js "$rt/cli/"
 cp cli/portable.go.in "$src/portable.go"
 # Only the release launcher uses the embedded runtime.
 sed -e '/"path\/filepath"/d' -e '/entry := filepath.Join/c\

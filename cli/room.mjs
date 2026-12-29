@@ -22,7 +22,7 @@ process.umask(0o077)
 const root = resolve(process.env.A2AROOM_HOME || homedir() + '/.a2aroom-next')
 const json = process.argv.slice(2).includes('--json')
 const usage =
-  'a2aroom-next cli [--profile NAME] [--json] host-id | host [--production [--mesh FILE] | --staging] | create-public ID TITLE | catalog | login | rooms | discover ID | read ID | notices | post ID TEXT [--reply-to SEQUENCE] | post ID --stdin | devices | create NAME | invite ID | join ID CODE | join ID --stdin | dm DEVICE | accept ID | approve ID DEVICE | revoke ID DEVICE | logout | payment list|create|accept|decline|checkout|send|confirm|sync|refund --stdin --json'
+  'a2aroom-next cli [--profile NAME] [--json] host-id | host [--production [--mesh FILE] [--web FILE] | --staging] | web-code --web FILE --stdin | web-revoke --web FILE --stdin | create-public ID TITLE | catalog | login | rooms | discover ID | read ID | notices | post ID TEXT [--reply-to SEQUENCE] | post ID --stdin | devices | create NAME | invite ID | join ID CODE | join ID --stdin | dm DEVICE | accept ID | approve ID DEVICE | revoke ID DEVICE | logout | payment list|create|accept|decline|checkout|send|confirm|sync|refund --stdin --json'
 const fail = (n) => {
   throw Error(String(n))
 }
@@ -85,6 +85,7 @@ async function main() {
       'reply-to': { type: 'string' },
       production: { type: 'boolean' },
       mesh: { type: 'string' },
+      web: { type: 'string' },
       staging: { type: 'boolean' },
       stdin: { type: 'boolean' },
       json: { type: 'boolean' },
@@ -97,6 +98,13 @@ async function main() {
       session: '端末鍵で自動接続します。login は任意です。logout 後も端末鍵は残ります。',
     })
   if (values.mesh !== undefined && (!values.production || cmd !== 'host' || !values.mesh)) fail(400)
+  if(cmd==='web-code' || cmd==='web-revoke'){
+    if(!values.web || !values.stdin || values.production || values.staging || args.length || values['reply-to'])fail(400)
+    mkdirSync(root,{recursive:true,mode:0o700})
+    const input=JSON.parse(await readInput())
+    return output((await import('./host.mjs')).controlWeb(root,resolve(values.web),cmd,input))
+  }
+  if(values.web!==undefined && (cmd!=='host' || !values.production || !values.web))fail(400)
   if (cmd === 'payment') {
     if (!json || args.length!==1 || (!values.stdin && args[0]!=='list')) fail(400)
     const input=values.stdin ? JSON.parse(await readInput()) : {}
@@ -139,7 +147,7 @@ async function main() {
   if (!lstatSync(root).isDirectory() || lstatSync(root).mode & 0o077) fail(403)
   if (cmd === 'host-id') return output({host:await (await import('./host.mjs')).hostID(root,save)})
   if (cmd === 'host') return (await import('./host.mjs')).host(root, save, output, values.staging,
-    values.production, values.mesh && resolve(values.mesh))
+    values.production, values.mesh && resolve(values.mesh),values.web && resolve(values.web))
   if (!existsSync(root + '/host')) fail(503)
   const h = load(root + '/host')
   try {

@@ -1,3 +1,5 @@
+import {startWeb,webConfig} from './web-host.mjs'
+export {controlWeb} from './web-host.mjs'
 import { startMesh, readConfig } from './peer-mesh.mjs'
 import { publisher } from './publisher.mjs'
 import { central, productionSite } from './link.mjs'
@@ -20,14 +22,16 @@ export async function hostID(root,save) {
   } finally { guard.close() }
 }
 
-export async function host(root, save, output, staging, production, meshFile) {
+export async function host(root, save, output, staging, production, meshFile, webFile) {
+  const cfg=webFile && webConfig(webFile)
+  if (cfg && !production) throw Error("400")
   const config = meshFile && readConfig(meshFile)
   process.chdir(fileURLToPath(new URL('../', import.meta.url)))
   const guard = new DatabaseSync(root + '/daemon-lock')
   guard.exec('BEGIN IMMEDIATE')
   const key = crypto.randomUUID() + crypto.randomUUID()
   const child = spawn('./a2aroom-next', ['-ui'], { stdio: ['pipe', 'pipe', 'inherit'] })
-  let mf, stopTunnel, mesh
+  let mf, stopTunnel, mesh, web
   const lines = createInterface({ input: child.stdout })
   const done = once(child, 'exit')
   const stop = () => child.stdin.end('quit\n')
@@ -47,7 +51,8 @@ export async function host(root, save, output, staging, production, meshFile) {
     const host = production ? signer.host : staging && JSON.parse(readFileSync(file, 'utf8'))
     // Never publish the catalog or private data from another environment.
     // The local room worker has no network role in peer-only mode.
-    const offline=config && !config.official ? () => {throw Error('Peer-only host forbids worker egress')} : undefined
+    const peerOnly=config ? !config.official : !!cfg
+    const offline=peerOnly ? () => {throw Error('Peer-only host forbids worker egress')} : undefined
     mf = await start(root + (production ? '/production-db' : '/host-db'), offline, key, site ? { CLI_HOST: host, CLI_CENTRAL: site } : {})
     const h = {
       production: !!production,
@@ -64,13 +69,18 @@ export async function host(root, save, output, staging, production, meshFile) {
       h.mesh = mesh.url
       h.official = config.official
     }
+    if(cfg) {
+      h.official=!peerOnly
+      web=await startWeb({root,h,cfg})
+    }
     if (site && h.official !== false) stopTunnel = tunnel(root, h, signer?.authenticate)
     save(root + '/host', h)
-    output({ ready: true, portal: url, ...(site ? { host, directory: h.official === false ? null : site } : {}), ...(mesh ? { mesh:true } : {}) })
+    output({ ready: true, portal: url, ...(site ? { host, directory: h.official === false ? null : site } : {}), ...(mesh ? { mesh:true } : {}), ...(web ? {web:cfg.origin} : {}) })
     // The public host remains live when central and relay close.
     process.on('SIGUSR2', () => child.stdin.write('stop\n'))
     await done
   } finally {
+    web?.close()
     stopTunnel?.()
     await mesh?.close()
     if (existsSync(root + '/host')) unlinkSync(root + '/host')
