@@ -13,6 +13,8 @@ export async function start(dir, outboundService, cliKey, testBindings = {}, tls
   })
   const mf = new Miniflare({
     ...convertV4MiniflareOptions({
+      // CLI hosts need no remote request metadata, even on a fresh installation.
+      ...(cliKey ? {cf:false} : {}),
       host: '127.0.0.1',
       port: 0,
       https: !!testBindings.LOCAL_GOOGLE || !!testBindings.LOCAL_FEDERATION,

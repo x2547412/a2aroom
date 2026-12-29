@@ -24,11 +24,11 @@ export function access(site) {
     throw Error('Access')
   }
 }
-export async function request(url, body, headers = {}) {
+export async function request(url, body, headers = {}, timeout = 12000) {
   const res = await fetch(url, {
     method: 'POST',
     redirect: 'manual',
-    signal: AbortSignal.timeout(12000),
+    signal: AbortSignal.timeout(timeout),
     headers: {
       origin: new URL(url).origin,
       'X-Room-UI': '1',
@@ -48,11 +48,29 @@ export async function linked({ cmd, id, arg, post, h, dir, root, save, profile, 
   const site = h.production ? productionSite : central()
   if (site !== h.central) throw Error('403')
   let auth
-  const api = (path, body) => request(site + '/' + path, body, (auth ??= access(site)))
+  const mesh = (action,room,data)=>request(h.mesh,{action,room,data},{'X-Local-Key':h.key})
+  const api = (path, body, timeout) => {
+    if(h.official===false) throw Error('503')
+    return request(site + '/' + path, body, (auth ??= access(site)), timeout)
+  }
   const own = () => local(h, 'catalog')
   async function catalog() {
-    const [official, other] = await Promise.all([api('browse'), api('federation/list')])
-    return [
+    const peers=h.mesh ? await mesh('catalog') : []
+    if(h.official===false) return peers
+    // A down directory must not block peer traffic. Never race or retry writes.
+    let official,other
+    const deadline=h.mesh?2500:12000
+    try {
+      const pair=await Promise.all([api('browse',{},deadline),api('federation/list',{},deadline)])
+      official=pair[0]
+      other=pair[1]
+    } catch(error) {
+      if(!h.mesh) throw error
+      console.error('CLI mesh: directory unavailable, showing peer rooms')
+      return peers
+    }
+    const known=new Set(peers.map(r=>r.id))
+    return [...peers,...[
       ...official.map((r) => ({ ...r, id: 'stage-' + r.id, source: 'official' })),
       ...other.map((r) => ({ ...r, id: r.transportId || r.id, source: r.relay ? 'relay' : 'external' })),
     ].map(({ id, name, source, origin, remoteId, guests }) => ({
@@ -63,7 +81,7 @@ export async function linked({ cmd, id, arg, post, h, dir, root, save, profile, 
       remoteId,
       guests,
       kind: 'public',
-    }))
+    })).filter(r=>!known.has(r.id))]
   }
   if (cmd === 'catalog') return catalog()
   const file = dir + '/links'
@@ -80,11 +98,13 @@ export async function linked({ cmd, id, arg, post, h, dir, root, save, profile, 
     id = 'fed-cli-' + h.host + '-' + id
   }
   const mine = id.startsWith('fed-cli-' + h.host + '-')
-  const room = mine
-    ? { id, source: 'relay' }
-    : cmd === 'discover'
-      ? (await catalog()).find((r) => r.id === id)
-      : links[id]
+  const peer=!mine && h.mesh && id.startsWith('fed-cli-')
+    ? (await mesh('catalog')).find(r=>r.id===id) : null
+  const room = mine ? { id, source: 'relay' }
+    : peer && (cmd!=='post' || Object.hasOwn(links,id)) ? peer
+    : cmd === 'discover' || (links[id]?.source==='mesh' && h.official!==false)
+      ? (await catalog()).find(r=>r.id===id) : links[id]
+  if(!mine && !peer && (h.official===false || room?.source==='mesh')) throw Error('404')
   if (!room) throw Error('404')
   if (!mine && cmd === 'discover' && !room.guests) throw Error('403')
   const external = room.source === 'external'
@@ -99,14 +119,22 @@ export async function linked({ cmd, id, arg, post, h, dir, root, save, profile, 
       if (!r.ok) throw Error(String(r.status))
       return (await r.json()).messages
     }
-    let data
+    let data, ceiling, bytes=0
     do {
       const after = messages.length
       data = mine
         ? await local(h, 'messages', id, { after })
+        : peer ? await mesh('messages',id,{after})
         : room.source === 'official'
           ? await api(path + '/' + after)
           : await api(path + '/messages', { after })
+      if(peer) {
+        ceiling??=data.last
+        bytes+=Buffer.byteLength(JSON.stringify(data))
+        if(bytes>32*1024*1024 || data.last<ceiling || data.last>100000) throw Error('502')
+        data.last=ceiling
+        data.events=data.events.filter(e=>e.sequence<=ceiling)
+      }
       if (!data.events.length && after < data.last) throw Error('502')
       messages.push(...data.events.map((m) => ({ ...m, author: m.guestName || '参加者' })))
     } while (messages.length < data.last)
@@ -148,6 +176,7 @@ export async function linked({ cmd, id, arg, post, h, dir, root, save, profile, 
     .sign(await importJWK(jwk, 'EdDSA'))
   const data = { key: jwk.x, token, ...(create && {room: roomId}) }
   if (mine) await local(h, action, id, data)
+  else if (peer) await mesh(action,id,data)
   else if (external) await request(audience + '/guest-' + action, data, { origin: site })
   else await api(path + '/' + action, data)
   if (mine && action !== 'join') save(root + '/catalog-change', crypto.randomUUID())

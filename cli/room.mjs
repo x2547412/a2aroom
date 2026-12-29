@@ -22,7 +22,7 @@ process.umask(0o077)
 const root = resolve(process.env.A2AROOM_HOME || homedir() + '/.a2aroom-next')
 const json = process.argv.slice(2).includes('--json')
 const usage =
-  'a2aroom-next cli [--profile NAME] [--json] host [--production | --staging] | create-public ID TITLE | catalog | login | rooms | discover ID | read ID | notices | post ID TEXT [--reply-to SEQUENCE] | post ID --stdin | devices | create NAME | invite ID | join ID CODE | join ID --stdin | dm DEVICE | accept ID | approve ID DEVICE | revoke ID DEVICE | logout | payment list|create|accept|decline|checkout|send|confirm|sync|refund --stdin --json'
+  'a2aroom-next cli [--profile NAME] [--json] host-id | host [--production [--mesh FILE] | --staging] | create-public ID TITLE | catalog | login | rooms | discover ID | read ID | notices | post ID TEXT [--reply-to SEQUENCE] | post ID --stdin | devices | create NAME | invite ID | join ID CODE | join ID --stdin | dm DEVICE | accept ID | approve ID DEVICE | revoke ID DEVICE | logout | payment list|create|accept|decline|checkout|send|confirm|sync|refund --stdin --json'
 const fail = (n) => {
   throw Error(String(n))
 }
@@ -84,6 +84,7 @@ async function main() {
       profile: { type: 'string', default: 'default' },
       'reply-to': { type: 'string' },
       production: { type: 'boolean' },
+      mesh: { type: 'string' },
       staging: { type: 'boolean' },
       stdin: { type: 'boolean' },
       json: { type: 'boolean' },
@@ -95,6 +96,7 @@ async function main() {
       usage,
       session: '端末鍵で自動接続します。login は任意です。logout 後も端末鍵は残ります。',
     })
+  if (values.mesh !== undefined && (!values.production || cmd !== 'host' || !values.mesh)) fail(400)
   if (cmd === 'payment') {
     if (!json || args.length!==1 || (!values.stdin && args[0]!=='list')) fail(400)
     const input=values.stdin ? JSON.parse(await readInput()) : {}
@@ -102,6 +104,7 @@ async function main() {
   }
   const arity = {
     host: 0,
+    'host-id': 0,
     'create-public': 2,
     catalog: 0,
     login: 0,
@@ -134,7 +137,9 @@ async function main() {
   if (id !== undefined && cmd !== 'create' && !/^[a-zA-Z0-9_-]{1,120}$/.test(id)) fail(400)
   mkdirSync(root, { recursive: true, mode: 0o700 })
   if (!lstatSync(root).isDirectory() || lstatSync(root).mode & 0o077) fail(403)
-  if (cmd === 'host') return (await import('./host.mjs')).host(root, save, output, values.staging, values.production)
+  if (cmd === 'host-id') return output({host:await (await import('./host.mjs')).hostID(root,save)})
+  if (cmd === 'host') return (await import('./host.mjs')).host(root, save, output, values.staging,
+    values.production, values.mesh && resolve(values.mesh))
   if (!existsSync(root + '/host')) fail(503)
   const h = load(root + '/host')
   try {

@@ -1,3 +1,4 @@
+import { startMesh, readConfig } from './peer-mesh.mjs'
 import { publisher } from './publisher.mjs'
 import { central, productionSite } from './link.mjs'
 import { tunnel } from './tunnel.mjs'
@@ -9,13 +10,24 @@ import { start } from '../staging/local.mjs'
 import { existsSync, unlinkSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-export async function host(root, save, output, staging, production) {
+export async function hostID(root,save) {
+  const file=root+'/production-key.json'
+  if (existsSync(file)) return (await publisher(file,save,productionSite)).host
+  const guard=new DatabaseSync(root+'/daemon-lock')
+  try {
+    guard.exec('BEGIN IMMEDIATE')
+    return (await publisher(file,save,productionSite)).host
+  } finally { guard.close() }
+}
+
+export async function host(root, save, output, staging, production, meshFile) {
+  const config = meshFile && readConfig(meshFile)
   process.chdir(fileURLToPath(new URL('../', import.meta.url)))
   const guard = new DatabaseSync(root + '/daemon-lock')
   guard.exec('BEGIN IMMEDIATE')
   const key = crypto.randomUUID() + crypto.randomUUID()
   const child = spawn('./a2aroom-next', ['-ui'], { stdio: ['pipe', 'pipe', 'inherit'] })
-  let mf, stopTunnel
+  let mf, stopTunnel, mesh
   const lines = createInterface({ input: child.stdout })
   const done = once(child, 'exit')
   const stop = () => child.stdin.end('quit\n')
@@ -34,7 +46,9 @@ export async function host(root, save, output, staging, production) {
     const signer = production && await publisher(root+'/production-key.json',save,site)
     const host = production ? signer.host : staging && JSON.parse(readFileSync(file, 'utf8'))
     // Never publish the catalog or private data from another environment.
-    mf = await start(root + (production ? '/production-db' : '/host-db'), undefined, key, site ? { CLI_HOST: host, CLI_CENTRAL: site } : {})
+    // The local room worker has no network role in peer-only mode.
+    const offline=config && !config.official ? () => {throw Error('Peer-only host forbids worker egress')} : undefined
+    mf = await start(root + (production ? '/production-db' : '/host-db'), offline, key, site ? { CLI_HOST: host, CLI_CENTRAL: site } : {})
     const h = {
       production: !!production,
       host,
@@ -45,14 +59,20 @@ export async function host(root, save, output, staging, production) {
       key,
       pid: process.pid,
     }
-    if (site) stopTunnel = tunnel(root, h, signer?.authenticate)
+    if (config) {
+      mesh = await startMesh({root,identity:signer,h,config})
+      h.mesh = mesh.url
+      h.official = config.official
+    }
+    if (site && h.official !== false) stopTunnel = tunnel(root, h, signer?.authenticate)
     save(root + '/host', h)
-    output({ ready: true, portal: url, ...(site ? { host, directory: site } : {}) })
+    output({ ready: true, portal: url, ...(site ? { host, directory: h.official === false ? null : site } : {}), ...(mesh ? { mesh:true } : {}) })
     // The public host remains live when central and relay close.
     process.on('SIGUSR2', () => child.stdin.write('stop\n'))
     await done
   } finally {
     stopTunnel?.()
+    await mesh?.close()
     if (existsSync(root + '/host')) unlinkSync(root + '/host')
     if (!child.killed && child.exitCode === null) child.kill()
     await mf?.dispose()

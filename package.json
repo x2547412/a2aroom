@@ -12,9 +12,10 @@
     "build:lp": "esbuild staging/lp/page.jsx --bundle --packages=external --platform=node --format=esm --jsx=automatic --outfile=build/docs.mjs && node build/docs.mjs && esbuild staging/lp/landing.css staging/lp/landing.js staging/lp/room.js --format=esm --external:/room.js --bundle --minify --outdir=staging/lp/dist && esbuild staging/lp/copy.jsx --format=esm --bundle --jsx=automatic --minify --outfile=staging/lp/dist/page.js",
     "test:cli": "go build -o a2aroom-next . && bash cli/test.sh && node cli/session-test.mjs",
     "build:web": "node staging/build-ui.mjs && npm run build:lp && node i18n/catalog.mjs && node staging/build-ui.mjs && npm run build:lp && python3 staging/manifest.py",
-    "test": "npm run test:staging && node staging/production-relay-test.mjs",
+    "test": "npm run test:staging && node staging/production-relay-test.mjs && npm run test:peers",
     "verify": "npm run build && npm test",
-    "release:host": "RELEASE_DIR=\"$PWD/build/release\" sh cli/build-release.sh"
+    "release:host": "RELEASE_DIR=\"$PWD/build/release\" sh cli/build-release.sh",
+    "test:peers": "node cli/peer-wire-test.mjs && node cli/peer-mesh-test.mjs"
   },
   "dependencies": {
     "@astryxdesign/core": "^0.7.17",

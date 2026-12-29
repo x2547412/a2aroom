@@ -1,5 +1,5 @@
 import { readFileSync, existsSync } from 'node:fs'
-import { importJWK, SignJWT } from 'jose'
+import { importJWK, SignJWT, jwtVerify, decodeProtectedHeader } from 'jose'
 import { mint } from '../staging/mesh.js'
 import { transportID } from '../staging/host-proof.js'
 
@@ -8,7 +8,25 @@ export async function publisher(file,save,site) {
   const jwk=JSON.parse(readFileSync(file,'utf8'))
   const host=await transportID(jwk)
   const key=await importJWK(jwk,'EdDSA')
-  return {host, authenticate:async()=>({
+  const typ='a2aroom-peer-v1+jwt'
+  return {host,
+    sign: body => new SignJWT({body}).setProtectedHeader({alg:'EdDSA',typ,kid:jwk.x})
+      .setIssuer(host).setIssuedAt().setExpirationTime('35s').sign(key),
+    async verify(token,expectedHost) {
+      if(typeof token!=='string' || token.length>126000 || !/^[a-f0-9]{32}$/.test(expectedHost))
+        throw Error('403')
+      const header=decodeProtectedHeader(token)
+      if(header.typ!==typ || header.alg!=='EdDSA' || Object.keys(header).length!==3) throw Error('403')
+      const raw={kty:'OKP',crv:'Ed25519',x:header.kid}
+      if(await transportID(raw)!==expectedHost) throw Error('403')
+      const {payload}=await jwtVerify(token,await importJWK(raw,'EdDSA'),{
+        issuer:expectedHost,typ,algorithms:['EdDSA'],clockTolerance:2,maxTokenAge:35,requiredClaims:['iat','exp']
+      })
+      if(payload.exp!==payload.iat+35 || payload.body?.from!==expectedHost || Object.keys(payload).length!==4)
+        throw Error('403')
+      return payload.body
+    },
+    authenticate:async()=>({
     'X-Host-Key':jwk.x,
     'X-Host-Proof':await new SignJWT({})
       .setProtectedHeader({alg:'EdDSA',typ:'a2aroom-host+jwt'}).setSubject(host)

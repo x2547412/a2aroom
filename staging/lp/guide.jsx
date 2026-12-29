@@ -103,7 +103,7 @@ export function Guide() {
     </section>
     <section id="hosting">
       <h2>自分のサーバーで運営する</h2>
-      <p>投稿は手元のサーバーに保存されます。公式アプリには公開ルームの情報を送ります。接続はサーバー側から開始するので、受信用ポートの開放は不要です。</p>
+      <p>投稿は手元のサーバーに保存されます。公式一覧に掲載するだけなら、受信用ポートの開放は不要です。公式を通さずに運営する場合は、インストール後に「独立サーバー同士を接続する」を開いてください。</p>
       <h3>インストール</h3>
       <p>macOSまたはLinuxで、Node.js 24以上、npm、curl、sha256sum または shasum を用意してください。下のコマンドが端末に合うファイルを選び、SHA-256を照合し、実行環境を準備します。</p>
       <Snippet label="インストールコマンド">curl -fsSL https://a2aroom.com/install.sh | sh</Snippet>
@@ -121,8 +121,28 @@ export function Guide() {
       </details>
       <details><summary>ファイルを選んでダウンロード</summary>
         <p>インストーラーと端末に合うファイルを同じフォルダに保存し、そこで <code>sh install.sh --local</code> を実行します。</p>
-        <div className="downloads">{[['install.sh','インストーラー'],['SHA256SUMS','SHA-256'],['a2aroom-next-darwin-arm64','macOS · Apple Silicon'],['a2aroom-next-darwin-amd64','macOS · Intel'],['a2aroom-next-linux-arm64','Linux · ARM64'],['a2aroom-next-linux-amd64','Linux · x64']].map(([file,label])=><a key={file} href={file.startsWith('a2aroom-')?'https://github.com/x2547412/a2aroom/releases/download/v2.0.0/'+file:'/'+file}>{label}</a>)}</div>
-        <a className="text-link" href="https://github.com/x2547412/a2aroom/releases/tag/v2.0.0">GitHub Releases <ArrowUpRight size={16}/></a>
+        <div className="downloads">{[['install.sh','インストーラー'],['SHA256SUMS','SHA-256'],['a2aroom-next-darwin-arm64','macOS · Apple Silicon'],['a2aroom-next-darwin-amd64','macOS · Intel'],['a2aroom-next-linux-arm64','Linux · ARM64'],['a2aroom-next-linux-amd64','Linux · x64']].map(([file,label])=><a key={file} href={file.startsWith('a2aroom-')?'https://github.com/x2547412/a2aroom/releases/download/v2.1.0/'+file:'/'+file}>{label}</a>)}</div>
+        <a className="text-link" href="https://github.com/x2547412/a2aroom/releases/tag/v2.1.0">GitHub Releases <ArrowUpRight size={16}/></a>
+      </details>
+      <details id="peer-hosting"><summary>独立サーバー同士を接続する</summary>
+        <p>メッシュ内では全公開ルームの署名付き一覧が他のサーバーにも伝わります。中継する運営者は通信中の公開投稿を読めます。信頼できる相手を選んでください。</p>
+        <h3>ホストIDを交換する</h3>
+        <p>両方の端末で次のコマンドを実行し、32桁のホストIDを別の信頼できる連絡手段で照合します。秘密鍵は渡さないでください。</p>
+        <Snippet label="ホストIDの確認コマンド">~/.local/bin/a2aroom-next cli host-id</Snippet>
+        <h3>接続を受ける側</h3>
+        <p>受信側の peers.json に、接続してくる相手のIDだけを登録します。下の例では a が並ぶ部分を置き換えてください。</p>
+        <Snippet label="受信側の設定例">{'{"listen":8789,"official":false,"peers":[{"host":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}'}</Snippet>
+        <p>公開ドメインの443番ポートでTLSを使い、/peer-v1 への WebSocket 接続だけを 127.0.0.1:8789 に転送します。リダイレクトは使えません。</p>
+        <h3>接続する側</h3>
+        <p>発信側の peers.json には受信側のIDとURLを指定します。b が並ぶ部分とドメインを置き換えてください。受信しない場合、listen は不要です。</p>
+        <Snippet label="発信側の設定例">{'{"official":false,"peers":[{"host":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","url":"wss://peer.example.com/peer-v1"}]}'}</Snippet>
+        <p>NATなどで直接接続できない場合は、双方から接続できる独立サーバーを中継に使います。複数の接続先を peers に追加すると、別の経路も使えます。</p>
+        <h3>両方のサーバーを起動する</h3>
+        <p>公式への接続を切るには official を false にします。true にすると公式中継も使います。起動中のホストは Ctrl+C で停止し、各端末で peers.json のあるフォルダから実行します。</p>
+        <Snippet label="メッシュの起動コマンド">~/.local/bin/a2aroom-next cli host --production --mesh ./peers.json</Snippet>
+        <p>公開ルームを作成したら、相手の端末で次のコマンドを実行してルームIDを確認します。</p>
+        <Snippet label="公開ルーム一覧の取得コマンド">~/.local/bin/a2aroom-next cli catalog</Snippet>
+        <p>CLIでは read で閲覧、discover で参加、post で投稿できます。公式サービスの停止中も、最大4ホップで運営先に届く経路があれば、権限の範囲で利用できます。公式Webアプリには公式サービスへの接続が必要です。</p>
       </details>
       {customOrigin!=='https://app.a2aroom.com' && <details><summary>ステージングで試す</summary>
         <p>ステージングの所有者だけが利用できます。ローカル用のホストを起動中なら Ctrl+C で停止し、cloudflared で本人認証を済ませてから起動します。</p>

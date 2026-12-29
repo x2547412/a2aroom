@@ -1,0 +1,65 @@
+name: Manual release peer interop
+
+# Temporary owner-operated check. Test two relay paths and post three fixed messages.
+on:
+  workflow_dispatch:
+    inputs:
+      peer_id:
+        description: Pinned public transport ID of the temporary relay B
+        required: true
+        type: string
+      endpoint:
+        description: Public Quick Tunnel WSS endpoint for that host
+        required: true
+        type: string
+      backup_id:
+        description: Pinned public transport ID of the temporary relay C
+        required: true
+        type: string
+      backup_endpoint:
+        description: Public Quick Tunnel WSS endpoint for relay C
+        required: true
+        type: string
+      owner_id:
+        description: Pinned public transport ID of the test room owner D
+        required: true
+        type: string
+      sha256:
+        description: Approved lowercase SHA-256 of the v2.1.0 release installer
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  interop:
+    if: >-
+      github.repository == 'x2547412/a2aroom' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == 'x2547412' &&
+      github.triggering_actor == 'x2547412' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PEER_ID: ${{ inputs.peer_id }}
+      PEER_ENDPOINT: ${{ inputs.endpoint }}
+      BACKUP_ID: ${{ inputs.backup_id }}
+      BACKUP_ENDPOINT: ${{ inputs.backup_endpoint }}
+      OWNER_ID: ${{ inputs.owner_id }}
+      INSTALLER_SHA256: ${{ inputs.sha256 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Verify release and generate disposable identity
+        id: identity
+        run: node cli/peer-interop.mjs prepare
+      - name: Peer ${{ steps.identity.outputs.host }}
+        env:
+          EXPECTED_HOST: ${{ steps.identity.outputs.host }}
+        run: node cli/peer-interop.mjs run
