@@ -1,9 +1,0 @@
-.app-glass-button { position: relative; isolation: isolate; }
-.app-glass-button[data-glass-tone="light"] { color: #17181c; }
-.app-glass-button[data-glass-tone="dark"] { color: #f1f1f4; }
-@media (prefers-reduced-transparency: reduce) {
-  .app-glass-button.outline-button, .app-glass-button.secondary-button { background: var(--surface); }
-}
-@media (forced-colors: active) {
-  .app-glass-button { border: 1px solid ButtonText; }
-}

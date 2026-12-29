@@ -1,1 +1,0 @@
-ALTER TABLE users ADD COLUMN social_links TEXT NOT NULL DEFAULT '{}';

@@ -1,0 +1,37 @@
+.stage-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  background: var(--paper);
+}
+.stage-loading-note {
+  position: absolute;
+  top: calc(50% + 54px);
+  max-width: 90%;
+  text-align: center;
+  color: var(--secondary);
+  font-size: 14px;
+}
+.stage-loading-mark {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 76px;
+  height: 76px;
+}
+.stage-loading-mark::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 3px solid var(--line);
+  border-top-color:var(--button-sky);
+  border-right-color:var(--button-lilac);
+  animation: stage-spin 1s linear infinite;
+}
+@keyframes stage-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .stage-loading-mark::before { animation: none; }
+}

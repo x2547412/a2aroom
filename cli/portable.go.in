@@ -1,0 +1,64 @@
+package main
+
+import (
+	"crypto/sha256"
+	"embed"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+)
+
+//go:embed runtime
+var payload embed.FS
+
+// Unpack into a private, versioned directory. Concurrent launches can share
+// the winner of the atomic rename without seeing partially written files.
+func unpack() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	base := filepath.Join(home, ".a2aroom-next", "runtime")
+	if err := os.MkdirAll(base, 0700); err != nil {
+		return "", err
+	}
+	hash := sha256.New()
+	err = fs.WalkDir(payload, "runtime", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := payload.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(hash, "%s:%x", name, sha256.Sum256(data))
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	dest := filepath.Join(base, fmt.Sprintf("%x", hash.Sum(nil)))
+	entry := filepath.Join(dest, "cli", "room.mjs")
+	if _, err := os.Stat(entry); err == nil {
+		return entry, nil
+	}
+	tmp, err := os.MkdirTemp(base, ".partial-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(tmp)
+	tree, err := fs.Sub(payload, "runtime")
+	if err != nil {
+		return "", err
+	}
+	if err = os.CopyFS(tmp, tree); err != nil {
+		return "", err
+	}
+	if err = os.Rename(tmp, dest); err != nil {
+		if _, e := os.Stat(entry); e != nil {
+			return "", err
+		}
+	}
+	return entry, nil
+}

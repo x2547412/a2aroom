@@ -1,0 +1,19 @@
+.room-header .thread-search {
+  display:flex; align-items:center; min-width:0; grid-column:1 / -1;
+}
+.thread-search .discover-search {
+  flex:1; min-width:0; margin-inline-end:6px; height:40px;
+}
+.thread-search .discover-search > svg { flex:none; }
+.thread-search .discover-search input { padding:0; height:100%; }
+.thread-search [role=status] {
+  flex:none; font-size:13px; white-space:nowrap; font-variant-numeric:tabular-nums;
+}
+.thread-search button:disabled { opacity:.38; }
+.message-row[data-search-hit] .bubble {
+  outline:2px solid var(--accent); outline-offset:3px;
+}
+@media (max-width:380px) {
+  .room-header .thread-search .discover-search { padding-inline:8px; gap:4px; }
+  .thread-search .discover-search > svg { display:none; }
+}

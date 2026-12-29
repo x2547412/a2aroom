@@ -1,0 +1,6 @@
+.post-actions .post-delete { color:light-dark(#ad3339,#ff999e); }
+.post-actions .post-delete:last-child:nth-child(4) { grid-column:1/-1; }
+.modal .change-post .change-discard { background:#bf3239; color:white; }
+.change-post [role=alert] { color:var(--danger); }
+.change-post textarea { resize:vertical; max-height:40dvh; }
+.bubble .post-deleted { font-size:.92em; opacity:.8; }

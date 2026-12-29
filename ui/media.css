@@ -1,0 +1,19 @@
+.chat-add label small { text-align:center; text-wrap:balance; }
+.composer .media-draft { padding:6px 10px; background:var(--surface); border-radius:14px; }
+.media-draft ul { display:grid; margin:0; padding:0; list-style:none; max-height:min(210px,22dvh); overflow:auto; }
+.media-draft .media-item { grid-template-columns:44px minmax(0,1fr) 40px; gap:10px; align-items:center; padding:5px 0; text-decoration:none; }
+.media-draft .media-item + .media-item { border-top:1px solid var(--line); }
+.media-draft .media-item img { object-fit:cover; width:44px; height:44px; }
+.media-draft .media-item > svg { margin:auto; color:var(--secondary); }
+.media-draft .media-item > span { display:grid; gap:2px; }
+.media-draft .media-item > span > span { text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+.media-draft .media-item button { width:40px; height:40px; }
+.media-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.media-message { display:grid; min-width:0; gap:10px; }
+.media-received.chat-file { text-decoration:none; overflow-wrap:anywhere; white-space:normal; }
+.media-message .media-received :is(img,video) { width:100%; max-width:min(300px,58vw); max-height:36dvh; border-radius:10px; object-fit:contain; }
+.media-received :is(a,button) { display:flex; flex-wrap:wrap; align-items:center; gap:6px; color:inherit; font-size:14px; text-align:start; min-height:36px; width:100%; text-decoration:none; }
+.media-received [dir=auto] { min-width:0; flex:1 1 auto; max-width:min(230px,45vw); }
+.media-received small { font-size:12px; color:inherit; opacity:.78; }
+.media-received button:disabled { color:inherit; opacity:.8; }
+.media-received button > span:last-child { font-size:12px; font-weight:550; }

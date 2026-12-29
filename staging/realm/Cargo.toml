@@ -1,0 +1,17 @@
+[package]
+name="stage_realm"
+version="0.1.0"
+edition="2021"
+[lib]
+crate-type=["cdylib"]
+[dependencies]
+wasm-bindgen="=0.2.130"
+rand_chacha="0.3"
+serde={version="1",features=["derive"]}
+juicebox_marshalling={path="../../build/juicebox-2e0f544e3fd0bd0997a034f73c8efb6fade3690c/rust/marshalling"}
+juicebox_oprf={path="../../build/juicebox-2e0f544e3fd0bd0997a034f73c8efb6fade3690c/rust/oprf"}
+juicebox_realm_api={path="../../build/juicebox-2e0f544e3fd0bd0997a034f73c8efb6fade3690c/rust/realm/api"}
+[profile.release]
+lto=true
+opt-level="s"
+panic="abort"

@@ -1,0 +1,36 @@
+@import '../ui/brand-buttons.css';
+@import '../ui/parity/loading.css';
+
+/* Fallbacks when app.css is unavailable. */
+:root { color-scheme: light dark; }
+.boot {
+  background: var(--paper, light-dark(#fff, #121316));
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+}
+.boot .stage-loading-mark { --line: light-dark(#e7e7ec, #33353e); }
+.boot .stage-loading-note { color: var(--secondary, light-dark(#4d5058, #c8c9d2)); }
+.boot p { margin: 0 0 16px; }
+.boot .primary-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 8px 17px;
+  border-radius: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  background: var(--button-brand);
+  color: var(--button-ink);
+  box-shadow: var(--button-sheen);
+  text-decoration: none;
+}
+.boot.failed .stage-loading-mark::before { animation: none; }
+.boot:not(.failed) .stage-loading-note, .boot .timeout { display:none; }
+.boot-slow .boot:not(.failed) :is(.stage-loading-note,.timeout),
+.boot-error .boot:not(.failed) .stage-loading-note { display:block; }
+.boot-slow:not(.boot-error) .boot:not(.failed) [role="alert"],
+.boot-error .boot:not(.failed) .timeout { display:none; }
+.boot .primary-button { border:0; cursor:pointer; }
+.boot-caption { position:absolute; top:calc(50% + 54px); font-size:14px; color:var(--secondary,light-dark(#4d5058,#c8c9d2)); }
+:is(.boot-slow,.boot-error,.failed) .boot-caption { display:none; }

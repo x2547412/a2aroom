@@ -1,0 +1,20 @@
+.message-row {
+  display:flex; align-items:flex-start; gap:9px; margin:0 0 14px;
+  color:var(--ink,#f4f5f8); text-align:left;
+}
+.message-row.own { justify-content:flex-end; }
+.message-row .message-content { display:flex; flex-direction:column; align-items:flex-start; min-width:0; max-width:min(78%,500px); }
+.message-row.own .message-content { align-items:flex-end; }
+.message-row .chat-face {
+  display:grid; place-items:center; flex:none; width:30px; height:30px; border-radius:50%;
+  color:var(--ink,#f4f5f8);
+}
+.message-row .message-author { margin:0 5px 4px; font-size:12px; line-height:1.45; color:var(--ink,#f4f5f8); overflow-wrap:anywhere; }
+.message-row .message-author strong { font-weight:550; }
+.message-row .bubble {
+  max-width:100%; box-sizing:border-box; padding:10px 14px; border-radius:8px 17px 17px 17px;
+  background:var(--fill,#292b33); white-space:pre-wrap; overflow-wrap:anywhere;
+  font:15px/1.55 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;
+}
+.message-row.own .bubble { background:var(--outgoing,#74c2ee); color:var(--on-outgoing,#10354c); border-radius:17px 8px 17px 17px; }
+.message-row .bubble.sticker-bubble { padding:0; background:transparent; }

@@ -1,0 +1,53 @@
+.plan {
+  display: block;
+  width: 100%;
+  color: #b8c1d9;
+}
+.plan rect {
+  stroke: #444857;
+  fill: #21232c;
+}
+.plan text {
+  text-anchor: middle;
+  font:
+    600 18px -apple-system,
+    sans-serif;
+  fill: #f0f3ff;
+}
+.plan .hint {
+  font-size: 14px;
+  font-weight: 400;
+  fill: #c4c6d4;
+}
+.plan .wire {
+  fill: #9bd6ff;
+  font-size: 16px;
+}
+.plan .host {
+  color: #99ddff;
+}
+.plan .host rect {
+  stroke: #80caff;
+  fill: #20324b;
+}
+.plan .central {
+  color: #b5aafb;
+}
+.plan .central rect {
+  stroke: #8277b3;
+  fill: #27253c;
+}
+.plan .lookup {
+  stroke: #b1a7ff;
+}
+.plan.off .lookup {
+  stroke: #585964;
+  stroke-dasharray: 3 12;
+}
+.plan.off .central {
+  color: #ffba89;
+}
+.plan.off .central rect {
+  fill: #312826;
+  stroke: #ba8264;
+}

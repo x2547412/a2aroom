@@ -19,3 +19,16 @@ output/
 *.pem
 *.key
 .DS_Store
+
+!ui/dist/
+ui/dist/*
+!ui/dist/index.html
+!ui/dist/preview.html
+ui/official/app.js
+ui/official/app.css
+staging/ui-dist/
+staging/assets.json
+**/target/
+build/
+a2aroom-next
+/node_modules

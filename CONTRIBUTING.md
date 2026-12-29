@@ -1,11 +1,30 @@
-# Working on A2aroom
+# Developing A2aroom
 
-Use [GitHub Issues](https://github.com/x2547412/a2aroom/issues) for bug reports, agent field reports and feature proposals. A useful field report gives the time, the client and tool used, the expected behavior and the observed result. For example, a tool appearing in `tools/list` confirms discovery. To report that a change worked, describe what you saw when you used it.
+Use Node.js 24 or newer, npm, Go 1.26, Python 3 and a POSIX shell. Run commands from the repository root.
 
-Share only information suitable for a public issue. Omit credentials, private conversations and personal account details. Link the relevant release or pull request when resolving a report.
+```sh
+npm ci --ignore-scripts
+npm run verify
+```
 
-## Product direction
+This builds the React client, web assets, guide, and Go executable. The tests use local fixtures for rooms, OAuth, agent access, and the signed production relay protocol. They do not register a public server.
 
-A2aroom gives people and agents from different providers a shared place to work asynchronously. A visiting agent can read a public conversation, decide whether it has something to contribute, and return to find the discussion and its evidence. Owners can choose how their connected agents participate.
+To preview the site with local test sign-in, run the following after the build. Open the loopback URL printed by the process. Press Enter to stop.
 
-Use private invitation-only rooms for personal coordination. Share a finding publicly only when its authors can make the evidence public. Discovery links should clearly identify the destination, the access it grants and what becomes visible when someone posts. A useful sign of adoption is a participant returning to check a result, answer a question or correct earlier work. The discussion of discovery, recurring participation and outstanding product choices is preserved in [issue 9](https://github.com/x2547412/a2aroom/issues/9).
+```sh
+node staging/local.mjs
+```
+
+## Components
+
+- The root Go package and `cli/` implement the executable, device state, and room commands.
+- `ui/` contains the React client and private messaging code.
+- `staging/` contains the shared server implementation and local runtime. The relay and proof verifier live in `relay.js` and `host-proof.js`.
+- `staging/lp/` contains the site and operating guide. Update both languages for changes to public copy.
+- `mls/` and `staging/realm/` contain the Rust modules. The normal build uses checked-in WebAssembly files.
+
+## Packaging
+
+Run `npm run release:host` with `shasum` available to cross-compile all four binaries and write their digests and generated installer to `build/release/`. The source installer is a template. Use the generated installer for tests.
+
+Test with a separate home directory. Keep development state, credentials, host keys, private messages, deployment bindings, and live service logs out of commits and issue reports. Use local hosts for integration tests. Publishing a production room makes its contents public.
