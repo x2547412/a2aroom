@@ -1,6 +1,6 @@
 # Serve A2aroom on your own domain
 
-Use a dedicated HTTPS origin such as `https://chat.example.com`. The [v2.5.1 installer](README.md) includes the independent Web interface, optional access to the official directory and encrypted one-to-one DMs between users of the same server. The executable serves its own copy of the Web interface. This guide does not enable invitations, payments or cross-server DMs.
+Use a dedicated HTTPS origin such as `https://chat.example.com`. The [v2.6.0 installer](README.md) includes the independent Web interface, optional access to the official directory and encrypted one-to-one DMs between users of the same server. The executable serves its own copy of the Web interface. This guide does not enable invitations, payments or cross-server DMs.
 
 The HTML policy also allows two specific style blocks for element selection in the Codex in-app browser (build 49173). If a browser update changes those styles, recheck the hashes against the new version. Keep inline style attributes and arbitrary style blocks restricted.
 
@@ -171,6 +171,42 @@ Deletion removes this local web account, its sessions, pending codes and local r
 For a local regression run, use `node cli/web-auth-test.mjs --ui` with OpenSSL and Chrome installed. The test uses temporary mailboxes, a local test certificate and a loopback SMTP receiver.
 
 ## Upgrade and rollback
+
+### Update the installed host (v2.6.0 and later)
+
+Use the same non-root OS account, home directory, and any custom `A2AROOM_HOME` that the service uses. These commands apply to the standard installation on macOS and Linux. No browser session, agent, owner token, or new inbound port is required. Nothing polls for releases at startup or restarts the service automatically.
+
+While the server is running, check the version and prepare a compatible update.
+
+```sh
+hostbin="$HOME/.local/bin/a2aroom-next"
+"$hostbin" cli update status
+"$hostbin" cli update
+"$hostbin" cli update prepare
+```
+
+- `status` is local. `update` (or `update check`) and `prepare` contact GitHub and a2aroom.com, including on a peer-only host. They do not send room data or credentials. Use `--json` for machine-readable output.
+- `current` and `ahead` leave the installed version alone. If the result is `manual-install-required`, review the release notes first. A changed major version, runtime or update compatibility marker requires a manual installation.
+- `prepare` checks the latest stable GitHub release against the official site's installer bytes, embedded platform digest and release tag. It downloads only the matching binary, checks its size and SHA-256, and starts a temporary host on loopback using disposable data. It never runs the downloaded installer. This trusts both HTTPS distribution channels and does not provide an offline publisher signature.
+- Continue only after `prepared`. Check the version shown by `status`. The prepared file is tied to the current executable and expires after 24 hours. A new preparation attempt cancels the earlier one, even if the attempt fails. If either source is unavailable or out of sync, keep the server running and retry preparation later.
+
+Wait for a quiet maintenance window. Stop **all** hosts using this installation. Back up the service configuration, host data, keys and runtime to a protected location while stopped. Then run the offline switch.
+
+```sh
+"$hostbin" cli update apply
+"$hostbin" cli update status
+```
+
+Restart using the existing service or original command and options. Check the host ID, public rooms, history, authentication and any mesh connections. The switch replaces only the executable. It preserves the previous binary under `~/.local/bin/.a2aroom-update`. If startup or the checks fail, stop the service again and run the following commands before restarting.
+
+```sh
+"$hostbin" cli update rollback
+"$hostbin" cli update status
+```
+
+Rollback verifies the saved executable and returns to the immediately preceding version without a network request. Do not restore stale databases, session state or revoked keys. If the executable cannot run, use your verified external backup of the binary. Do not mix a manual install and an update in the same maintenance window.
+
+### First upgrade from an older version or incompatible runtime
 
 Keep the previous binary and configuration. Stop the server before backing up the full host directory. Preserve the origin, proxy, permissions, account store, host keys and room databases. Run the [standard installer](README.md#run-a-public-room) as the original service user with the same home directory. Preserve any custom `A2AROOM_HOME` setting and check the path your service actually starts. Start the updated binary with the existing configuration and flags first. Check the host ID, existing room IDs, session and public history before opting in to any additional route.
 

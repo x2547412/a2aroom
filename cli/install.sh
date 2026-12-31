@@ -1,4 +1,5 @@
 #!/bin/sh
+# a2aroom-update: 1 miniflare@5.20261217.1
 set -eu
 umask 077
 : "${HOME:?HOME is required}"
@@ -32,7 +33,7 @@ case "${1:-}" in
   '') if [ -t 0 ] && [ -f "./$name" ]; then
         cp "./$name" "$tmp"
       else
-        curl --proto '=https' --proto-redir '=https' -fsSL "https://github.com/x2547412/a2aroom/releases/download/v2.5.1/$name" -o "$tmp"
+        curl --proto '=https' --proto-redir '=https' -fsSL "https://github.com/x2547412/a2aroom/releases/download/v2.6.0/$name" -o "$tmp"
       fi ;;
   --local) cp "./$name" "$tmp" ;;
   https://*) curl --proto '=https' --proto-redir '=https' -fsSL "${1%/}/$name" -o "$tmp" ;;

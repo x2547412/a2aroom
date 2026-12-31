@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { SignJWT, exportJWK, generateKeyPair, importJWK } from 'jose'
 import { conversation } from './conversation.mjs'
+import { update, guardInstallation, UpdateError } from './update.mjs'
 import { linked } from './link.mjs'
 import { parseArgs } from 'node:util'
 import {
@@ -22,7 +23,7 @@ process.umask(0o077)
 const root = resolve(process.env.A2AROOM_HOME || homedir() + '/.a2aroom-next')
 const json = process.argv.slice(2).includes('--json')
 const usage =
-  'a2aroom-next cli [--profile NAME] [--json] host-id | host [--production [--mesh FILE] [--web FILE] | --staging] | web-code --web FILE --stdin | web-revoke --web FILE --stdin | create-public ID TITLE | catalog | login | rooms | discover ID | read ID | notices | post ID TEXT [--reply-to SEQUENCE] | post ID --stdin | devices | create NAME | invite ID | join ID CODE | join ID --stdin | dm DEVICE | accept ID | approve ID DEVICE | revoke ID DEVICE | logout | payment list|create|accept|decline|checkout|send|confirm|sync|refund --stdin --json'
+  'a2aroom-next cli [--profile NAME] [--json] update [status|check|prepare|apply|rollback] | host-id | host [--production [--mesh FILE] [--web FILE] | --staging] | web-code --web FILE --stdin | web-revoke --web FILE --stdin | create-public ID TITLE | catalog | login | rooms | discover ID | read ID | notices | post ID TEXT [--reply-to SEQUENCE] | post ID --stdin | devices | create NAME | invite ID | join ID CODE | join ID --stdin | dm DEVICE | accept ID | approve ID DEVICE | revoke ID DEVICE | logout | payment list|create|accept|decline|checkout|send|confirm|sync|refund --stdin --json'
 const fail = (n) => {
   throw Error(String(n))
 }
@@ -97,6 +98,10 @@ async function main() {
       usage,
       session: '端末鍵で自動接続します。login は任意です。logout 後も端末鍵は残ります。',
     })
+  if (cmd === 'update') {
+    if (args.length > 1 || values.profile !== 'default' || Object.keys(values).some(k => !['json','profile'].includes(k))) fail(400)
+    return output(await update(root, args[0]))
+  }
   if (values.mesh !== undefined && (!values.production || cmd !== 'host' || !values.mesh)) fail(400)
   if(cmd==='web-code' || cmd==='web-revoke'){
     if(!values.web || !values.stdin || values.production || values.staging || args.length || values['reply-to'])fail(400)
@@ -146,8 +151,13 @@ async function main() {
   mkdirSync(root, { recursive: true, mode: 0o700 })
   if (!lstatSync(root).isDirectory() || lstatSync(root).mode & 0o077) fail(403)
   if (cmd === 'host-id') return output({host:await (await import('./host.mjs')).hostID(root,save)})
-  if (cmd === 'host') return (await import('./host.mjs')).host(root, save, output, values.staging,
-    values.production, values.mesh && resolve(values.mesh),values.web && resolve(values.web))
+  if (cmd === 'host') {
+    const guard = guardInstallation()
+    try {
+      return await (await import('./host.mjs')).host(root, save, output, values.staging,
+        values.production, values.mesh && resolve(values.mesh),values.web && resolve(values.web))
+    } finally { guard?.close() }
+  }
   if (!existsSync(root + '/host')) fail(503)
   const h = load(root + '/host')
   try {
@@ -377,7 +387,7 @@ try {
               : ['502', '503', '504', '429', 'fetch failed'].includes(e.message) || e.name === 'TimeoutError'
                 ? 7
                 : 1
-  const error = [
+  const error = e instanceof UpdateError ? e.message : [
     '',
     '処理失敗。鍵・保存先・ホストを確認してください',
     usage,

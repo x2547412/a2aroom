@@ -7,7 +7,20 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 )
+
+// The host and updater check this identity after acquiring their shared or
+// exclusive installation lock. A launcher already unpacking during a switch
+// must not subsequently pair the old Node code with a different Go child.
+func identifyLauncher(exe string) error {
+	info, err := os.Stat(exe)
+	if err != nil {
+		return err
+	}
+	stat := info.Sys().(*syscall.Stat_t)
+	return os.Setenv("A2AROOM_CLI_FILE_ID", fmt.Sprintf("%d:%d", stat.Dev, stat.Ino))
+}
 
 //go:embed runtime
 var payload embed.FS

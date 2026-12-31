@@ -16,6 +16,7 @@
     "test": "npm run test:staging && node staging/production-relay-test.mjs && npm run test:peers",
     "verify": "npm run build && npm test",
     "release:host": "RELEASE_DIR=\"$PWD/build/release\" sh cli/build-release.sh",
+    "test:update": "node cli/update-source-test.mjs && node cli/update-package-test.mjs",
     "test:peers": "node cli/peer-wire-test.mjs && node cli/peer-mesh-test.mjs"
   },
   "dependencies": {

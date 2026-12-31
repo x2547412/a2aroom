@@ -23,7 +23,7 @@ cp cli/portable.go.in "$src/portable.go"
 sed -e '/"path\/filepath"/d' -e '/node, err := exec.LookPath/i\
         if len(os.Args)>2 && os.Args[2]=="export-package" { if err:=exportPackage(os.Args[3:]);err!=nil{log.Fatal(err)};return }
 ' -e '/entry := filepath.Join/c\
-        entry, err := unpack(); if err != nil { log.Fatal(err) }; os.Setenv("A2AROOM_CLI_EXE", exe)
+        if err := identifyLauncher(exe); err != nil { log.Fatal(err) }; entry, err := unpack(); if err != nil { log.Fatal(err) }; os.Setenv("A2AROOM_CLI_EXE", exe)
 ' main.go > "$src/main.go"
 grep -q 'exportPackage(' "$src/main.go"
 grep -q 'unpack()' "$src/main.go"
