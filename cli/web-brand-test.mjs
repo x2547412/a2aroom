@@ -1,6 +1,7 @@
 // Run after npm run build:host-web. Synthetic data, loopback HTTP and no DNS.
 import assert from 'node:assert/strict'
 import {once} from 'node:events'
+import {createHash} from 'node:crypto'
 import {chmodSync,linkSync,mkdtempSync,readFileSync,rmSync,symlinkSync,unlinkSync,writeFileSync} from 'node:fs'
 import {createServer,request} from 'node:http'
 import {tmpdir} from 'node:os'
@@ -137,7 +138,15 @@ try {
     const page=await ask('/')
     assert.equal(page.status,200)
     assert.equal(page.body.toString(),current===cfg?html:plain.html)
+    // Verify the actual response policy, including the narrower scope of
+    // style-src-elem. A missing GlassStyles hash breaks the mobile navigation.
+    const basePolicy="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'sha256-WP7qEDPMIxTkvrE6rPwrTgl5mDVytHOdUGrtSUVS6iA='; font-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'"
+    const cursor='html, body, body *, #codex-browser-sidebar-comments-root, #codex-browser-sidebar-comments-root * { cursor: none !important; -webkit-user-select: none !important; user-select: none !important; }'
+    const hash=createHash('sha256').update(cursor).digest('base64')
+    const elements="style-src-elem 'self' 'sha256-WP7qEDPMIxTkvrE6rPwrTgl5mDVytHOdUGrtSUVS6iA=' 'sha256-ZzewhgBFITQeUHvM5w6+OEK1cxiNvPd1ERZK8Kga1C8=' 'sha256-"+hash+"'"
+    assert.equal(page.headers['content-security-policy'],basePolicy+'; '+elements)
     const asset=await ask('/brand.png')
+    assert.equal(asset.headers['content-security-policy'],basePolicy)
     assert.equal(asset.status,current===cfg?200:404)
     if(current===cfg) {
       assert.deepEqual(asset.body,logo)
@@ -159,6 +168,7 @@ try {
     assert.equal((await ask('/api/brand',headers,'{}')).status,404)
     const catalog=await ask('/api/list',headers,'{"anonymous":true}')
     assert.equal(catalog.status,200)
+    assert.equal(catalog.headers['content-security-policy'],basePolicy)
     assert.deepEqual(JSON.parse(catalog.body),{host,smtp:false,rooms:[{...room,host,source:'local'}]})
     web.close()
     web=null

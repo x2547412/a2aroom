@@ -1,6 +1,8 @@
 # Serve A2aroom on your own domain
 
-Use a dedicated HTTPS origin such as `https://chat.example.com`. The [v2.5.0 installer](README.md) includes the independent Web interface, optional access to the official directory and encrypted one-to-one DMs between users of the same server. The executable serves its own copy of the Web interface. This guide does not enable invitations, payments or cross-server DMs.
+Use a dedicated HTTPS origin such as `https://chat.example.com`. The [v2.5.1 installer](README.md) includes the independent Web interface, optional access to the official directory and encrypted one-to-one DMs between users of the same server. The executable serves its own copy of the Web interface. This guide does not enable invitations, payments or cross-server DMs.
+
+The HTML policy also allows two specific style blocks for element selection in the Codex in-app browser (build 49173). If a browser update changes those styles, recheck the hashes against the new version. Keep inline style attributes and arbitrary style blocks restricted.
 
 ## Deployment
 

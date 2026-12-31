@@ -23,8 +23,16 @@ const sha=s=>createHash('sha256').update(s).digest('base64url')
 const rawKey=k=>({kty:'OKP',crv:'Ed25519',x:k})
 const validKey=x=>typeof x==='string' && /^[\w-]{43}$/.test(x) && Buffer.from(x,'base64url').toString('base64url')===x
 const cookie='__Host-a2a-web'
-// Pin the shared GlassStyles literal. Do not allow arbitrary inline styles or JS eval.
-const restricted="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'sha256-WP7qEDPMIxTkvrE6rPwrTgl5mDVytHOdUGrtSUVS6iA='; font-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'"
+// Keep the GlassStyles pin in both directives. Only the HTML needs the two
+// additional style elements from the Codex 26.1218.102019 annotation tool.
+// Recheck the overlay and cursor hashes against actual CSP reports on upgrades.
+const sharedStyles="'self' 'sha256-WP7qEDPMIxTkvrE6rPwrTgl5mDVytHOdUGrtSUVS6iA='"
+const restricted="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src " + sharedStyles + "; font-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'"
+const annotationStyles=[
+  "'sha256-ZzewhgBFITQeUHvM5w6+OEK1cxiNvPd1ERZK8Kga1C8='", // overlay
+  "'sha256-OUoShR0c3lqWNHEaHdorwfYnp/0EJHI/7QhTEUtan9w='", // pointer
+]
+const pagePolicy=restricted+"; style-src-elem "+[sharedStyles,...annotationStyles].join(' ')
 const isObject=x=>x && typeof x==='object' && !Array.isArray(x)
 function webSettings(file) {
   const st=lstatSync(file)
@@ -158,6 +166,7 @@ export async function startWeb({root,h,cfg,domains}) {
     const path=req.url
     if(req.method==='GET' && files.has(path)) {
       const [type,bytes]=files.get(path)
+      if(path==='/')res.setHeader('Content-Security-Policy',pagePolicy)
       res.writeHead(200,{'Content-Type':type})
       return res.end(bytes)
     }
