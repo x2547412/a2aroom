@@ -12,6 +12,7 @@ type Props = {
   id?: string;
   name?: string;
   label: string;
+  describedBy?: string;
   options: Readonly<Record<string, string>>;
   value?: string;
   defaultValue?: string;
@@ -25,7 +26,7 @@ type Props = {
   onChange?: (value: string) => void;
 };
 
-export function SelectField({ id, name, label, options, value, defaultValue, required, inlineMenu, placeholder, onChange, triggerClassName, triggerValue, currentPage, onReselect }: Props) {
+export function SelectField({ id, name, label, describedBy, options, value, defaultValue, required, inlineMenu, placeholder, onChange, triggerClassName, triggerValue, currentPage, onReselect }: Props) {
   const custom = useSyncExternalStore(subscribe, () => desktopSelect.matches);
   const entries = Object.entries(options);
   const [localValue, setLocalValue] = useState(defaultValue ?? entries[0]?.[0]);
@@ -38,13 +39,13 @@ export function SelectField({ id, name, label, options, value, defaultValue, req
   }
 
   if (!custom && !inlineMenu) return <span className="room-select-native">
-    <select id={id} name={name} aria-label={label} value={current} required={required} onChange={e => choose(e.currentTarget.value)}>
+    <select id={id} name={name} aria-label={label} aria-describedby={describedBy} value={current} required={required} onChange={e => choose(e.currentTarget.value)}>
       {entries.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
     </select>
   </span>;
 
   return <Select.Root name={name} value={current} onValueChange={choose} required={required}>
-    <Select.Trigger id={id} ref={attachTrigger} aria-label={label} aria-current={currentPage ? 'page' : undefined}
+    <Select.Trigger id={id} ref={attachTrigger} aria-label={label} aria-describedby={describedBy} aria-current={currentPage ? 'page' : undefined}
       className={['room-select-trigger', triggerClassName].filter(Boolean).join(' ')}>
       <Select.Value placeholder={placeholder}>{triggerValue}</Select.Value><Select.Icon asChild><ChevronDown size={16} aria-hidden="true"/></Select.Icon>
     </Select.Trigger>

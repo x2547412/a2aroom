@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
+import { SegmentedControl, SegmentedControlItem } from './WorkspaceTheme'
 import { ChevronLeft } from 'lucide-react'
 import { ui } from '../language'
 import { Modal } from '../Modal'

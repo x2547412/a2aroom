@@ -170,9 +170,9 @@ export function OwnerSettings({ api, owner, device, locked, unlock, confirmRun }
   }
   return <section className="agent-settings viewer-settings">
     <div className="agent-heading">
-      <h2>{title()}</h2>
+      <h2>{ui('エージェントのDM閲覧設定', 'Agent DM viewing settings')}</h2>
       <button type="button" className="agent-add" onClick={locked ? unlock : () => setPair(true)}>
-        {locked ? <><LockKeyhole size={15}/>{ui('PINで開く', 'Unlock with PIN')}</> :
+        {locked ? <><LockKeyhole size={15}/>{ui('PINで設定を開く', 'Unlock settings with PIN')}</> :
           <><Link2 size={16}/>{ui('DMを連携', 'Link DMs')}</>}
       </button>
     </div>

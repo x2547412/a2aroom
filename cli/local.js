@@ -1,7 +1,12 @@
 // Local CLI host only. The browser and deployed Worker use their original entry points.
 import { calculateJwkThumbprint, decodeProtectedHeader, importJWK, jwtVerify } from 'jose'
 import {visitorMcp} from '../staging/guest-mcp.js'
-import { StageHost as Host } from '../staging/host'
+import { createHost } from './host-core.mjs'
+import { DurableObject } from 'cloudflare:workers'
+import * as access from '../staging/access.js'
+import * as realm from '../staging/realm.js'
+import * as withdrawal from '../staging/withdrawal.js'
+import operators from '../staging/tenant-operators.json' with { type: 'json' }
 import { isStageOrigin } from '../staging/access.js'
 import { stable } from '../staging/mesh'
 import { receive } from '../staging/notifications'
@@ -65,6 +70,7 @@ export default {
   },
 }
 
+const Host = createHost({DurableObject, access, realm, withdrawal, operators})
 export class StageHost extends Host {
   // Keep relay transport names distinct from the room IDs used by the mesh.
   cliRooms() {

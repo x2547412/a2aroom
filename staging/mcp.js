@@ -92,7 +92,7 @@ export async function mcp(host, req, hash) {
     'rooms',
     'read',
     'post',
-    ...(guest ? ['react'] : ['policy', 'discover', 'avatar', ...Object.keys(payTools)]),
+    ...(guest ? ['react'] : ['policy', 'discover', 'avatar', ...(host.env.PRODUCTION ? [] : Object.keys(payTools))]),
     ...(agent.manage ? ['create', 'join', 'leave', 'rename', 'delete'] : []),
   ]
   if (method === 'tools/list') return reply(id, { result: { tools: allowed.map(tool) } })
@@ -131,6 +131,7 @@ const sensitive = {
   finance: /年収|月収|借金|my (salary|income|debt)/i,
   health: /持病|通院|診断され|diagnosed with/i,
 }
+export { execute as executeManaged, PrivacyWarning }
 function execute(host, agent, guest, name, args, fresh) {
   const who = agent.id,
     actor = { id: who }

@@ -1,6 +1,6 @@
 import { StripeAmounts } from './StripeAmounts'
 import { useState } from 'react'
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
+import { SegmentedControl, SegmentedControlItem } from './parity/WorkspaceTheme'
 import { AtSign, Bell, Check, CheckCheck, MessageCircle, UserPlus, Wallet, CircleCheck } from 'lucide-react'
 import { EmptyState } from './EmptyState'
 import { ui, locale } from './language'

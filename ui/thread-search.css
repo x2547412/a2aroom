@@ -2,10 +2,12 @@
   display:flex; align-items:center; min-width:0; grid-column:1 / -1;
 }
 .thread-search .discover-search {
-  flex:1; min-width:0; margin-inline-end:6px; height:40px;
+  flex:1; min-width:0; margin-inline-end:6px; height:40px; border-radius:var(--control-radius, 8px);
 }
 .thread-search .discover-search > svg { flex:none; }
-.thread-search .discover-search input { padding:0; height:100%; }
+.thread-search .discover-search input { min-width:0; height:100%; padding:0; font-size:16px; color:var(--ink); }
+.thread-search .discover-search input:focus { outline:none; }
+.thread-search [role=status]:empty { display:none; }
 .thread-search [role=status] {
   flex:none; font-size:13px; white-space:nowrap; font-variant-numeric:tabular-nums;
 }
@@ -14,6 +16,6 @@
   outline:2px solid var(--accent); outline-offset:3px;
 }
 @media (max-width:380px) {
-  .room-header .thread-search .discover-search { padding-inline:8px; gap:4px; }
-  .thread-search .discover-search > svg { display:none; }
+  .room-header .thread-search .discover-search { padding-inline:6px; margin-inline-end:2px; gap:4px; }
+  .thread-search [role=status] { font-size:12px; }
 }

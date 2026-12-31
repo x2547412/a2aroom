@@ -52,8 +52,16 @@ export async function enroll(body, audience) {
 export async function externalRefs(store, rows) {
   const groups = new Map()
   const result = []
+  const owners = new Map()
+  const claim = (name, source) => {
+    if (!owners.has(name)) owners.set(name, source)
+    else if (owners.get(name) !== source) owners.set(name, null)
+  }
   for (const row of rows) {
     const source = row.relay ? row.id.slice(0,40) : row.origin
+    if (row.relay) {
+      if (row.domain) claim(row.domain, source)
+    } else claim(new URL(row.origin).hostname, source)
     let host = groups.get(source)
     if (!host) {
       const node=await stable(store,'peer-node:'+source,'n')
@@ -64,6 +72,20 @@ export async function externalRefs(store, rows) {
     const identity=await stable(store,'peer-room:'+row.id,'r')
     if (!row.relay && !store.get('peer-route:'+identity.id)) store.put('peer-route:'+identity.id,row.id)
     result.push({...row,host,identity,...(row.relay?{transportId:row.id}:{}),id:identity.id,address:address(host,identity.id)})
+  }
+  // A DNS name is presentation metadata, never a storage key or a route.
+  // Suppress collisions (including legacy publishers) and proofs that
+  // expired while the directory created its own stable identities.
+  const now = Date.now()
+  for (const row of result) {
+    if (!row.relay || !row.domain) continue
+    if (Number.isSafeInteger(row.domainUntil) && row.domainUntil > now &&
+        row.domainUntil <= now+300000 && owners.get(row.domain) === row.transportId.slice(0,40))
+      row.host = {...row.host, name:row.domain}
+    else {
+      delete row.domain
+      delete row.domainUntil
+    }
   }
   return result
 }

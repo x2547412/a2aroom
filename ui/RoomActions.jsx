@@ -1,5 +1,6 @@
+import { useMenuAction } from './parity/WorkspaceTheme'
 import { useRef, useState } from 'react'
-import { DropdownMenu } from '@astryxdesign/core/DropdownMenu'
+import { DropdownMenu, IconButton } from '@radix-ui/themes'
 import { Ellipsis, LogOut, Settings2 } from 'lucide-react'
 import { hostName } from './HostPath'
 import { Modal } from './Modal'
@@ -7,6 +8,7 @@ import { GlassButton } from './parity/GlassControls'
 import { ui } from './language'
 
 export function RoomActions({ room, onLeave, onSettings }) {
+  const menu = useMenuAction()
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [busy, setBusy] = useState(false)
   const [leaveError, setLeaveError] = useState('')
@@ -36,11 +38,17 @@ export function RoomActions({ room, onLeave, onSettings }) {
   const label = ui('ルームの操作','Room actions')
   return <>
     {onSettings && onLeave
-      ? <DropdownMenu presentation="popover" alignment="end" menuWidth={200}
-          renderTrigger={props => <button {...props} type="button" className="toolbar-button" aria-label={label}>
-            <Ellipsis size={22}/>
-          </button>}
-          items={[settings, { ...leaveRoom, variant: 'destructive' }]}/>
+      ? <DropdownMenu.Root>
+          <DropdownMenu.Trigger ref={menu.trigger}>
+            <IconButton className="toolbar-button" color="gray" variant="ghost" type="button" aria-label={label}>
+              <Ellipsis size={21}/>
+            </IconButton>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content onCloseAutoFocus={menu.restore} align="end" variant="soft" className="workspace-menu">
+            <DropdownMenu.Item onSelect={menu.select(settings.onClick)}>{settings.icon}{settings.label}</DropdownMenu.Item>
+            <DropdownMenu.Item color="red" onSelect={menu.select(leaveRoom.onClick)}>{leaveRoom.icon}{leaveRoom.label}</DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
       : <button type="button" className="toolbar-button" aria-label={action.label} aria-haspopup="dialog"
           onClick={action.onClick}>
           {action.icon}

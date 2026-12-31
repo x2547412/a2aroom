@@ -1,4 +1,5 @@
 import { verifyHost } from './host-proof.js'
+import { domainVerifier, publicDomain } from './public-domain.js'
 // Production publishers authenticate every connection. Legacy staging connections
 // are admitted only by the Access-protected Worker or the local test entry.
 // One directory object multiplexes outbound host connections. No arbitrary URL forwarding.
@@ -17,18 +18,25 @@ export async function relayRoute(req, env, exp) {
     if (req.method !== 'GET' || req.headers.get('Upgrade')?.toLowerCase() !== 'websocket' || !hostID.test(id))
       return reject(400)
     let verified = {}
-    if (env.PRODUCTION) {
+    // Staging has already passed Access. It may *also* present a host
+    // proof for this exact origin. Invalid signatures cannot fall back.
+    if (env.PRODUCTION || req.headers.has('X-Host-Proof')) {
       let proof
       try { proof = await verifyHost(req,id) } catch { return reject(403) }
       if (await env.FILES.get('relay:block:'+id) !== null) return reject(403)
       const ip = req.headers.get('CF-Connecting-IP') || 'local'
       const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ip))
+      // Only the signed optional hostname may cross this boundary. Client
+      // headers, catalog fields and the legacy staging path have no authority.
+      const domain = publicDomain(proof.domain)
       verified = {
         'X-Connection-ID': proof.jti,
         'X-Proof-Expiry': String(proof.exp),
         'X-Connection-Group': Array.from(new Uint8Array(digest).slice(0,12)).join('-'),
+        ...(domain && { 'X-Host-Domain': domain }),
       }
-      exp = Math.floor(Date.now()/1000)+86400
+      const lifetime = Math.floor(Date.now()/1000)+86400
+      exp = env.PRODUCTION ? lifetime : Math.min(exp,lifetime)
     }
     return directory(env).fetch(
       new Request(url.origin + '/tunnel', {
@@ -75,7 +83,8 @@ export async function attach(store, req) {
   if (store.ctx.getWebSockets(host).some(live)) return reject(409)
   if (store.ctx.getWebSockets().length >= 32) return reject(429)
   const group = req.headers.get('X-Connection-Group')
-  if (store.env.PRODUCTION) {
+  // Only the internal request assembled by relayRoute carries the group.
+  if (store.env.PRODUCTION || group) {
     const now = Date.now()/1000
     const nonce = req.headers.get('X-Connection-ID')
     const until = Number(req.headers.get('X-Proof-Expiry'))
@@ -91,7 +100,8 @@ export async function attach(store, req) {
     sql.exec('INSERT INTO relay_proofs VALUES (?,?,?,?)',host,nonce,until,group)
   }
   const [client, ws] = Object.values(new WebSocketPair())
-  ws.serializeAttachment({ host, exp, group, session: crypto.randomUUID() })
+  const claim = group && publicDomain(req.headers.get('X-Host-Domain'))
+  ws.serializeAttachment({ host, exp, group, session: crypto.randomUUID(), ...(claim && {claim}) })
   store.ctx.acceptWebSocket(ws, [host])
   if ((await store.ctx.storage.getAlarm()) === null)
     await store.ctx.storage.setAlarm(Date.now() + interval(store))
@@ -113,7 +123,68 @@ function listed(store, ws) {
   const snapshot = store.get('relay:' + session)
   return snapshot?.at > Date.now() - interval(store) - 30000 ? snapshot.rows : []
 }
-export const rooms = (store) => store.ctx.getWebSockets().flatMap((ws) => listed(store, ws))
+// Look up names only for accepted, live sessions with a public catalog. Keep
+// the proof on that socket across hibernation, never in room or identity data.
+// Discovery and message delivery must continue during a DNS outage.
+// Refresh on active catalogs only. Leave room for the full 30s cooldown:
+// a recursive resolver can return only the remaining TTL, not an extension.
+function label(store, ws) {
+  const state = ws.deserializeAttachment()
+  const {host, claim, exp, session, domainUntil, retryAt} = state
+  if (!state.group || !claim) return
+  const now = Date.now()
+  const checks = store.domainChecks ??= { verify: domainVerifier(), pending: new Map() }
+  if (checks.pending.has(session)) return checks.pending.get(session)
+  const remaining = domainUntil - now
+  const renew = remaining > 0
+  if (renew && (remaining > 45000 || remaining < 31000)) return
+  if (retryAt > now || checks.pending.size >= 3) return
+  const pending = {...state, retryAt:now+30000}
+  ws.serializeAttachment(pending)
+  const task = checks.verify(host, claim, renew).then(proof => {
+    if (!live(ws) || ws.deserializeAttachment().session !== session) return
+    const until = proof?.name === claim && Number.isSafeInteger(proof.until)
+      ? Math.min(proof.until, exp*1000, now+300000) : 0
+    // Never extend a previous proof on failure, ownership change or a short DNS answer.
+    ws.serializeAttachment({...pending, domainUntil: until > Date.now() ? until : 0})
+  }).catch(() => {
+    // A disconnected socket cannot publish a label. An outstanding deadline
+    // is still checked at read time if the resolver itself is unavailable.
+  }).finally(() => checks.pending.delete(session))
+  checks.pending.set(session, task)
+  store.ctx.waitUntil(task)
+  return task
+}
+
+function snapshot(store, pending) {
+  const rows = []
+  for (const ws of store.ctx.getWebSockets()) {
+    const entries = listed(store, ws)
+    if (!entries.length) continue
+    if (pending) {
+      const task = label(store, ws)
+      if (task) pending.push(task)
+    }
+    const {claim, domainUntil, group} = ws.deserializeAttachment()
+    const stamp = group && claim && domainUntil > Date.now() ? {domain:claim, domainUntil} : null
+    for (const row of entries) rows.push(stamp ? {...row, ...stamp} : row)
+  }
+  return rows
+}
+
+export async function rooms(store) {
+  const pending = []
+  const rows = snapshot(store, pending)
+  if (!pending.length) return rows
+  // Share in-flight checks. Bound the delay for the entire directory, even
+  // if a resolver is slow. Publication and message delivery never wait here.
+  let timer
+  try {
+    await Promise.race([Promise.all(pending), new Promise(done => { timer = setTimeout(done, 800) })])
+  } finally { clearTimeout(timer) }
+  // Re-read live sessions and their current catalogs only after yielding.
+  return snapshot(store)
+}
 export function receive(store, ws, raw) {
   const { host, session } = ws.deserializeAttachment()
   try {
@@ -159,6 +230,7 @@ export function receive(store, ws, raw) {
       const previous=store.get('relay:'+session)
       const burst=previous && at-previous.at<200 ? (previous.burst||0)+1 : 1
       store.put('relay:' + session, { at, rows, burst })
+      if (rows.length) label(store, ws)
       ws.send(
         JSON.stringify({
           action: 'listed',

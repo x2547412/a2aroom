@@ -8,7 +8,7 @@ export async function start(dir, outboundService, cliKey, testBindings = {}, tls
     entryPoints: [cliKey ? 'cli/local.js' : 'staging/local.js'],
     bundle: true,
     write: false,
-    external: ['cloudflare:*', '*.wasm'],
+    external: ['cloudflare:*', '*.wasm', './host-core.mjs'],
     format: 'esm',
   })
   const mf = new Miniflare({
@@ -24,6 +24,7 @@ export async function start(dir, outboundService, cliKey, testBindings = {}, tls
       compatibilityDate: '2026-06-01',
       modules: [
         { type: 'ESModule', path: 'local.js', contents: result.outputFiles[0].text },
+        ...(cliKey ? [{ type: 'ESModule', path: 'host-core.mjs', contents: readFileSync('staging/host-core.mjs','utf8') }] : []),
         {
           type: 'CompiledWasm',
           path: 'realm/pkg/stage_realm_bg.wasm',

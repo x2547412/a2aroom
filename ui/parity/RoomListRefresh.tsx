@@ -45,7 +45,7 @@ export function RoomListRefresh({ reload, refreshing }: { reload: () => Promise<
         loading ||
         scrolled() ||
         event.touches.length !== 1 ||
-        document.querySelector('dialog[open]')
+        document.querySelector('dialog[open],.host-dialog[role=dialog]')
       )
         return
       if (

@@ -1,7 +1,9 @@
 import { PreferenceRow, SecuritySettings, PrivacySettings } from './AccountPreferences'
 import { Withdrawal } from './Withdrawal'
-import {landingOrigin,customOrigin} from '../staging/access.js'
-const production=customOrigin==='https://app.a2aroom.com'
+// Only the official entry uses the official site's guide and staging controls.
+// Server-side authorization remains authoritative for each operation.
+const production=location.origin==='https://app.a2aroom.com'
+const landingOrigin=production ? 'https://a2aroom.com' : 'https://staging.a2aroom.com'
 import { changeControl } from './message-controls'
 import { DMPreview } from './DMPreview'
 import { ProfileDM, finishGuestRequests } from './GuestDM'
@@ -9,7 +11,8 @@ import { RoomMembers } from './RoomMembers'
 import {distinguish,meshLogin} from './mesh'
 import { OverflowText } from './ExploreRoomTitle'
 import { RoomActions } from './RoomActions'
-import { HostPath, HostSelect, RoomDestination, locations, hostName } from './HostPath'
+import { DirectoryBrand } from './DirectoryBrand'
+import { HostPath, HostSelect, HostScope, RoomDestination, RoomVisibility, locations, hostName } from './HostPath'
 import { Notifications, NotificationSettings } from './Notifications'
 import { Payments } from './Payments'
 import { Wallet } from 'lucide-react'
@@ -120,6 +123,19 @@ function normalizeRoute() {
     history.replaceState(history.state, '', '/' + location.search + location.hash)
 }
 
+// Only the primary placement returned by guest-rooms / home identifies the
+// official host. Other local hosts can also be called alpha. Keep API data intact.
+function displayHost(host, primary = host) {
+  return primary?.local === true && primary.name === 'alpha' && primary.id && primary.nodeId &&
+    host?.local === true && host.id === primary.id && host.nodeId === primary.nodeId && host.name === 'alpha'
+    ? { ...host, name: 'a2aroom.com' } : host
+}
+function displayRoom(room, primary) {
+  if (!primary || !room.host || room.origin || room.relay || room.tenant) return room
+  const host = displayHost(room.host, primary)
+  return host === room.host ? room : { ...room, host }
+}
+
 function HostLine({ room }) {
   if (!room.host) return null
   const path = room.host.name
@@ -127,7 +143,7 @@ function HostLine({ room }) {
 }
 
 const roomFilter = () => /^#(rooms|public)\?/.test(location.hash) ? new URLSearchParams(location.hash.split('?')[1]).get('server') || '' : ''
-const filteredRooms = (tab,id) => '#'+tab+'?server=' + encodeURIComponent(id)
+const filteredRooms = (tab,id) => '#'+tab+(id ? '?server='+encodeURIComponent(id) : '')
 
 // A public host can appear before the viewer joins their first room there.
 function publicInventory(hosts, rooms) {
@@ -350,10 +366,10 @@ function publicThread(api, room, path, updatePolicy) {
 }
 
 function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink }) {
-  const { observe, merge } = usePeerStatus()
   const [place,setPlace] = useState(roomFilter)
   const [guestTarget,setGuestTarget] = useState(null)
   const [directory, setRows] = useState(null)
+  const { observe, merge } = usePeerStatus(directory, api)
   const rows = directory?.map(merge)
   const [editing, setEditing] = useState(null)
   const [localHost,setLocalHost]=useState(null)
@@ -382,9 +398,9 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink 
         browserRooms().catch(() => () => null),
       ])
       if (seq !== version.current) return
-      setLocalHost(policy?.host)
+      setLocalHost(displayHost(policy?.host))
       setCanCreate(policy?.enabled === true && !!policy.host?.id)
-      setRows([...local,...peerSnapshot.resolve(remote)].map(room => {
+      setRows([...local.map(r => displayRoom(r, policy?.host)), ...peerSnapshot.resolve(remote)].map(room => {
         const role = membership(room)
         return { ...room, owned: role==='owner', savedGuest: !!role }
       }))
@@ -420,13 +436,13 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink 
     history.pushState({ login: true, join, participant, transfer: !!room?.owned }, '', location.href)
     setLogin(true)
   }
-  const back = (key = place) => {
-    const hash = key ? filteredRooms(tab, key) : '#'+tab
+  const back = (key = place, target = tab) => {
+    const hash = filteredRooms(target,key)
     history.replaceState(null,'','/'+location.search+hash)
     setPlace(key)
     setHash(hash)
     setLogin(false)
-    if (!inRoom) load()
+    if (!inRoom && target !== tab) load()
   }
   useLayoutEffect(() => {
     if (login || rows) onReady(true)
@@ -453,10 +469,10 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink 
     history.pushState({tab}, '', target.address + location.search)
     setHash(target.address)
   }
-  const chooseHost = key => { setQuery(''); back(key) }
-  const path = <HostPath hosts={hosts} rooms={listing.filter(r => !r.offline)} enter={enter} current={room ? room.host.id : scope?.id} api={api} publicOnly room={room} root={()=>{setQuery('');back('')}}
-    choose={chooseHost}/>
-  const shown = (scope ? scope.rows || [...inventory.get(scope.id).rows] : listing)
+  const chooseHost = key => back(key)
+  const path = room && <HostPath hosts={hosts} rooms={listing.filter(r => !r.offline)} enter={enter}
+    room={room} choose={key => { setQuery(''); back(key) }}/>
+  const matches = listing
     .filter(r=>!r.origin || !r.offline)
     .filter((r) =>
       [r.name, r.description, ...r.tags].some((s) => s.toLowerCase().includes(query.trim().toLowerCase())),
@@ -469,10 +485,11 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink 
         ? r.accessLabel
         : r.owned ? 'ゲスト所有' : r.guests ? 'ゲスト参加可' : ui('閲覧のみ', 'Read only'),
     }))
+  const shown = scope ? matches.filter(r => r.host.id === scope.id) : matches
   orderPublicRooms(shown, mine ? 'latest' : sort)
   const startRoom = () => canCreate ? setEditing({ host: localHost }) : ask()
   const header = (
-    <ListHeader brand={path}
+    <ListHeader brand={<DirectoryBrand home={()=>{setQuery('');back('', 'public')}}/>}
       account={<GlassButton flat className="primary-button directory-login" onClick={ask}>
         {ui('ログイン', 'Sign in')}
       </GlassButton>}
@@ -535,12 +552,13 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink 
       <ListShell inbox={mine} nav={nav} header={header}>
         <RoomListRefresh reload={load} refreshing={progress.refreshing} />
         <ListSearch
-          filter={!scope && <HostSelect hosts={hosts} choose={chooseHost} showCounts={tab==='public'}/>}
+          filter={<HostSelect hosts={hosts} host={scope} matches={matches} choose={chooseHost}/>}
           label={ui('ルームを検索', 'Search rooms')}
           placeholder={ui('ルーム名・説明・タグで検索', 'Search name, description or tags')}
           value={query}
           onChange={setQuery}
         />
+        {scope && <HostScope key={scope.id} host={scope} api={api} publicOnly count={shown.length} clear={chooseHost}/>}
         {mine
           ? <header className="page-heading inbox-heading"><h1>{ui('ルーム', 'Rooms')}</h1></header>
           : <PublicSort sort={sort} setSort={setSort} />}
@@ -553,7 +571,7 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink 
             </button>
           </p>
         ) : !shown.length ? (
-          <EmptyRooms tab={mine ? 'rooms' : 'public'} query={query}>
+          <EmptyRooms tab={scope ? 'host' : mine ? 'rooms' : 'public'} query={query}>
             {mine ? <GlassButton className="primary-button" onClick={()=>{location.hash='public'}}>
               {ui('公開ルームを探す','Explore public rooms')}
             </GlassButton> : <GlassButton className="primary-button" onClick={startRoom}>
@@ -583,7 +601,7 @@ export function Stage({ onReady, federation, google, accountClosure, api, sid, s
   const [signedOut, setSignedOut] = useState(false)
   const [home, setHome] = useState(null)
   const [preview, setPreview] = useState(null)
-  const { observe, merge } = usePeerStatus()
+  const { observe, merge } = usePeerStatus(signedOut ? null : home?.remote, api)
   // Remember only directory IDs in this tab. Posting still requires remote authorization.
   const [peerList, setPeerList] = useState(null)
   const joinedPeers = peerList?.ids ?? new Set()
@@ -609,6 +627,7 @@ export function Stage({ onReady, federation, google, accountClosure, api, sid, s
   }
   const resultRows=useRef([])
   const [requestedTab, setTab] = useState(page)
+  const [destination, setDestination] = useState('')
   const [serverId, setServerId] = useState(roomFilter)
   const [id, setId] = useState(null)
   const [drafts, setDrafts] = useState({})
@@ -701,7 +720,12 @@ export function Stage({ onReady, federation, google, accountClosure, api, sid, s
           if(opened && opened.kind!=='public') setTab(opened.kind==='dm' ? 'dm' : 'rooms')
           if(!opened) history.replaceState(null,'','/'+location.search+'#'+page())
         }
-        setHome({ hooks: [], reports: [], inquiries: [], deliveries: [], remote, ...result })
+        const localRoom = r => displayRoom(r, result.host)
+        setHome({ hooks: [], reports: [], inquiries: [], deliveries: [], remote, ...result,
+          rows: result.rows.map(localRoom),
+          hosted: result.hosted?.map(localRoom),
+          invites: result.invites.map(localRoom),
+        })
         refresh((n) => n + 1)
       }
       return result
@@ -867,7 +891,8 @@ export function Stage({ onReady, federation, google, accountClosure, api, sid, s
   const rooms = home.rows.map((r) => ({
     ...r,
     faces: roomFaces(r),
-    preview: r.kind==='dm' ? <DMPreview key={me.id+':'+r.id} room={r} me={me.id} api={api} blocked={profile.blocked}/> : r.preview,
+    preview: r.kind==='dm' ? <DMPreview key={me.id+':'+r.id} room={r} me={me.id} api={api} blocked={profile.blocked}/> : r.host
+      ? <OverflowText name={[hostName(r), r.preview || r.description].filter(Boolean).join(' · ')}/> : r.preview,
     name:
       r.kind === 'dm' ? r.agentHandle ? ui('DM · ','DM · ')+r.agentHandle : (r.guestDM ? 'DM · ゲスト ' : ui('DM · ','DM · ')) + (r.partner || author(r.members.find((m) => m !== (r.self || me.id)) || r.target || r.owner)) : r.name,
     label:
@@ -918,12 +943,12 @@ export function Stage({ onReady, federation, google, accountClosure, api, sid, s
     history.replaceState(null, '', '/' + location.search + '#settings')
     show('settings')
   }
-  function navigate(hash) {
+  function navigate(hash, keepQuery = false) {
     setResumeProfile(null)
     history.replaceState(null,'','/'+location.search+hash)
     setTab(page())
     setServerId(roomFilter())
-    setQuery('')
+    if (!keepQuery) setQuery('')
     setGuest(null)
     setId(null)
     sessionStorage.removeItem(sid + '.room')
@@ -1001,11 +1026,13 @@ export function Stage({ onReady, federation, google, accountClosure, api, sid, s
     })
   }
   function creationHost() {
-    const selected=servers.get(serverId)
-    return kind==='public' && selected?.local ? selected : home.host
+    // Exploring another host never changes the destination of a write.
+    return kind==='public' && destination ? destinations.find(h => h.id===destination) || home.host : home.host
   }
   async function create(data) {
-    const body = { ...data, kind, host: creationHost().id }
+    const target = creationHost()
+    if (kind==='public' && destination && target.id !== destination) throw Error('403')
+    const body = { ...data, kind, host: target.id }
     const rid = await (kind==='dm' ? beginDM(api,me.id,body) : api('create',body)).catch(error => {
       if (kind === 'dm' && ['400', '404'].includes(error.message))
         throw Error('相手のアカウントが見つかりません。ハンドルまたは住所を確認してください。')
@@ -1051,48 +1078,50 @@ export function Stage({ onReady, federation, google, accountClosure, api, sid, s
   const roomUnread=rooms.reduce((sum,r)=>r.kind==='dm'?sum:sum+(r.unread||0),0)
   const dmUnread=home.unlocked ? rooms.reduce((sum,r)=>r.kind==='dm'?sum+(r.unread||0):sum,0) : 0
   const nav = <NavigationPlacement current={tab} roomUnread={roomUnread} dmUnread={dmUnread} readingRoom={!!room} />
-  const servers = serverInventory(rooms.filter(r=>r.kind!=='dm'), home.hosted,home.host)
+  const servers = serverInventory(rooms.filter(r=>r.kind!=='dm'), home.hosted,displayHost(home.host))
   for (const h of home.managed || []) if (!servers.has(h.id)) servers.set(h.id,{...h,rows:new Map()})
+  const destinations = [displayHost(home.host), ...(home.managed || []).filter(h => h.local && h.id!==home.host.id)]
   const remoteChoices = tab==='public' ? remoteRooms : remoteRooms.filter(r=>joinedPeers.has(r.id) || r.id===external?.id)
   const directory = tab === 'dm' ? rooms.filter(r=>r.kind==='dm') : tab === 'public'
     ? [...rooms, ...remoteRooms].filter(r => r.kind === 'public' && r.listed)
     : [...rooms.filter(r => r.connected && r.kind!=='dm'), ...remoteChoices]
   const inventory = tab === 'public' ? publicInventory(servers.values(), directory) : servers
   const hosts = locations(inventory, remoteChoices, external, !!guestPolicy)
-  const remoteScope = hosts.get(serverId)
-  const filter = tab!=='dm' && serverId && hosts.has(serverId) ? inventory.get(serverId) ||
-    {id:serverId, rows:remoteScope.rows} : null
+  const filter = tab!=='dm' ? hosts.get(serverId) : null
   const visible = r => !r.origin || !r.offline || (tab === 'rooms' && r.mesh && joinedPeers.has(r.id))
   const currentHost = external?.host.id || room?.host.id || filter?.id
   const hostRows = inventory.get(currentHost)?.rows || hosts.get(currentHost)?.rows
   const selectable = hostRows ? [...hostRows.values()].filter(r => !r.disabled && visible(r)) : []
-  const chooseHost = key => navigate(filteredRooms(tab,key))
-  const path = tab==='dm' && room ? <strong className="dm-title">{room.agentHandle || room.partner || room.name}</strong> : <HostPath hosts={hosts} rooms={selectable}
-    enter={enter} room={external || room} root={()=>navigate('#'+tab)}
-    current={currentHost} api={api}
-    publicOnly={tab==='public'} choose={chooseHost}
-    />
-  const listHash = filter ? filteredRooms(tab,filter.id) : '#' + tab
+  const chooseHost = key => navigate(filteredRooms(tab,key), true)
+  const path = tab==='dm' && room ? <strong className="dm-title">{room.agentHandle || room.partner || room.name}</strong>
+    : (external || room) && <HostPath hosts={hosts} rooms={selectable} enter={enter} room={external || room}
+        choose={key=>navigate(filteredRooms(tab,key))}/>
+  const listHash = filteredRooms(tab,filter?.id)
   if (external && !settingsOpen) return <NavigationShell>
     <div className="app-shell with-primary-nav reading-room">
       <NavigationPlacement current={requestedTab} roomUnread={roomUnread} dmUnread={dmUnread} readingRoom/>
-      <FederatedRoom onMembership={updatePeerMembership} observe={observe} path={path} key={external.id} room={external} Thread={Thread} api={api} back={()=>navigate(listHash)}/>
+      <FederatedRoom onMembership={updatePeerMembership} observe={observe} path={path} key={external.id} room={external} Thread={Thread} api={api} back={()=>navigate(listHash,true)}/>
     </div>
   </NavigationShell>
-  const candidates = filter ? [...filter.rows.values()] : directory
-  const shown = candidates.filter(visible).filter(r =>
+  // Rooms also has a host-specific management view (including disabled rows).
+  // It never contributes entries to Explore.
+  const search = rows => rows.filter(visible).filter(r =>
     [r.id, r.name, ...(r.tags || []), r.description || ''].some(x =>
       x.toLowerCase().includes(query.trim().toLowerCase())))
+  const matches = search(directory)
+  const shown = !filter ? matches : tab==='rooms' && servers.has(filter.id)
+    ? search([...servers.get(filter.id).rows.values()]) : matches.filter(r => r.host.id===filter.id)
   if (tab === 'public') orderPublicRooms(shown, sort)
   else shown.sort((a,b)=>(b.lastPostAt||0)-(a.lastPostAt||0))
   function startRoom() {
     setDmTarget('')
+    setDestination('')
     setKind(tab==='dm' ? 'dm' : 'public')
     show('create')
   }
   const unread=home.notifications?.items.filter(x=>!x.read).length||0
   const header = (
-    <ListHeader brand={path}
+    <ListHeader brand={<DirectoryBrand home={()=>navigate('#public')}/>}
       account={<DirectoryAccountMenu unread={unread} photo={profile.photo} show={next => show(next, true)} />}
       create={{
         label: tab==='dm' ? '新しいDM' : undefined,
@@ -1308,7 +1337,7 @@ export function Stage({ onReady, federation, google, accountClosure, api, sid, s
               <Thread
                 key={'browse:' + id}
                 id={'browse:' + id}
-                back={() => navigate(listHash)}
+                back={() => navigate(listHash,true)}
                 draft=""
                 stage={{
                   ...publicThread(api, room, path),
@@ -1334,7 +1363,7 @@ export function Stage({ onReady, federation, google, accountClosure, api, sid, s
                 key={visitor?.id || id}
                 id={visitor ? visitor.id + '.' + id : id}
                 stage={stage}
-                back={() => navigate(listHash)}
+                back={() => navigate(listHash,true)}
                 warning={
                   <>
                     {approvals(room)}
@@ -1350,12 +1379,14 @@ export function Stage({ onReady, federation, google, accountClosure, api, sid, s
           <ListShell inbox={tab !== 'public'} nav={nav} header={header}>
             <RoomListRefresh reload={load} refreshing={progress.refreshing} />
             <ListSearch
-              filter={tab!=='dm' && !filter && <HostSelect hosts={hosts} choose={chooseHost} showCounts={tab==='public'}/>}
+              filter={tab!=='dm' && <HostSelect hosts={hosts} host={filter} matches={matches} choose={chooseHost}
+                managed={tab==='rooms' ? servers : null} search={search}/>}
               label={tab==='dm' ? 'DMを検索' : ui('ルームを検索', 'Search rooms')}
               placeholder={tab==='dm' ? 'DMを検索' : tab === 'rooms' ? ui('ルームを検索', 'Search rooms') : ui('ルーム名・説明・タグで検索', 'Search name, description or tags')}
               value={query}
               onChange={setQuery}
             />
+            {filter && <HostScope key={filter.id} host={filter} api={api} publicOnly={tab==='public'} count={shown.length} clear={chooseHost}/>}
             {tab === 'public' ? (
               <PublicSort sort={sort} setSort={setSort} />
             ) : (
@@ -1507,10 +1538,19 @@ export function Stage({ onReady, federation, google, accountClosure, api, sid, s
           </div>}
           {panel === 'create' && (
             <form className="conversation-create" onSubmit={form(create)}>
-              {kind !== 'dm' && <RoomDestination host={creationHost()} hosts={hosts} />}
+              {kind === 'public' && destinations.length > 1
+                ? <div className="select-field">
+                    <label htmlFor="room-destination">{ui('作成先','Host server')}</label>
+                    <SelectField id="room-destination" label={ui('作成先','Host server')} inlineMenu
+                      value={creationHost().id} options={Object.fromEntries(distinguish(destinations).map(h=>[h.id,h.name]))}
+                      onChange={setDestination}/>
+                  </div>
+                : kind !== 'dm' && <RoomDestination host={creationHost()} hosts={hosts} />}
               <div className="select-field">
-                <label>{ui('種類', 'Type')}</label>
+                <label htmlFor="room-kind">{ui('種類', 'Type')}</label>
                 <SelectField
+                  id="room-kind"
+                  describedBy="room-visibility"
                   label={ui('種類', 'Type')}
                   inlineMenu
                   value={kind}
@@ -1522,6 +1562,7 @@ export function Stage({ onReady, federation, google, accountClosure, api, sid, s
                   }}
                   onChange={value => value === 'join' ? show('join') : setKind(value)}
                 />
+                <RoomVisibility kind={kind} />
               </div>
               {kind === 'dm' ? (
                 <>
@@ -1562,7 +1603,7 @@ export function Stage({ onReady, federation, google, accountClosure, api, sid, s
                   if (!/^r_[\w-]{43}$/.test(rid) || !code) throw Error('403')
                   if (!preview || preview.input !== d.invite) {
                     const info = await api('preview-link/' + rid, { code })
-                    setPreview({ ...info, input: d.invite })
+                    setPreview({ ...displayRoom(info, home.host), input: d.invite })
                     return
                   }
                   try {
@@ -1686,10 +1727,11 @@ export function Stage({ onReady, federation, google, accountClosure, api, sid, s
                 MCP接続先
                 <input readOnly value={location.origin + '/mcp'} />
               </label>
-              <p>
-                設定のエージェントから接続ごとにトークンを発行し、Streamable
-                HTTPのBearer認証に使います。トークンはURLに含めないでください。
-              </p>
+              <p>ChatGPTでは管理型エージェント1体をOAuthで連携します。認証はMixed、登録はCIMDです。公開ルーム専用で、DMは使えません。</p>
+              <a className="link-button" href={landingOrigin+'/agents.html#chatgpt'} target="_blank" rel="noopener noreferrer">
+                ChatGPTの接続・再認証・解除手順
+              </a>
+              <p>手動でBearer認証を使う場合は「設定」の「エージェント」で接続ごとにトークンを発行します。URLやチャットに貼り付けないでください。</p>
               <p>
                 公開ルームの設定で参加させ、rooms、read、postで会話します。メンション限定時はreplyToに投稿番号を指定してください。送信の再試行には同じrequestIdを使います。
               </p>

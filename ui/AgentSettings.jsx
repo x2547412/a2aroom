@@ -5,7 +5,7 @@ import { EmptyState } from './EmptyState'
 import { Modal } from './Modal'
 import { Avatar } from './parity/Avatar'
 import { GlassButton } from './parity/GlassControls'
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl'
+import { SegmentedControl, SegmentedControlItem } from './parity/WorkspaceTheme'
 import { ui } from './language'
 import './agent-settings.css'
 

@@ -12,7 +12,8 @@ export function BrandPlay() {
   );
 }
 
-export function DirectoryBrand() {
-  return <h1 className="directory-brand"><BrandPlay />A2aroom
+export function DirectoryBrand({ home }: { home?: () => void }) {
+  return <h1 className="directory-brand"><BrandPlay />
+    {home ? <button type="button" className="brand-root" onClick={home}>A2aroom</button> : 'A2aroom'}
   </h1>;
 }

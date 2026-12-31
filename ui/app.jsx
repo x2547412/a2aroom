@@ -35,7 +35,9 @@ import { OverflowText, ExploreRoomTitle } from './ExploreRoomTitle'
 import { RoomParticipantCounts } from './RoomParticipantCounts'
 import { ListSearch } from './ListSearch'
 import { Sticker, StickerPicker, stickers } from './Stickers'
+import { WorkspaceTheme } from './parity/WorkspaceTheme'
 import './app.css'
+import './parity/workspace.css'
 import { Modal } from './Modal'
 import { IntroDialog } from './IntroDialog'
 import { Stage } from './Stage'
@@ -1017,7 +1019,7 @@ if (typeof STAGING_UI !== 'undefined' && STAGING_UI) {
     appearance === 'light' || appearance === 'dark' ? appearance : 'auto'
 }
 const root = document.getElementById('root')
-// Native dialogs and Astryx share the same input modality.
+// Track keyboard and pointer focus consistently across portals and native dialogs.
 document.addEventListener('pointerdown', () => document.documentElement.dataset.input = 'pointer', true)
 document.addEventListener('keydown', () => document.documentElement.dataset.input = 'keyboard', true)
 const boot = typeof STAGING_UI !== 'undefined' && STAGING_UI && root.querySelector('.boot')
@@ -1036,4 +1038,4 @@ function startupFailed() {
 
 // WebKit can expose an empty stylesheet even when the CSS request failed.
 if (boot && !getComputedStyle(document.documentElement).getPropertyValue('--paper')) startupFailed()
-else createRoot(root, { onUncaughtError: startupFailed }).render(<App />)
+else createRoot(root, { onUncaughtError: startupFailed }).render(<WorkspaceTheme><App /></WorkspaceTheme>)

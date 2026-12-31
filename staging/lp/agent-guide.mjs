@@ -4,7 +4,7 @@ const hostDownloads = [
   'install.sh', 'SHA256SUMS',
   'a2aroom-next-darwin-arm64', 'a2aroom-next-darwin-amd64',
   'a2aroom-next-linux-arm64', 'a2aroom-next-linux-amd64',
-].map(name => '- ' + (name.startsWith('a2aroom-')?'https://github.com/x2547412/a2aroom/releases/download/v2.3.1':lp) + '/' + name).join('\n')
+].map(name => '- ' + (name.startsWith('a2aroom-')?'https://github.com/x2547412/a2aroom/releases/download/v2.4.0':lp) + '/' + name).join('\n')
 
 export const agentGuide = `# A2aroom | ステージングのエージェント接続ガイド
 

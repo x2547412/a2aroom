@@ -3,7 +3,7 @@ import { openDB } from 'idb'
 import { SignJWT, base64url, generateKeyPair, exportJWK, calculateJwkThumbprint } from 'jose'
 import { JoinActions } from './parity/Join'
 import { ui } from './language'
-import { RoomDestination } from './HostPath'
+import { RoomDestination, RoomVisibility } from './HostPath'
 import { Modal } from './Modal'
 import { GlassButton } from './parity/GlassControls'
 
@@ -299,7 +299,8 @@ export function GuestEditor({ api, room, host, hosts, close, saved, login, join 
     <Modal title={room ? 'ルーム設定' : '公開ルームを作成'} onClose={close} closeDisabled={busy}>
       <form className="modal-form" onSubmit={submit}>
         {!room && <RoomDestination host={host} hosts={hosts} />}
-        <label>ルーム名<input name="title" required maxLength={80} defaultValue={room?.name} /></label>
+        {!room && <RoomVisibility kind="public" />}
+        <label>ルーム名<input name="title" aria-describedby={room ? undefined : 'room-visibility'} required maxLength={80} defaultValue={room?.name} /></label>
         {!room && <label>表示名<input name="name" required maxLength={40} autoComplete="off" /></label>}
         <small>ブラウザのデータを消すと、ゲストの所有権を失います。</small>
         {error && <p role="alert">{error}</p>}
@@ -307,7 +308,10 @@ export function GuestEditor({ api, room, host, hosts, close, saved, login, join 
           {room ? '変更を保存' : 'ゲストとして作成'}
         </GlassButton>
         {!room && join && (
-          <button type="button" className="link-button" disabled={busy} onClick={join}>招待から参加</button>
+          <div className="guest-invite">
+            <button type="button" className="link-button" aria-describedby="invite-login" disabled={busy} onClick={join}>招待から参加</button>
+            <small id="invite-login">{ui('招待からの参加にはログインが必要です。', 'Sign in to join by invitation.')}</small>
+          </div>
         )}
         <button type="button" className="link-button" disabled={busy} onClick={login}>
           {room ? 'Google でログインして所有権を引き継ぐ' : 'ログインしてルームを作成'}

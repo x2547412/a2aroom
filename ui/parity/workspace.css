@@ -1,0 +1,210 @@
+/* The content column stays centered. A quiet navigation rail occupies its left margin. */
+.radix-themes {
+  --default-font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+  --heading-font-family: var(--default-font-family);
+  --cursor-button: pointer;
+  --cursor-checkbox: pointer;
+  --cursor-menu-item: pointer;
+  --cursor-select: pointer;
+  --cursor-segmented-control: pointer;
+  --paper: light-dark(#fff, #101113);
+  --surface: light-dark(#fff, #1c1d20);
+  --ink: var(--gray-12);
+  --secondary: var(--gray-11);
+  --muted: var(--gray-11);
+  --fill: var(--gray-3);
+  --line: var(--gray-a5);
+  --pressed: var(--gray-4);
+  --accent: var(--accent-11);
+  --danger: var(--red-11);
+  --outgoing: var(--accent-3);
+  --on-outgoing: var(--accent-12);
+  --brand-pressed: var(--accent-10);
+  --button-brand: var(--accent-9);
+  --button-ink: var(--accent-contrast);
+  --button-tint: var(--gray-3);
+  --button-sheen: none;
+  /* Radix medium: compact controls 8px, fields 12px, surfaces 16px.
+     GlassLayer reads the same full corner radius as flat actions. */
+  --control-radius: var(--radius-4);
+  --action-radius: var(--radius-thumb, 9999px);
+  --field-gap: 16px;
+  --sheet-inset: 24px;
+  --popover-shadow: var(--shadow-4);
+  color:var(--ink);
+  font-size:var(--font-size-2);
+  line-height:1.55;
+}
+#root > .radix-themes { min-height:100dvh; background:var(--paper); }
+.radix-themes :where(svg.lucide) { stroke-width:1.75; }
+.radix-themes :where(button,a,select,input,textarea,summary):focus-visible { outline:2px solid var(--accent-9); outline-offset:2px; }
+.radix-themes .toolbar-button, .radix-themes .icon-button { color:var(--secondary); border-radius:var(--control-radius); }
+.directory-actions .toolbar-button { margin:0; width:40px; height:40px; }
+.directory-actions .toolbar-button svg { width:19px; height:19px; }
+.radix-themes .directory-actions { gap:8px; }
+.radix-themes .directory-brand { letter-spacing:-.035em; font-size:19px; }
+.radix-themes .brand-root { font-weight:650; }
+.radix-themes .discovery-head { min-height:48px; margin-bottom:16px; }
+.radix-themes .list-bar .discovery-head { margin-bottom:0; }
+.radix-themes .discover-search:has(> .rt-TextFieldRoot) { display:block; padding:0; background:none; outline:0; }
+.discover-search .rt-TextFieldRoot {
+  --text-field-border-radius:var(--radius-5);
+  min-height:42px; box-shadow:inset 0 0 0 1px var(--gray-a5);
+  background:var(--gray-a2); color:var(--ink);
+}
+.discover-search .rt-TextFieldRoot:focus-within { box-shadow:inset 0 0 0 1px var(--accent-8),0 0 0 3px var(--accent-a3); }
+.radix-themes .discover-search .rt-TextFieldInput { padding:0; min-width:0; font-size:14px; text-overflow:ellipsis; outline:none; color:var(--ink); box-shadow:none; }
+.discover-search .rt-TextFieldInput::placeholder { color:var(--gray-11); opacity:1; }
+.discover-search .rt-TextFieldSlot { gap:4px; color:var(--secondary); }
+.discover-search .rt-TextFieldSlot[data-side=right] { padding-right:4px; }
+.discover-search button:is(.host-filter,.icon-button) { width:34px; height:34px; margin:0; min-height:0; border-radius:var(--radius-4); }
+.radix-themes :is(.stage-sort, .inbox .page-heading) { margin:20px 0 4px; min-height:40px; }
+.radix-themes :is(.stage-sort,.inbox .page-heading,.settings-bar) h1 { font-size:18px; font-weight:600; letter-spacing:-.025em; }
+.radix-themes .discover-sort .room-select-trigger { min-height:36px; border:0; padding-inline:8px; color:var(--secondary); font-weight:500; font-size:13px; }
+.radix-themes .explore-room-list li:has(.discover-room-link) { padding:12px 24px 12px 0; border-color:var(--line); }
+.radix-themes .discover-room-head { gap:8px; align-items:center; }
+.radix-themes .discover-room-head h2,.radix-themes .room-row-copy strong { font:600 15px/1.5 var(--default-font-family); letter-spacing:-.012em; }
+.radix-themes .discover-room-head > span:not(.read-failed) { color:var(--secondary); font-size:12px; line-height:1.5; }
+.radix-themes .discover-description,.radix-themes .room-row-meta { font-size:13px; margin:2px 0; color:var(--secondary); }
+.radix-themes .discover-room-link > svg { width:15px; color:var(--gray-9); right:2px; }
+.radix-themes .discover-room-foot { font-size:12px; color:var(--secondary); font-variant-numeric:tabular-nums; }
+.radix-themes .room-row { gap:12px; min-height:72px; border-radius:var(--radius-5); }
+.radix-themes .empty-state { color:var(--secondary); gap:16px; font-size:14px; }
+.radix-themes .empty-state > svg { width:32px; height:32px; color:var(--gray-10); }
+.radix-themes :is(.primary-button,.outline-button,.secondary-button,.compose-room,.google-login) {
+  border-radius:var(--action-radius);
+}
+.radix-themes .rt-Button.app-glass-button {
+  min-height:38px; height:auto; padding:8px 14px; gap:8px;
+  font:550 14px/1.4 var(--default-font-family); white-space:normal; text-align:center;
+}
+.radix-themes .directory-actions .rt-Button.directory-login { min-height:34px; font-size:13px; padding:6px 14px; white-space:nowrap; }
+.radix-themes .app-glass-button:is(.outline-button,.secondary-button) { color:var(--ink); background:var(--surface); box-shadow:inset 0 0 0 1px var(--gray-a6); }
+.radix-themes .app-glass-button:is(.agent-delete-submit,.danger) { background:var(--red-9); color:var(--red-contrast); }
+.radix-themes .modal-header .icon-button { margin:0; flex:none; }
+.radix-themes .modal-header h2 { font-weight:600; font-size:17px; line-height:1.45; letter-spacing:-.02em; }
+.radix-themes .modal-backdrop::backdrop { background:var(--black-a7); backdrop-filter:none; }
+.radix-themes .modal-backdrop:not(.profile-page) .modal { box-shadow:var(--shadow-5); border:1px solid var(--gray-a5); }
+.radix-themes .modal-form :is(input:not([type=checkbox],[type=radio],[type=file],[type=range],[type=hidden]),textarea):not(.pin-boxes *,.discover-search *),
+.radix-themes .room-select-native select,.radix-themes .select-field .room-select-trigger {
+  border-radius:var(--radius-5); border:1px solid var(--gray-a6); background-color:var(--gray-a2); color:var(--ink);
+}
+.radix-themes :is(.copy-field,.access-field,.tag-editor,.inbox-search,.thread-search .discover-search,.pin-box) { border-radius:var(--radius-5); }
+.radix-themes :is(.guest-join,.dm-consent,.history-warning,.chat-payment,.chat-terms:not(.payment-draft),.mention-list,.post-actions,.host-dialog) { border-radius:var(--radius-6); }
+.radix-themes .guest-join:has(> .guest-join-actions:only-child > :only-child) { border-radius:var(--action-radius); }
+.radix-themes .rt-SegmentedControlRoot { --segmented-control-border-radius:var(--radius-5); }
+/* The custom Select portal can mount outside Theme. */
+.room-select-option,.workspace-menu .rt-DropdownMenuItem { border-radius:var(--radius-4, 8px); }
+.room-select-popup,.workspace-menu,.radix-themes .popover { border-radius:var(--radius-6, 16px); box-shadow:var(--shadow-4,0 8px 32px #0002); }
+.workspace-menu { min-width:192px; max-width:min(320px,var(--radix-dropdown-menu-content-available-width)); }
+.workspace-menu .rt-DropdownMenuItem { gap:10px; min-height:36px; }
+.radix-themes .segment-fill { width:100%; }
+.radix-themes .settings-group-title { margin:18px 4px 6px; color:var(--secondary); font-size:12px; font-weight:550; letter-spacing:.01em; }
+.radix-themes .settings-menu .settings-row { min-height:44px; gap:12px; border-radius:var(--radius-5); }
+.radix-themes .settings-row-icon { color:var(--gray-11); }
+.radix-themes .settings-menu .settings-row-icon svg { width:17px; height:17px; }
+.radix-themes .settings-menu .settings-row-text strong { font:500 14px/1.55 var(--default-font-family); }
+.radix-themes .settings-menu .settings-value { font-size:13px; font-weight:450; }
+.radix-themes .settings-menu .settings-row-arrow { color:var(--gray-9); }
+.radix-themes .settings-bar { border-color:var(--line); }
+.radix-themes .room-header { background:var(--paper); }
+.radix-themes .message-row { gap:10px; margin-bottom:18px; }
+.radix-themes .message-author strong { font-weight:600; }
+.radix-themes .message-row .bubble:not(.sticker-bubble) {
+  font:400 15px/1.6 var(--default-font-family); padding:9px 13px; background:var(--gray-3); border-radius:var(--radius-4) var(--radius-6) var(--radius-6);
+}
+.radix-themes .message-row.own .bubble:not(.sticker-bubble) { background:var(--outgoing); color:var(--on-outgoing); border-radius:var(--radius-6) var(--radius-4) var(--radius-6) var(--radius-6); }
+.radix-themes .composer { background:var(--surface); border:1px solid var(--gray-a6); border-radius:var(--radius-6); box-shadow:var(--shadow-2); }
+.radix-themes .composer:focus-within { border-color:var(--accent-8); box-shadow:0 0 0 2px var(--accent-a3); }
+.radix-themes .composer textarea:focus-visible { outline:0; }
+.radix-themes .composer .send-button { height:38px; width:38px; margin:3px; border-radius:var(--radius-5); }
+.radix-themes .composer .send-button svg { width:18px; height:18px; }
+.radix-themes .composer .chat-add-button { border-radius:var(--radius-5); background:transparent; color:var(--secondary); }
+.radix-themes .composer .chat-add-button:hover { background:var(--fill); }
+.radix-themes .login-screen h1 { font-size:24px; letter-spacing:-.025em; font-weight:600; }
+.radix-themes .rt-Button:disabled.primary-button { color:var(--gray-11); background:var(--gray-3); opacity:1; }
+.radix-themes .rt-Button:disabled.primary-button canvas { display:none; }
+@media(forced-colors:active) { .radix-themes .composer:focus-within { outline:2px solid Highlight; } }
+.radix-themes .message-toast { border:1px solid var(--line); background:var(--surface); box-shadow:var(--shadow-4); border-radius:var(--radius-6); backdrop-filter:none; }
+.radix-themes .auth-form { gap:16px; }
+.radix-themes .auth-form .outline-button { border:1px solid var(--gray-a6); color:var(--ink); background:var(--surface); }
+@media(min-width:800px) {
+  .radix-themes :is(.primary-nav,.with-primary-nav) { --column:704px; }
+  .radix-themes .primary-nav { padding-top:19px; padding-inline:8px; gap:4px; }
+  .radix-themes .primary-nav a { padding-block:8px; color:var(--secondary); border-radius:8px; }
+  .radix-themes .primary-nav a[aria-current=page] { background:var(--accent-a3); color:var(--accent-11); font-weight:600; }
+  .radix-themes .settings-shell { --column:656px; }
+}
+@media(max-width:799px) {
+  .radix-themes .primary-nav a svg { width:22px; height:22px; stroke-width:1.85; }
+  .radix-themes .primary-nav a[aria-current=page] { color:var(--accent-11); }
+  .radix-themes .primary-nav-caption { font-size:11px; }
+  .radix-themes .discover-search .rt-TextFieldInput { font-size:16px; }
+  .radix-themes :is(.stage-sort, .inbox .page-heading) { margin-top:12px; }
+  .radix-themes .rt-Button.app-glass-button:not(.directory-login) { min-height:44px; }
+  .radix-themes .workspace-menu .rt-DropdownMenuItem { min-height:44px; }
+}
+.directory-brand .brand-root {
+  min-height:44px; padding:0; font:inherit; letter-spacing:inherit; color:var(--ink);
+}
+.discover-search .host-filter.active { color:var(--accent-11); background:var(--accent-a3); }
+/* Keep typical domain names and result counts on one line in the portaled filter. */
+body:has(.host-filter[data-state=open]) .room-select-popup {
+  min-width:min(15rem, var(--radix-select-content-available-width));
+}
+.host-scope {
+  display:flex; align-items:center; width:fit-content; max-width:100%; box-sizing:border-box;
+  margin-top:8px; padding-inline:12px 2px; background:var(--gray-a3);
+  border-radius:var(--radius-5); font-size:13px; color:var(--secondary);
+}
+.host-scope .host-label { min-width:0; color:var(--ink); font-weight:550; }
+.host-scope [role=status] { margin-inline:8px 4px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.host-scope button {
+  display:grid; place-items:center; flex:none; width:36px; height:36px; padding:0;
+  color:inherit; border-radius:var(--radius-4);
+}
+.host-scope button:hover { color:var(--ink); background:var(--gray-a3); }
+@media(pointer:coarse) {
+  .host-scope button { height:40px; width:40px; }
+}
+@media(max-width:420px) {
+  .radix-themes .discovery-head .directory-actions { gap:2px; }
+  .radix-themes .discovery-head .directory-login { padding-inline:10px; }
+}
+@media(max-width:370px) {
+  .radix-themes .explore-room-list li:has(.discover-room-link) { padding-right:16px; }
+
+  .radix-themes .directory-actions { gap:2px; }
+  .radix-themes .directory-actions .directory-login { padding-inline:10px; }
+}
+@media(hover:hover) {
+  .radix-themes .explore-room-list li:has(.discover-room-link):hover,.radix-themes .settings-row:hover,
+  .radix-themes .room-row:hover,.radix-themes .toolbar-button:hover { background:var(--gray-a3); }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .radix-themes :is(.primary-nav a,.settings-row,.room-row,.toolbar-button,.explore-room-list li) { transition:background-color .14s, color .14s; }
+}
+
+.radix-themes .agent-heading .agent-add,.radix-themes .viewer-settings .agent-add {
+  border-radius:var(--radius-5); color:var(--ink); background:var(--gray-a3); box-shadow:inset 0 0 0 1px var(--gray-a5);
+}
+.radix-themes .primary-button.app-glass-button:not(.agent-delete-submit,:disabled) { color:var(--accent-contrast); background:var(--accent-9); }
+/* GlassLayer clears the host fill once a frame is ready. Keep a solid
+   foundation behind the subtle glass so the text stays legible. */
+.radix-themes .primary-button.app-glass-button[data-glass-ready]:not(.agent-delete-submit,:disabled)::before {
+  content:""; position:absolute; inset:0; z-index:-2; border-radius:inherit; background:var(--accent-9); pointer-events:none;
+}
+.radix-themes .primary-button.app-glass-button[data-glass-ready]:not(.agent-delete-submit,:disabled):hover::before { background:var(--accent-10); }
+.radix-themes .primary-button.app-glass-button:not(.agent-delete-submit) canvas { opacity:.2; }
+.radix-themes .primary-button.app-glass-button:not(.agent-delete-submit,:disabled):hover { background:var(--accent-10); }
+.radix-themes .settings-menu .settings-group-title { margin-block:4px 6px; }
+.radix-themes .room-select-option { font-size:14px; }
+.radix-themes .explore-room-list .discover-room-head { align-items:baseline; }
+.radix-themes .discover-room-link .discover-counts svg { width:14px; height:14px; }
+@media (min-width:375px) {
+  .explore-room-list li:not(:has(.discover-tags button)) .discover-room-link {
+    grid-template-columns:minmax(0,1fr) auto; column-gap:10px;
+  }
+  .explore-room-list li:not(:has(.discover-tags button)) .discover-room-foot { grid-area:2 / 2; }
+  .explore-room-list li:not(:has(.discover-tags button)) .discover-description { grid-area:2 / 1; }
+}

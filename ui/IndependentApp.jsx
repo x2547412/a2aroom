@@ -11,7 +11,9 @@ import { EmptyState } from './EmptyState'
 import { AccountDialog, IndependentSettings } from './IndependentAccount'
 import { Directory, PublicThread } from './IndependentRooms'
 import IndependentDM from './IndependentDM'
+import { WorkspaceTheme } from './parity/WorkspaceTheme'
 import './parity/stage.css'
+import './parity/workspace.css'
 import './independent-web.css'
 
 const t = (ja, en, zh) => lang === 'ja' ? ja : lang === 'zh-Hans' ? zh : en
@@ -207,5 +209,5 @@ try {
   document.documentElement.dataset.appearance = ['dark', 'light'].includes(appearance) ? appearance : 'auto'
 } catch {}
 createRoot(document.getElementById('root')).render(<LoadingLogo.Provider value={<ServiceMark size={40}/>}>
-  <App/>
+  <WorkspaceTheme><App/></WorkspaceTheme>
 </LoadingLogo.Provider>)

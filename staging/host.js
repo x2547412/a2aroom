@@ -56,7 +56,7 @@ async function hash(s) {
     ),
   )
 }
-export class StageHost extends DurableObject {
+export class RoomHost extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env)
     this.sql = ctx.storage.sql
@@ -67,7 +67,6 @@ export class StageHost extends DurableObject {
   googlePrincipal(subject,started) { return currentPrincipal(this,subject,started) }
   withdrawalRooms(owner) { return sharedList(this,owner) }
   retireIdentity(job) { return retireIdentity(this,job) }
-  verifyWithdrawal(id) { return verifyWithdrawal(this,id) }
   retiredMember(id) { return !!this.get('retired-member:'+id) }
   projectRooms(rows) {return externalRefs(this,rows)}
   async localHost(slot='primary',name='alpha') {
@@ -230,7 +229,7 @@ export class StageHost extends DurableObject {
       return 200
     })
   }
-  aiSession(hash, operation, site, credential = null) {
+  aiSession(hash, operation, site, credential = null, cli = false) {
     const key = 'ai-session:' + hash
     const now = Date.now()
     const id = credential && this.get('ai-credential:'+credential)
@@ -239,13 +238,13 @@ export class StageHost extends DurableObject {
     if (operation==='open') {
       this.sql.exec("DELETE FROM records WHERE k GLOB 'ai-session:*' AND json_extract(v,'$.until')<=?",now)
       if (this.sql.exec("SELECT count(*) AS n FROM records WHERE k GLOB 'ai-session:*'").one().n>=1024) return 429
-      this.put(key,{site,credential,until:now+86400000})
+      this.put(key,{site,credential,cli,until:now+86400000})
       return true
     }
     const entry=this.get(key)
     if (entry?.site!==site || entry.until<=now || (entry.credential ?? null)!==credential) return false
     if (operation==='close') this.sql.exec("DELETE FROM records WHERE k=?",key)
-    return {account}
+    return {account,cli:entry.cli===true}
   }
   aiJoined(id, actor) {
     if(this.inactiveOwner()) return false
@@ -661,7 +660,7 @@ export class StageHost extends DurableObject {
             check(active?.id===device.id && active.until>Date.now() && !active.resume && !this.get('device:'+device.id)?.disabled,403)
             return json(await withdraw(this,{
               principal:req.headers.get('X-Principal'),account:req.headers.get('X-Withdrawal-Session'),
-              device,sid,path,body,operator:req.headers.get('X-Support-Operator')==='1',hash,
+              device,sid,path,body,origin:new URL(req.url).origin,operator:req.headers.get('X-Support-Operator')==='1',hash,
             }))
           } catch (e) { return e instanceof Response ? e : new Response(null,{status:503}) }
         })
@@ -1503,4 +1502,10 @@ export class StageHost extends DurableObject {
     this.put(history, [{ time, status }, ...(this.get(history) || [])].slice(0, 100))
     this.notify()
   }
+}
+
+// Only the local integration harness has this RPC. Hosted deployments
+// add their own account verification methods to the shared RoomHost.
+export class StageHost extends RoomHost {
+  verifyWithdrawal(id) { return verifyWithdrawal(this, id) }
 }

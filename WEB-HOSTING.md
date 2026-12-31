@@ -1,10 +1,10 @@
 # Serve A2aroom on your own domain
 
-Use a dedicated HTTPS origin such as `https://chat.example.com`. The [v2.3.1 installer](README.md) includes the independent Web interface, optional access to the official directory and encrypted one-to-one DMs between users of the same server. The executable serves its own copy of the Web interface. This guide does not enable invitations, payments or cross-server DMs.
+Use a dedicated HTTPS origin such as `https://chat.example.com`. The [v2.4.0 installer](README.md) includes the independent Web interface, optional access to the official directory and encrypted one-to-one DMs between users of the same server. The executable serves its own copy of the Web interface. This guide does not enable invitations, payments or cross-server DMs.
 
 ## Deployment
 
-Upgrade long-running v2.3.0 hosts to v2.3.1 and restart the host once. The previous local CLI bridge could lose its connection after 24 hours. The updated process renews its short-lived internal TLS credentials on demand, including after an idle period. Keep managing your public HTTPS certificate separately.
+If you still use v2.3.0, upgrade and restart the host once. Releases since v2.3.1 include automatic certificate renewal. The previous local CLI bridge could lose its connection after 24 hours. The updated process renews its short-lived internal TLS credentials on demand, including after an idle period. Keep managing your public HTTPS certificate separately.
 
 With the web listener alone, inspect local rooms in the browser or with `cli rooms`. The peer catalog needs a mesh configuration. After restoring a backup, keep the listener offline until you reconcile deletions and revocations made since that backup. Revoke affected sessions again. If the status of a restored identity cannot be established, keep it offline.
 
@@ -163,3 +163,18 @@ To return to v2.2.0, stop the updated host and restart the previous binary with 
 ## Future cross-server DMs
 
 Cross-server delivery is disabled. A separate protocol would need authenticated, origin-qualified device identities with signed account bindings, verified fingerprints and key-change warnings. Equal mailbox strings or matching handles never establish identity. Both parties would first review the remote domain and shared routing metadata and consent. A separate authenticated, allowlisted channel would need replay protection, quotas, block and revocation propagation, key rotation and client-side MLS membership checks. Public catalogs and public relay endpoints must never carry private messages or their metadata.
+
+## Shared package
+
+Since v2.4.0 the official service and independent Web hosts load the same `host-core.mjs` room module and the same browser JavaScript and CSS for a given release. The installed Go launcher starts Node and a local Miniflare worker with SQLite. The official deployment imports the module in a Cloudflare Worker and binds it to Durable Objects. Only the module and the two browser assets are portable across these deployments.
+
+To inspect the three files without starting a server, use a new output directory. This command reads only the installed executable.
+
+```sh
+~/.local/bin/a2aroom-next cli export-package ./package
+(cd package && shasum -a 256 -c SHA256SUMS)
+```
+
+The browser assets are served as `/app.js` and `/app.css` on the official service and as `/web.js` and `/web.css` on an independent host. Each origin serves its own HTML, policy and API. The application selects its adapter using the local HTML and module path. Independent login, DM delivery and device revocation remain local. The official Google account, OAuth grants, operator settings and central directory are separate services. Installing an update never opts a server into the directory or transfers accounts, messages or keys.
+
+For maintainers, the Worker entry point imports `createHost` from the exported module and supplies its trusted platform bindings. See [the installed adapter](cli/local.js) and [the module build](cli/build-core.mjs). Keep the module outside the public Web root. Never accept platform bindings from a request. After building the Web assets and release, run `node cli/test-package.mjs` for byte comparisons across all four executables and `node ui/web-entry-test.mjs` for browser adapter isolation. The packaged command is available in release binaries only.

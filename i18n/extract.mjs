@@ -23,6 +23,9 @@ function translate(file) {
   const edits=[]
   function visit(n,p) {
     if(!n || typeof n.type!=='string')return
+    // Independent-only controls already supply reviewed copy in each language.
+    if(n.type==='CallExpression' && n.callee.name==='t' && n.arguments.length===3 &&
+      /[/]Independent[^/]*[.]jsx$/.test(file))return
     if(n.type==='CallExpression' && n.callee.name==='ui') {
       const [a,b]=n.arguments
       if(a?.type==='StringLiteral') {

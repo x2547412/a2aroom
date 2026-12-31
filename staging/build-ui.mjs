@@ -1,28 +1,8 @@
-import { copyPlugin } from '../i18n/extract.mjs'
+import '../cli/build-web.mjs'
 import { createHash } from 'node:crypto'
 import { copyFile, writeFile } from 'node:fs/promises'
 import { build } from 'esbuild'
-import { resolve } from 'node:path'
 
-await build({
-  entryPoints: ['ui/app.jsx'],
-  define: { STAGING_UI: 'true' },
-  loader: { '.svg': 'dataurl' },
-  bundle: true,
-  jsx: 'automatic',
-  format: 'esm',
-  minify: true,
-  external: ['/icons/*', '/stickers/*', '/room-title.woff2'],
-  outfile: 'staging/ui-dist/app.js',
-  plugins: [copyPlugin,
-    {
-      name: 'stage-style',
-      setup(builder) {
-        builder.onResolve({ filter: /^\.\/app\.css$/ }, () => ({ path: resolve('ui/parity/stage.css') }))
-      },
-    },
-  ],
-})
 await copyFile('staging/intro-renewal.webp', 'staging/ui-dist/intro-renewal.webp')
 await copyFile('node_modules/juicebox-sdk/juicebox-sdk_bg.wasm', 'staging/ui-dist/juicebox.wasm')
 await copyFile('staging/verify.html', 'staging/ui-dist/verify.html')

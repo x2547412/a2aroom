@@ -77,23 +77,28 @@ export function domainVerifier({request = (...a)=>fetch(...a), now = Date.now} =
     check(until > now())
     return {host,until}
   }
-  return async (id, raw) => {
+  return async (id, raw, renew = false) => {
     const name = publicDomain(raw)
     if (!name || typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id)) return null
     const start = now()
     let entry = cache.get(name)
-    if (!entry || entry.until <= start) {
+    // Only the verified owner can refresh a positive entry. In-flight and
+    // negative cache entries remain shared and retain their original limits.
+    const refresh = renew && entry?.host === id && entry.until <= start + 45000 &&
+      entry.until >= start + 31000 && start >= entry.started + 30000
+    if (!entry || entry.until <= start || refresh) {
       if (start - windowStart >= 60000) { windowStart = start; started = 0 }
       if (active >= 4 || started >= 64) return null
       for (const [key,item] of cache) if (item.until <= start) cache.delete(key)
-      if (cache.size >= 128) return null
+      if (!refresh && cache.size >= 128) return null
       started++
       active++
-      entry = {until:Infinity}
+      entry = {until:Infinity, started:start}
       cache.set(name,entry)
       entry.promise = lookup(name,start).catch(()=>({until:now()+30000})).then(result=>{
         active--
         entry.until = result.until
+        entry.host = result.host
         return result
       })
     }

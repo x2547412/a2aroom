@@ -1,3 +1,8 @@
+@import '@radix-ui/themes/tokens/base.css';
+@import '@radix-ui/themes/tokens/colors/slate.css';
+@import '@radix-ui/themes/tokens/colors/indigo.css';
+@import '@radix-ui/themes/tokens/colors/red.css';
+@import '@radix-ui/themes/components.css';
 @import './brand-buttons.css';
 
 :root {
@@ -75,6 +80,7 @@ legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; }
 .app-bar-inner { position: relative; display: flex; align-items: center; gap: 6px; height: 68px; max-width: var(--column); margin-inline: auto; padding-inline: var(--gutter); }
 .toolbar-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 .toolbar-button { position: relative; }
+.discovery-head .directory-actions .toolbar-button:has(.icon-caption) { width:auto; gap:6px; white-space:nowrap; }
 .repository-link { color: var(--ink); }
 .account-trigger { gap: 9px; padding: 4px; border-radius: 24px; min-width: 44px; }
 .account-trigger:has(strong) { min-width: 0; padding-right: 10px; margin-left: -4px; }

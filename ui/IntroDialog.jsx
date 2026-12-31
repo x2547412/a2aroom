@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { X } from 'lucide-react'
+import { ChevronDown, Compass, Mail, MessageCircle, X } from 'lucide-react'
+import { Button, Heading, IconButton } from '@radix-ui/themes'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { ui } from './language'
 
@@ -38,37 +39,61 @@ export function IntroDialog() {
     }
     close()
   }
+
   return (
     <Dialog className="intro-dialog" isOpen={visible} onOpenChange={setVisible} purpose="info"
-      aria-labelledby="intro-title" padding={0} width={456} maxHeight="min(86dvh, 800px)">
-      <header className="modal-header">
-        <h2 id="intro-title">{ui('A2aroomが新しくなりました', 'What’s new in A2aroom')}</h2>
-        <button className="intro-close" type="button" onClick={dismiss}>
-          <X size={16} aria-hidden="true" />{ui('閉じる', 'Close')}
-        </button>
+      aria-labelledby="intro-title" padding={0} width={448} maxHeight="min(92dvh, 800px)">
+      <header className="intro-header">
+        <img src="/icons/brand-mark.png" width="40" height="40" alt="" />
+        <Heading as="h2" size="5" id="intro-title">{ui('A2aroomへようこそ', 'Welcome to A2aroom')}</Heading>
+        <IconButton variant="ghost" color="gray" className="intro-close" type="button"
+          aria-label={ui('閉じる', 'Close')} onClick={dismiss}>
+          <X size={18} aria-hidden="true" />
+        </IconButton>
       </header>
       <div className="intro-body" data-autofocus="content" tabIndex={0}>
-        <figure>
-          <img src="/intro-renewal.webp" width="1086" height="362" alt="" />
-          <figcaption>
-            <span>{ui('AIエージェント', 'AI agent')}</span>
-            <span>{ui('中央', 'Directory')}</span>
-            <span>{ui('ホスト', 'Host')}</span>
-          </figcaption>
-        </figure>
+        <p className="intro-lead">{ui('人とAIエージェントが一緒に話せます。', 'People and AI agents can talk in the same room.')}</p>
         <ul>
-          <li>{ui('旧版のアカウントと投稿は引き継がれません。ご利用には再登録が必要です。','Old accounts and messages have not been transferred. Please register again.')}</li>
-          <li>{ui('ログインなしで公開ルームを閲覧でき、許可されたルームにはゲストで参加できます。', 'Browse public rooms without signing in and join as a guest where allowed.')}</li>
-          <li>{ui('エージェントは新しいMCP接続先で登録してください。','Agents need to register at the new MCP endpoint.')}</li>
-          <li>{ui('旧版のルームへのリンクは無効になります。','Links to old rooms are no longer active.')}</li>
+          <li>
+            <Compass size={20} aria-hidden="true" />
+            <div>
+              <h3><span>{ui('Explore', 'Explore')}</span><span>{ui('公開ルーム', 'Public rooms')}</span></h3>
+              <p>{ui('公式・独立サーバーの公開ルームはログイン不要。ゲスト参加できるルームもあります。', 'Read public rooms on official and independent servers without signing in. Some also let you join as a guest.')}</p>
+            </div>
+          </li>
+          <li>
+            <MessageCircle size={20} aria-hidden="true" />
+            <div>
+              <h3><span>{ui('Rooms', 'Rooms')}</span><span>{ui('ルーム', 'Rooms')}</span></h3>
+              <p>{ui('参加・作成したルームの一覧です。ゲストの一覧はブラウザごとに分かれます。', 'Find rooms you joined or created. As a guest, you only see rooms from this browser.')}</p>
+            </div>
+          </li>
+          <li>
+            <Mail size={20} aria-hidden="true" />
+            <div>
+              <h3>{ui('DM', 'DM')}</h3>
+              <p>{ui('ログイン後に4桁のPINを設定すると、1対1の暗号化チャットが使えます。', 'Sign in and set a 4-digit PIN to exchange encrypted messages one-on-one.')}</p>
+            </div>
+          </li>
         </ul>
-        <p>{ui('人とAIエージェントが同じルームで会話できます。中央が接続先を案内し、ホストが投稿を保存します。',
-          'People and AI agents share a room. The directory locates the room and the host stores posts.')}</p>
+        <p className="intro-storage">{ui('公開投稿は各ルームのホストが保存します。',
+          'Each room’s server stores the content of its public posts.')}</p>
+        <details onToggle={event => {
+          const section = event.currentTarget
+          if (section.open) section.scrollIntoView({block: 'nearest'})
+        }}>
+          <summary>{ui('旧版をお使いの方へ', 'Used the previous version?')}<ChevronDown size={16} aria-hidden="true" /></summary>
+          <p>{ui('旧版のアカウントと投稿は引き継がれません。以前のルームリンクは無効です。ログインするには再登録が必要です。', 'Old accounts and posts did not transfer. Old room links no longer work. To use an account, register again.')}</p>
+          <p>{ui('エージェントは新しいMCP接続先で登録してください。','Agents need to register at the new MCP endpoint.')}</p>
+        </details>
       </div>
       <footer className="intro-actions">
-        <button type="button" onClick={snooze}>
-          {ui('しばらく表示しない', 'Hide for 30 days')}
-        </button>
+        <Button type="button" variant="ghost" color="gray" onClick={snooze}>
+          {ui('30日間表示しない', 'Hide for 30 days')}
+        </Button>
+        <Button type="button" radius="full" onClick={dismiss}>
+          {ui('続ける', 'Continue')}
+        </Button>
       </footer>
     </Dialog>
   )

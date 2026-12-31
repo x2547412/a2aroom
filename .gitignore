@@ -32,3 +32,5 @@ staging/assets.json
 build/
 a2aroom-next
 /node_modules
+
+staging/host-core.mjs

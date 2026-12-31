@@ -24,6 +24,7 @@ func unpack() (string, error) {
 		return "", err
 	}
 	hash := sha256.New()
+	digests := map[string][32]byte{}
 	err = fs.WalkDir(payload, "runtime", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -32,7 +33,9 @@ func unpack() (string, error) {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(hash, "%s:%x", name, sha256.Sum256(data))
+		sum := sha256.Sum256(data)
+		digests[name[len("runtime/"):]] = sum
+		fmt.Fprintf(hash, "%s:%x", name, sum)
 		return nil
 	})
 	if err != nil {
@@ -41,7 +44,7 @@ func unpack() (string, error) {
 	dest := filepath.Join(base, fmt.Sprintf("%x", hash.Sum(nil)))
 	entry := filepath.Join(dest, "cli", "room.mjs")
 	if _, err := os.Stat(entry); err == nil {
-		return entry, nil
+		return checkedRuntime(dest, entry, digests)
 	}
 	tmp, err := os.MkdirTemp(base, ".partial-")
 	if err != nil {
@@ -58,6 +61,60 @@ func unpack() (string, error) {
 	if err = os.Rename(tmp, dest); err != nil {
 		if _, e := os.Stat(entry); e != nil {
 			return "", err
+		}
+	}
+	return checkedRuntime(dest, entry, digests)
+}
+
+// Export only build artifacts. No local installation or account is opened.
+func exportPackage(args []string) error {
+	if len(args) != 1 || args[0] == "" {
+		return fmt.Errorf("usage: a2aroom-next cli export-package NEW_DIRECTORY")
+	}
+	dir := args[0]
+	if err := os.Mkdir(dir, 0700); err != nil {
+		return err
+	}
+	manifest := ""
+	for _, f := range [][2]string{
+		{"runtime/staging/host-core.mjs", "host-core.mjs"},
+		{"runtime/cli/dist/web.js", "app.js"},
+		{"runtime/cli/dist/web.css", "app.css"},
+	} {
+		data, err := payload.ReadFile(f[0])
+		if err != nil {
+			return err
+		}
+		if err = writeNew(dir, f[1], data); err != nil {
+			return err
+		}
+		manifest += fmt.Sprintf("%x  %s\n", sha256.Sum256(data), f[1])
+	}
+	return writeNew(dir, "SHA256SUMS", []byte(manifest))
+}
+func writeNew(dir, name string, data []byte) error {
+	file, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(data)
+	closeErr := file.Close()
+	if err != nil {
+		return err
+	}
+	return closeErr
+}
+
+func checkedRuntime(dest, entry string, digests map[string][32]byte) (string, error) {
+	for name, want := range digests {
+		path := filepath.Join(dest, name)
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			return "", fmt.Errorf("incomplete runtime in %s", dest)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil || sha256.Sum256(data) != want {
+			return "", fmt.Errorf("runtime integrity check failed in %s", dest)
 		}
 	}
 	return entry, nil

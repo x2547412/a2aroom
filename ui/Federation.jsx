@@ -1,6 +1,6 @@
 import {tenantRows,tenantDirect} from '../staging/tenant-browser.js'
 import { OverflowText, ScrollLabel } from './ExploreRoomTitle'
-import { hostName } from './HostPath'
+import { hostName, relayExpiry, checkingDomain } from './HostPath'
 import { JoinActions } from './parity/Join'
 import { GuestThread } from './Guest'
 import { useEffect, useState, useRef } from 'react'
@@ -79,8 +79,11 @@ function lastSeen(row, prefix = ' · ') {
 export async function peers(api) {
   const rows = await api('federation/list')
   if(typeof STAGING_UI!=='undefined'&&STAGING_UI)rows.push(...await tenantRows())
+  const received = Date.now()
   return rows.map((r) => ({
     ...r,
+    // A bogus future deadline must not become valid in a retained snapshot.
+    ...(r.relay && {domainUntil:relayExpiry(r, received)}),
     available: true,
     kind: 'public',
     listed: true,
@@ -101,7 +104,111 @@ function restoreFailures() {
   return seen
 }
 
-export function usePeerStatus() {
+// Refresh only the labels of rooms already in this snapshot. Replacing the
+// directory or opening a new session must supersede any outstanding response.
+function useDomainLabels(rows, api) {
+  const [labels, setLabels] = useState(new Map())
+  useEffect(() => {
+    const sources = rows?.filter(r => r.relay && !r.offline && r.domain && hostName(r) === r.domain)
+    if (!sources?.length) {
+      setLabels(previous => previous.size ? new Map() : previous)
+      return
+    }
+    let current = new Map(sources.map(row => [row, row]))
+    let disposed = false, timer, timeout, controller, nextRequest = 0, retry = true
+    function schedule() {
+      clearTimeout(timer)
+      const now = Date.now()
+      let next = Infinity
+      for (const row of current.values()) {
+        const until = relayExpiry(row, now)
+        if (!until) continue
+        // Ask once inside the relay's renewal window. If DNS returns only
+        // the remaining TTL, ask again when that proof actually expires.
+        const early = until - 40000
+        next = Math.min(next, early > now + 1000 && early >= nextRequest ? early : until)
+      }
+      if (Number.isFinite(next)) timer = setTimeout(refresh, Math.max(0, next - now))
+    }
+    function paint() {
+      // Keep expiration independent of the network. During a bounded lookup
+      // an expired name must not appear as a verified label.
+      const display = new Map()
+      for (const [source, row] of current)
+        display.set(source, controller && row.domain && !relayExpiry(row, Date.now())
+          ? {...row, [checkingDomain]:true} : row)
+      setLabels(display)
+    }
+    async function refresh() {
+      if (disposed) return
+      clearTimeout(timer)
+      const now = Date.now()
+      if (document.hidden || controller || now < nextRequest) {
+        paint()
+        if (!document.hidden && !controller) timer = setTimeout(refresh, nextRequest-now)
+        return
+      }
+      nextRequest = now + 3000
+      controller = new AbortController()
+      timeout = setTimeout(() => controller.abort(), 3000)
+      paint()
+      schedule()
+      let missed = false
+      try {
+        const result = await api('federation/list', undefined, controller.signal)
+        if (disposed || controller.signal.aborted || !Array.isArray(result)) return
+        const fresh = new Map(result.filter(r => r.relay === true).map(r => [r.transportId, r]))
+        const updated = new Map()
+        for (const source of sources) {
+          const r = fresh.get(source.transportId)
+          const valid = r && r.id === source.id && r.origin === source.origin &&
+            r.host?.id === source.host.id && r.host.nodeId === source.host.nodeId &&
+            r.domain && hostName(r) === r.domain
+          if (!valid) missed = true
+          updated.set(source, {...source, domain:valid ? r.domain : undefined,
+            domainUntil:valid ? r.domainUntil : 0,
+            host:{...source.host, name:valid ? r.domain : source.origin}})
+        }
+        current = updated
+      } catch {
+        // A network error cannot extend an existing proof.
+        missed = true
+      } finally {
+        clearTimeout(timeout)
+        controller = null
+        if (!disposed) {
+          paint()
+          schedule()
+          if (missed && retry && ![...current.values()].some(r => relayExpiry(r, Date.now()))) {
+            retry = false
+            timer = setTimeout(refresh, 31000)
+          }
+        }
+      }
+    }
+    function resume() {
+      if (document.hidden) return
+      const now = Date.now()
+      if ([...current.values()].some(r => r.domainUntil <= now + 45000)) refresh()
+      else schedule()
+    }
+    schedule()
+    window.addEventListener('pageshow', resume)
+    document.addEventListener('visibilitychange', resume)
+    return () => {
+      disposed = true
+      clearTimeout(timer)
+      clearTimeout(timeout)
+      controller?.abort()
+      window.removeEventListener('pageshow', resume)
+      document.removeEventListener('visibilitychange', resume)
+    }
+  }, [rows, api])
+  return labels
+}
+
+export function usePeerStatus(rows, api) {
+  const labels = useDomainLabels(rows, api)
   const [seen, setSeen] = useState(restoreFailures)
   const latest = useRef(new Map())
   function observe(room, data, started) {
@@ -124,6 +231,7 @@ export function usePeerStatus() {
     setSeen(old => new Map(old).set(room.id, counts))
   }
   function merge(row) {
+    row = labels.get(row) || row
     if (!row.origin) return row
     const v = seen.get(row.id)
     // Preserve directory visibility on a client-side failure. Reopening retries the read.
