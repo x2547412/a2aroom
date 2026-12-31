@@ -272,8 +272,28 @@ try {
   await b.locator('dialog [role=alert]').waitFor()
   await b.keyboard.press('Escape')
   await a.locator('#account').click()
-  await a.locator('[data-account-action=settings]').click()
-  await a.locator('[data-page=external]').click()
+  // Open the account details before the settings route knows whether
+  // this device is enrolled. The ID must appear without reopening the panel.
+  await a.evaluate(()=>{
+    const original=window.fetch
+    const waiting=new Promise(resolve=>{
+      window.resumeList=()=>{
+        window.fetch=original
+        delete window.resumeList
+        resolve()
+      }
+    })
+    window.fetch=async(url,options)=>{
+      if(url==='/api/list')await waiting
+      return original(url,options)
+    }
+  })
+  try {
+    await a.locator('[data-account-action=settings]').click()
+    await a.locator('[data-page=external]').click()
+    await a.locator('.settings-page [role=status]').waitFor()
+    assert.equal(await a.locator('.settings-page textarea').count(),0)
+  } finally {await a.evaluate(()=>window.resumeList())}
   assert.equal(await a.locator('.settings-page textarea').inputValue(),alice)
   await a.locator('.back-to-rooms').click()
   await a.locator('[data-page=security]').click()

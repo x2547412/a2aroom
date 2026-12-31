@@ -1,5 +1,5 @@
 import { SettingsMenu, SettingsGroup } from './SettingsMenu'
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Languages, LogIn, Palette, Server, UserRoundMinus, Link, LockKeyhole, Shield } from 'lucide-react'
 import { clearAccount, message } from '../cli/web-client.mjs'
 import { eraseIndependentDM, lockIndependentDM } from '../cli/web-dm-client.mjs'
@@ -40,38 +40,49 @@ export function BrowserSettings({ view = {}, show, back, t, api }) {
     safety:ui('プライバシー','Privacy'),
   }
   const registered=Array.isArray(view.groups)
-  async function run(action) {
+  const serial=useRef(0)
+  const run=useCallback(async action=>{
+    const request=++serial.current
     setBusy(true)
     setProblem('')
     try {
       if(action) await action()
+      if(request!==serial.current)return
       const info=await api('dm',{path:'home',body:{}})
+      if(request!==serial.current)return
       setHome({blocked:info.blocked,me:info.me,dmHandle:info.dmHandle})
-    } catch(e){setHome(null);setProblem(message(e))}
-    finally {setBusy(false)}
-  }
-  function select(page){
-    setPanel(page)
-    setProblem('')
+    } catch(e){
+      if(request===serial.current){setHome(null);setProblem(message(e))}
+    } finally {if(request===serial.current)setBusy(false)}
+  },[api])
+  // On entry from DMs the registration check can finish after the user
+  // opens a detail page. Only query home for a confirmed enrolled browser.
+  useEffect(()=>{
     setHome(null)
-    if(registered && page!=='security')run()
-  }
+    setProblem('')
+    setBusy(false)
+    if(registered && (panel==='external' || panel==='safety'))run()
+    return ()=>{serial.current++}
+  },[panel,registered,run])
+  const resolved=view.groups!==undefined
   if(user && panel) return <SettingsPage page title={pages[panel]} onClose={()=>setPanel('')} closeDisabled={busy}>
+    {view.groupsUnavailable ? <p role="alert">{t('一覧を取得できません。','Unable to load the list.','无法获取列表。')}</p>
+      : !resolved && <p role="status">{t('読み込み中…','Loading…','加载中…')}</p>}
     {panel==='external' && <>
       <strong><bdi>{user.email}</bdi></strong>
       <small>{location.host} · {user.kind==='cli'?'CLI':t('メール','Email','邮箱')}</small>
-      {home && <Address {...{home,t}} contact={t('自分のDM ID','Your DM ID','我的私信 ID')}/>}
+      {registered && home && <Address {...{home,t}} contact={t('自分のDM ID','Your DM ID','我的私信 ID')}/>}
     </>}
     {panel==='security' && <>
       <h2>{ui('この端末','This device')}</h2>
       <bdi>{location.host}</bdi>
-      <p>{registered ? t('このブラウザにDMと招待制ルームの鍵が保存されています。ブラウザのデータを消すと復元できません。',
+      {resolved && <p>{registered ? t('このブラウザにDMと招待制ルームの鍵が保存されています。ブラウザのデータを消すと復元できません。',
         'DM and invite-only room keys are stored in this browser. Clearing browser data permanently removes them.',
         '私信和邀请制房间的密钥保存在此浏览器。清除浏览器数据后无法恢复。')
-        :t('この端末に登録済みのDM鍵はありません。','No DM key is registered on this device.','此设备尚未注册私信密钥。')}</p>
+        :t('この端末に登録済みのDM鍵はありません。','No DM key is registered on this device.','此设备尚未注册私信密钥。')}</p>}
       <button type="button" className="outline-button" onClick={()=>show('logout')}>{ui('ログアウト','Sign out')}</button>
     </>}
-    {panel==='safety' && home && <PrivacySettings busy={busy} run={run}
+    {panel==='safety' && registered && home && <PrivacySettings busy={busy} run={run}
       home={{me:{id:home.me},devices:[],profile:{blocked:home.blocked}}}
       api={path=>api('dm',{path:'unblock',body:{partner:path.slice('block/'.length)}})}/>}
     {problem && <p role="alert">{problem}</p>}
@@ -84,9 +95,9 @@ export function BrowserSettings({ view = {}, show, back, t, api }) {
       </SettingsGroup>
       <SettingsGroup id="account" title={location.host}>
           {user ? <>
-            <SettingsRow page="external" label={pages.external} note={user.email} icon={<Link size={19}/>} onClick={()=>select('external')}/>
-            <SettingsRow page="security" label={pages.security} icon={<Shield size={19}/>} onClick={()=>select('security')}/>
-            {registered && <SettingsRow page="safety" label={pages.safety} icon={<LockKeyhole size={19}/>} onClick={()=>select('safety')}/>}
+            <SettingsRow page="external" label={pages.external} note={user.email} icon={<Link size={19}/>} onClick={()=>setPanel('external')}/>
+            <SettingsRow page="security" label={pages.security} icon={<Shield size={19}/>} onClick={()=>setPanel('security')}/>
+            {registered && <SettingsRow page="safety" label={pages.safety} icon={<LockKeyhole size={19}/>} onClick={()=>setPanel('safety')}/>}
           </> : <SettingsRow page="login" label={ui('ログイン', 'Sign in')} icon={<LogIn size={19}/>} onClick={() => show('login')}/>}
           {user?.admin && <SettingsRow page="admin" label={label.admin} note={status} icon={<Server size={19}/>} onClick={operator}/>}
           {user && <SettingsRow page="withdraw" label={label.withdraw} icon={<UserRoundMinus size={19}/>} onClick={() => show('withdraw')}/>}
