@@ -13,8 +13,10 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 )
 
@@ -25,6 +27,7 @@ type issuer struct {
 	signer crypto.Signer
 }
 type accountIdentity struct {
+	now       func() time.Time
 	preferred tls.SignatureScheme
 	roots     *x509.CertPool
 	issuers   map[tls.SignatureScheme]issuer
@@ -43,7 +46,11 @@ func signingKey(scheme tls.SignatureScheme) (crypto.Signer, error) {
 }
 
 func newAccountIdentity() (*accountIdentity, error) {
-	a := &accountIdentity{roots: x509.NewCertPool(), issuers: make(map[tls.SignatureScheme]issuer)}
+	return accountIdentityAt(time.Now)
+}
+
+func accountIdentityAt(now func() time.Time) (*accountIdentity, error) {
+	a := &accountIdentity{now: now, roots: x509.NewCertPool(), issuers: make(map[tls.SignatureScheme]issuer)}
 	// An operator policy, not a device enrollment step.
 	switch os.Getenv("ROOM_IDENTITY_SIGNATURE") {
 	case "", "ed25519":
@@ -54,40 +61,62 @@ func newAccountIdentity() (*accountIdentity, error) {
 		return nil, errors.New("unsupported identity signature policy")
 	}
 	for _, scheme := range []tls.SignatureScheme{tls.Ed25519, tls.ECDSAWithP256AndSHA256} {
-		key, err := signingKey(scheme)
+		ca, err := newLocalIssuer(scheme, accountName, x509.ExtKeyUsageClientAuth)
 		if err != nil {
 			return nil, err
 		}
-		now := time.Now()
-		ca := &x509.Certificate{Subject: pkix.Name{CommonName: accountName}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(24 * time.Hour),
-			BasicConstraintsValid: true, IsCA: true, MaxPathLenZero: true, KeyUsage: x509.KeyUsageCertSign}
-		der, err := x509.CreateCertificate(rand.Reader, ca, ca, key.Public(), key)
-		if err != nil {
-			return nil, err
-		}
-		cert, err := x509.ParseCertificate(der)
-		if err != nil {
-			return nil, err
-		}
-		a.roots.AddCert(cert)
-		a.issuers[scheme] = issuer{cert, key}
+		a.roots.AddCert(ca.cert)
+		a.issuers[scheme] = ca
 	}
 	return a, nil
 }
 
-// X.509 carries the key algorithm in SubjectPublicKeyInfo and the signature
-// algorithm in both the signed certificate body and its outer envelope.
+// A trust anchor lives only in this process. Its key never leaves memory,
+// is restricted to direct leaves of one purpose. A restart
+// discards all pins. Only short-lived leaves are sent over the wire.
+func newLocalIssuer(scheme tls.SignatureScheme, name string, usage x509.ExtKeyUsage) (issuer, error) {
+	key, err := signingKey(scheme)
+	if err != nil {
+		return issuer{}, err
+	}
+	ca := &x509.Certificate{
+		Subject:               pkix.Name{CommonName: name},
+		NotBefore:             time.Unix(0, 0).UTC(),
+		NotAfter:              time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC),
+		BasicConstraintsValid: true, IsCA: true, MaxPathLenZero: true,
+		KeyUsage: x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{usage},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, ca, ca, key.Public(), key)
+	if err != nil {
+		return issuer{}, err
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		return issuer{}, err
+	}
+	return issuer{cert, key}, nil
+}
+
 func (a *accountIdentity) issue(scheme tls.SignatureScheme, subject pkix.Name) (tls.Certificate, error) {
 	ca, ok := a.issuers[scheme]
 	if !ok {
 		return tls.Certificate{}, errors.New("unregistered issuer")
 	}
+	return ca.leaf(scheme, subject, a.now())
+}
+
+func (ca issuer) leaf(scheme tls.SignatureScheme, subject pkix.Name, now time.Time) (tls.Certificate, error) {
 	key, err := signingKey(scheme)
 	if err != nil {
 		return tls.Certificate{}, err
 	}
-	leaf := &x509.Certificate{Subject: subject, NotBefore: ca.cert.NotBefore, NotAfter: ca.cert.NotAfter,
-		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
+	leaf := &x509.Certificate{
+		Subject: subject, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(24 * time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: ca.cert.ExtKeyUsage,
+	}
+	if ca.cert.ExtKeyUsage[0] == x509.ExtKeyUsageServerAuth {
+		leaf.IPAddresses = []net.IP{net.IPv4(127, 0, 0, 1)}
+	}
 	der, err := x509.CreateCertificate(rand.Reader, leaf, ca.cert, key.Public(), ca.signer)
 	if err != nil {
 		return tls.Certificate{}, err
@@ -97,6 +126,30 @@ func (a *accountIdentity) issue(scheme tls.SignatureScheme, subject pkix.Name) (
 		return tls.Certificate{}, err
 	}
 	return tls.Certificate{Certificate: [][]byte{der}, Leaf: cert, PrivateKey: key, SupportedSignatureAlgorithms: []tls.SignatureScheme{scheme}}, nil
+}
+
+// Only for the built-in endpoints. Select on every new handshake, even
+// after suspend. Never mutate a credential already in use by crypto/tls.
+func rotatingLeaf(now func() time.Time, issue func() (tls.Certificate, error)) (func() (*tls.Certificate, error), error) {
+	initial, err := issue()
+	if err != nil {
+		return nil, err
+	}
+	current := &initial
+	var mu sync.Mutex
+	return func() (*tls.Certificate, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		at := now()
+		if at.Before(current.Leaf.NotBefore) || !at.Add(time.Hour).Before(current.Leaf.NotAfter) {
+			next, err := issue()
+			if err != nil {
+				return nil, err
+			}
+			current = &next
+		}
+		return current, nil
+	}, nil
 }
 
 // Bind a fresh TLS credential to an approved MLS identity. Never replace
@@ -136,6 +189,9 @@ func (g *managedGroup) relayFor(s *stage, name string, scheme tls.SignatureSchem
 		return nil, err
 	}
 	transport := e.client.Transport.(*http.Transport).Clone()
+	// The owner callback takes precedence over Certificates. A device must
+	// present its own credential and revalidate membership before renewal.
+	transport.TLSClientConfig.GetClientCertificate = nil
 	transport.TLSClientConfig.Certificates = []tls.Certificate{cert}
 	client := *e.client
 	client.Transport = transport

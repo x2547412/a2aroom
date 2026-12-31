@@ -65,9 +65,10 @@ func TestRejectIncompatibleTLS(t *testing.T) {
 				cfg.CurvePreferences = []tls.CurveID{tls.X25519}
 				cfg.VerifyConnection = nil // Exercise the server's own hybrid requirement.
 			case "missing-client":
+				cfg.GetClientCertificate = nil
 				cfg.Certificates = nil
 			case "foreign-account":
-				cfg.Certificates = other.central.client.Transport.(*http.Transport).TLSClientConfig.Certificates
+				cfg.GetClientCertificate = other.central.client.Transport.(*http.Transport).TLSClientConfig.GetClientCertificate
 			}
 			hc := http.Client{Transport: tr, Timeout: s.central.client.Timeout}
 			if res, err := hc.Get(s.central.origin + "/health"); err == nil {
@@ -133,7 +134,11 @@ func TestSignatureTransition(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(e.client.CloseIdleConnections)
-		cred := e.client.Transport.(*http.Transport).TLSClientConfig.Certificates[0]
+		cfg := e.client.Transport.(*http.Transport).TLSClientConfig
+		if cfg.GetClientCertificate != nil {
+			t.Fatal("device inherited automatic owner credential")
+		}
+		cred := cfg.Certificates[0]
 		cert, err := x509.ParseCertificate(cred.Certificate[0])
 		if err != nil {
 			t.Fatal(err)

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
@@ -10,7 +9,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"io"
-	"math/big"
 	"net"
 	"net/http"
 	"sync/atomic"
@@ -57,28 +55,30 @@ func listen() (*endpoint, error) {
 }
 
 func listenWithIdentity(identity *accountIdentity) (*endpoint, error) {
-	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	now := identity.now
+	ca, err := newLocalIssuer(tls.Ed25519, "loopback", x509.ExtKeyUsageServerAuth)
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now()
-	cert := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: now.Add(-time.Minute), NotAfter: now.Add(24 * time.Hour),
-		IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
-	der, err := x509.CreateCertificate(rand.Reader, cert, cert, pub, key)
+	server, err := rotatingLeaf(now, func() (tls.Certificate, error) {
+		return ca.leaf(tls.Ed25519, pkix.Name{}, now())
+	})
 	if err != nil {
 		return nil, err
 	}
-	leaf, err := x509.ParseCertificate(der)
+	subject := pkix.Name{CommonName: "owner", Organization: []string{accountName}}
+	owner, err := rotatingLeaf(now, func() (tls.Certificate, error) {
+		return identity.issue(identity.preferred, subject)
+	})
 	if err != nil {
 		return nil, err
 	}
 	serverTLS, clientTLS := hybrid(), hybrid()
-	serverTLS.Certificates = []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}
-	device, err := identity.issue(identity.preferred, pkix.Name{CommonName: "owner", Organization: []string{accountName}})
-	if err != nil {
-		return nil, err
-	}
-	clientTLS.Certificates = []tls.Certificate{device}
+	serverTLS.Time, clientTLS.Time = now, now
+	// An IP address sends no SNI. Leave Certificates empty so the
+	// server consults the callback on each new connection.
+	serverTLS.GetCertificate = func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return server() }
+	clientTLS.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return owner() }
 	serverTLS.ClientAuth = tls.RequireAndVerifyClientCert
 	serverTLS.ClientCAs = identity.roots
 	negotiated := new(atomic.Pointer[negotiatedTLS])
@@ -91,7 +91,7 @@ func listenWithIdentity(identity *accountIdentity) (*endpoint, error) {
 		return nil
 	}
 	clientTLS.RootCAs = x509.NewCertPool()
-	clientTLS.RootCAs.AddCert(leaf)
+	clientTLS.RootCAs.AddCert(ca.cert)
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return nil, err

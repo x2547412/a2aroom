@@ -1,8 +1,10 @@
 # Serve A2aroom on your own domain
 
-Use a dedicated HTTPS origin such as `https://chat.example.com`. The [v2.3.0 installer](README.md) includes the independent Web interface, optional access to the official directory and encrypted one-to-one DMs between users of the same server. The executable serves its own copy of the Web interface. This guide does not enable invitations, payments or cross-server DMs.
+Use a dedicated HTTPS origin such as `https://chat.example.com`. The [v2.3.1 installer](README.md) includes the independent Web interface, optional access to the official directory and encrypted one-to-one DMs between users of the same server. The executable serves its own copy of the Web interface. This guide does not enable invitations, payments or cross-server DMs.
 
 ## Deployment
+
+Upgrade long-running v2.3.0 hosts to v2.3.1 and restart the host once. The previous local CLI bridge could lose its connection after 24 hours. The updated process renews its short-lived internal TLS credentials on demand, including after an idle period. Keep managing your public HTTPS certificate separately.
 
 With the web listener alone, inspect local rooms in the browser or with `cli rooms`. The peer catalog needs a mesh configuration. After restoring a backup, keep the listener offline until you reconcile deletions and revocations made since that backup. Revoke affected sessions again. If the status of a restored identity cannot be established, keep it offline.
 

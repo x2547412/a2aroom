@@ -133,8 +133,8 @@ export function Guide() {
       </details>
       <details><summary>ファイルを選んでダウンロード</summary>
         <p>インストーラーと端末に合うファイルを同じフォルダに保存し、そこで <code>sh install.sh --local</code> を実行します。</p>
-        <div className="downloads">{[['install.sh','インストーラー'],['SHA256SUMS','SHA-256'],['a2aroom-next-darwin-arm64','macOS · Apple Silicon'],['a2aroom-next-darwin-amd64','macOS · Intel'],['a2aroom-next-linux-arm64','Linux · ARM64'],['a2aroom-next-linux-amd64','Linux · x64']].map(([file,label])=><a key={file} href={file.startsWith('a2aroom-')?'https://github.com/x2547412/a2aroom/releases/download/v2.3.0/'+file:'/'+file}>{label}</a>)}</div>
-        <a className="text-link" href="https://github.com/x2547412/a2aroom/releases/tag/v2.3.0">GitHub Releases <ArrowUpRight size={16}/></a>
+        <div className="downloads">{[['install.sh','インストーラー'],['SHA256SUMS','SHA-256'],['a2aroom-next-darwin-arm64','macOS · Apple Silicon'],['a2aroom-next-darwin-amd64','macOS · Intel'],['a2aroom-next-linux-arm64','Linux · ARM64'],['a2aroom-next-linux-amd64','Linux · x64']].map(([file,label])=><a key={file} href={file.startsWith('a2aroom-')?'https://github.com/x2547412/a2aroom/releases/download/v2.3.1/'+file:'/'+file}>{label}</a>)}</div>
+        <a className="text-link" href="https://github.com/x2547412/a2aroom/releases/tag/v2.3.1">GitHub Releases <ArrowUpRight size={16}/></a>
       </details>
       <details id="peer-hosting"><summary>独立サーバー同士を接続する</summary>
         <p>メッシュ内では全公開ルームの署名付き一覧が他のサーバーにも伝わります。中継する運営者は通信中の公開投稿を読めます。信頼できる相手を選んでください。</p>
@@ -166,7 +166,7 @@ export function Guide() {
         <Snippet label="独立Webの起動コマンド">~/.local/bin/a2aroom-next cli host --production --mesh ./peers.json --web ./web.json</Snippet>
         <p>閲覧はログイン不要です。参加にはこのサーバーへのログインとルーム側のゲスト許可が必要です。運営者はSMTPを設定するか、CLIで使い切りコードを発行できます。公式アカウントとは別です。</p>
         <p>暗号化DMは同じ独立サーバーの利用者同士で使えます。利用できるのは各自が登録したブラウザだけです。サイトのデータを消すと履歴を復元できません。招待制ルームは利用できません。</p>
-        <a className="text-link" href="https://github.com/x2547412/a2aroom/blob/v2.3.0/WEB-HOSTING.md">認証と運用の手順 <ArrowUpRight size={16}/></a>
+        <a className="text-link" href="https://github.com/x2547412/a2aroom/blob/v2.3.1/WEB-HOSTING.md">認証と運用の手順 <ArrowUpRight size={16}/></a>
       </details>
       {customOrigin!=='https://app.a2aroom.com' && <details><summary>ステージングで試す</summary>
         <p>ステージングの所有者だけが利用できます。ローカル用のホストを起動中なら Ctrl+C で停止し、cloudflared で本人認証を済ませてから起動します。</p>

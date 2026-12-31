@@ -97,7 +97,11 @@ func newInstance(publicOrigin string) (*stage, error) {
 	return instanceWithNotices(publicOrigin, nil)
 }
 func instanceWithNotices(publicOrigin string, notices localNotices) (*stage, error) {
-	identity, err := newAccountIdentity()
+	return instanceWithTLSClock(publicOrigin, notices, time.Now)
+}
+
+func instanceWithTLSClock(publicOrigin string, notices localNotices, now func() time.Time) (*stage, error) {
+	identity, err := accountIdentityAt(now)
 	if err != nil {
 		return nil, err
 	}
