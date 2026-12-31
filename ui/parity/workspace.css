@@ -215,3 +215,12 @@ body:has(.host-filter[data-state=open]) .room-select-popup {
 .system-picker { position:relative; min-width:0; }
 .system-picker select { position:absolute; inset:0; width:100%; height:100%; font-size:16px; opacity:0; cursor:pointer; }
 .system-picker:focus-within { outline:2px solid var(--accent-9); outline-offset:-2px; }
+
+/* Preserve the shared light/dark themes, mobile navigation and desktop column. */
+.independent-brand img, .stage-loading-mark img { border-radius:7px; }
+.independent-note { color:var(--secondary); font-size:14px; margin:8px 0; }
+.settings-menu .settings-group-title, .settings-menu .settings-row-text, .modal-header p { overflow-wrap:anywhere; }
+.settings-menu .settings-list button[data-page="admin"] .settings-row-text { display:grid; gap:2px; }
+.settings-menu .settings-list button[data-page="admin"] small { text-align:start; }
+.modal-header h2 { overflow-wrap:anywhere; }
+.modal-form .dialog-actions { flex-wrap:wrap; }

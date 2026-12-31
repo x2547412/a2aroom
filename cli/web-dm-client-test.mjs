@@ -12,7 +12,7 @@ const email='alice@example.test'
 const requests=[]
 const handlePattern=/^@dm_[\w-]{24}$/
 const contact='.inbox-heading button.toolbar-button'
-const newDM='.inbox-heading button.primary-button'
+const newDM='.directory-actions a[href="#create"]'
 const dm='.primary-nav a[href="#dm"]'
 const row='.independent-dm .room-row'
 const chat='.chat-inner .message-body'
@@ -137,7 +137,7 @@ async function suspendedPoll(p) {
 }
 async function logout(p) {
   await p.locator('#account').click()
-  await p.locator('#logout').click()
+  await p.locator('[data-account-action=logout]').click()
   await p.locator('#confirm-logout').click()
   await p.locator('#account[data-signed-in="false"]').waitFor()
   assert(!(await p.locator('body').innerText()).includes(marker))
@@ -175,6 +175,7 @@ try {
   await start(a,bob,'first')
   await seen(a,'first')
   await b.locator('.dm-preview').filter({hasText:marker}).waitFor()
+  await b.locator(row+' time').waitFor()
   await layout(b,'pending-list')
   await b.locator(row).click()
   await seen(b,'first')
@@ -263,6 +264,7 @@ try {
   assert(!(await a.locator('body').innerText()).includes(marker))
   assert.equal(await c.locator(row).count(),0)
   await b.locator('#account').click()
+  await b.locator('[data-account-action=settings]').click()
   await b.locator('[data-page=withdraw]').click()
   const {code}=f.control('A','web-code',{email:'bob@example.test',purpose:'withdraw'})
   try { await b.locator('dialog input[name=code]').fill(code) }

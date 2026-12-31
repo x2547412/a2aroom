@@ -143,7 +143,8 @@ try {
     const basePolicy="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'sha256-WP7qEDPMIxTkvrE6rPwrTgl5mDVytHOdUGrtSUVS6iA='; font-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'"
     const cursor='html, body, body *, #codex-browser-sidebar-comments-root, #codex-browser-sidebar-comments-root * { cursor: none !important; -webkit-user-select: none !important; user-select: none !important; }'
     const hash=createHash('sha256').update(cursor).digest('base64')
-    const elements="style-src-elem 'self' 'sha256-WP7qEDPMIxTkvrE6rPwrTgl5mDVytHOdUGrtSUVS6iA=' 'sha256-ZzewhgBFITQeUHvM5w6+OEK1cxiNvPd1ERZK8Kga1C8=' 'sha256-"+hash+"'"
+    const scroll='[data-radix-scroll-area-viewport]{scrollbar-width:none;-ms-overflow-style:none;-webkit-overflow-scrolling:touch;}[data-radix-scroll-area-viewport]::-webkit-scrollbar{display:none}'
+    const elements="style-src-elem 'self' 'sha256-WP7qEDPMIxTkvrE6rPwrTgl5mDVytHOdUGrtSUVS6iA=' 'sha256-"+createHash('sha256').update(scroll).digest('base64')+"' 'sha256-ZzewhgBFITQeUHvM5w6+OEK1cxiNvPd1ERZK8Kga1C8=' 'sha256-"+hash+"'"
     assert.equal(page.headers['content-security-policy'],basePolicy+'; '+elements)
     const asset=await ask('/brand.png')
     assert.equal(asset.headers['content-security-policy'],basePolicy)

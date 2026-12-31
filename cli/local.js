@@ -8,7 +8,7 @@ import * as realm from '../staging/realm.js'
 import * as withdrawal from '../staging/withdrawal.js'
 import operators from '../staging/tenant-operators.json' with { type: 'json' }
 import { isStageOrigin } from '../staging/access.js'
-import { stable } from '../staging/mesh'
+import { stable, descriptor } from '../staging/mesh'
 import { receive } from '../staging/notifications'
 import { serve } from '../staging/gateway'
 
@@ -58,7 +58,7 @@ export default {
         !/^fed-cli-[a-f0-9]{32}-[a-z0-9][a-z0-9-]{0,31}$/.test(id)
       )
         return denied()
-      if (!['create', 'post', 'join', 'messages'].includes(action)) return denied()
+      if (!['create', 'post', 'join', 'messages', 'react', 'receipts', 'mentions', 'rename', 'leave'].includes(action)) return denied()
       const site = data?.site ?? env.CLI_CENTRAL
       if (site !== env.CLI_CENTRAL && !(isStageOrigin(site) && isStageOrigin(env.CLI_CENTRAL))) return denied()
       const result = await store.cliRelay(id, site + '/relay/' + id, action, data)
@@ -88,6 +88,7 @@ export class StageHost extends Host {
       if (this.guestHidden(prior)) return 404
       if (action === 'create') {
         if (!prior && this.all('cli-route:').length >= (this.env.CLI_CENTRAL==='https://app.a2aroom.com' ? 16 : 64)) return 429
+        if (!prior && data.browserCreated === true && this.all('cli-route:').filter(r=>r.browserCreated).length >= 8) return 429
         const room = data.room
         if (!/^r_[\w-]{43}$/.test(room)) return 400
         if (prior ? prior.room !== room : this.all('cli-route:').some(route => route.room === room)) return 409
@@ -97,7 +98,54 @@ export class StageHost extends Host {
       }
       if (!prior || !this.publicRooms().some(row => row.id === prior.room)) return 404
       if (action === 'messages') return this.publicHistory(prior.room, data.after)
-      return this.participate(prior.room, audience, action, data)
+      // Leave is a local browser operation only. Old relay/peer protocols
+      // remain unchanged. Serialize the request with joins on this host.
+      const room=prior.room
+      let user
+      try { user=await descriptor('u',{kty:'OKP',crv:'Ed25519',x:data.key}) }
+      catch { return 403 }
+      const member='visitor:'+room+':'+user.id
+      const fence='visitor-left:'+room+':'+user.id
+      const left=this.get(fence)
+      if (action==='leave' || left) {
+        let p
+        try {
+          if(typeof data.token!=='string' || data.token.length>20000)return 400
+          const {payload}=await jwtVerify(data.token,await importJWK(user.key,'EdDSA'),{
+            algorithms:['EdDSA'],typ:'room-guest+jwt',audience,
+            requiredClaims:['exp','iat','jti'],maxTokenAge:60,
+          })
+          p=payload
+          if(p.action!==action || p.aud!==audience || !Number.isSafeInteger(p.iat) ||
+             p.exp-p.iat>60 || typeof p.jti!=='string' || !/^[-\w]{1,96}$/.test(p.jti))return 403
+        } catch {return 403}
+        if (action==='leave') {
+          const status=this.ctx.storage.transactionSync(()=>{
+            const r=this.get('mesh-room:'+room)
+            const current=this.get(member)
+            if (!r || this.get('withdrawn') || this.get('withdrawal-pending') ||
+              r.owner==='visitor:'+user.id || current?.direct)return 403
+            // A lost response must not strand a local membership.
+            if (!current) return left ? 200 : 403
+            if (left && p.iat<=left.at) return 409
+            if (!(r.visitors>0)) return 403
+            this.sql.exec('DELETE FROM records WHERE k=?',member)
+            // All signed visitor actions expire within a minute. Keep the
+            // replay barrier through expiry, then prune old entries in batches.
+            const at=Math.floor(Date.now()/1000)
+            this.sql.exec("DELETE FROM records WHERE k IN (SELECT k FROM records WHERE k GLOB 'visitor-left:*' AND json_extract(v,'$.at') < ? LIMIT 32)",at-61)
+            this.put(fence,{at,last:current.last})
+            this.put('mesh-room:'+room,{...r,visitors:r.visitors-1})
+            return 200
+          })
+          if(status===200)this.notify()
+          return status
+        }
+        if (p.iat<=left.at)return 409
+        if (action==='post' && Date.now()-left.last<5000)return 429
+        if (Date.now()/1000>left.at+61)this.sql.exec('DELETE FROM records WHERE k=?',fence)
+      }
+      return this.participate(room, audience, action, data)
     })
   }
 

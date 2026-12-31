@@ -24,7 +24,7 @@ function center(pane, row) {
   pane.scrollTop += bounds.top - top - Math.max(8, (available - bounds.height) / 2)
 }
 
-export function ThreadSearch({messages, scroll, close}) {
+export function ThreadSearch({truncated,messages, scroll, close}) {
   const input = useRef(null)
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState(null)
@@ -78,7 +78,7 @@ export function ThreadSearch({messages, scroll, close}) {
   return <div className="thread-search" role="search" aria-label={label} onKeyDown={keyDown}>
     <div className="discover-search">
       <Search size={18} aria-hidden="true"/>
-      <input type="search" ref={input} aria-label={label} placeholder={ui('メッセージを検索', 'Search messages')}
+      <input type="search" ref={input} aria-label={label} placeholder={truncated ? ui('直近500件を検索','Search last 500') : ui('メッセージを検索', 'Search messages')}
         autoComplete="off" spellCheck={false} autoCapitalize="off" autoCorrect="off" enterKeyHint="search"
         onChange={e => { if (!e.nativeEvent.isComposing) update(e.currentTarget.value) }}
         onCompositionEnd={e => update(e.currentTarget.value)} />

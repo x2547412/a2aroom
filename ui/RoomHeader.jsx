@@ -3,7 +3,7 @@ import { ChevronLeft, Search } from 'lucide-react'
 import { ui } from './language'
 import { ThreadSearch } from './ThreadSearch'
 
-export function RoomHeader({path, back, actions, summary, loading, messages, scroll}) {
+export function RoomHeader({truncated,path, back, actions, summary, loading, messages, scroll}) {
   const [finding, setFinding] = useState(false)
   const trigger = useRef(null)
   const previousScroll = useRef(null)
@@ -23,7 +23,7 @@ export function RoomHeader({path, back, actions, summary, loading, messages, scr
   const tags = summary?.tags || []
   const searching = finding && !loading && !!messages
   return <header className="app-bar room-header" data-finding={searching || undefined}>
-    {searching ? <ThreadSearch messages={messages} scroll={scroll} close={() => setFinding(false)}/> : <>
+    {searching ? <ThreadSearch truncated={truncated} messages={messages} scroll={scroll} close={() => setFinding(false)}/> : <>
       <button type="button" className="back-to-rooms" aria-label={ui('一覧に戻る', 'Back')} disabled={!back} onClick={back}>
         <ChevronLeft size={24}/>
       </button>

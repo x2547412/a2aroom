@@ -395,6 +395,7 @@ async function browserFlow() {
       assert(cookie && cookie.httpOnly && cookie.secure && cookie.sameSite==='Strict')
       assert(!await page.evaluate(()=>document.cookie))
       await page.locator('#account').click()
+      await page.locator('[data-account-action=settings]').click()
       await page.locator('[data-page=withdraw]').waitFor()
       assert(!await page.locator('dialog [name=email]').count())
       await screen(page,'mail-account')

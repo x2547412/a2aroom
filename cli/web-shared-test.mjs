@@ -150,7 +150,8 @@ async function checkNavigation(p,lang,color){
   await p.locator(links).nth(1).waitFor()
 }
 async function settings(p){
-  await p.locator('.directory-actions .toolbar-button').click()
+  await p.locator(signedOut).click()
+  await p.locator('dialog .link-button').click()
   const appearance=p.locator('[data-page=appearance] select')
   await appearance.selectOption('dark')
   assert.equal(await p.locator('html').getAttribute('data-appearance'),'dark')
@@ -204,6 +205,7 @@ async function checkJoined(p,expected){
 }
 async function logout(p){
   await p.locator(loggedIn).click()
+  await p.locator('[data-account-action=settings]').click()
   assert.equal(await p.locator('[data-page=admin]').count(),0)
   await p.locator('#logout').click()
   await submit(p,'logout',p.locator('#confirm-logout'))
@@ -211,6 +213,7 @@ async function logout(p){
 }
 async function removeSynthetic(p,f){
   await p.locator(loggedIn).click()
+  await p.locator('[data-account-action=settings]').click()
   await p.locator('[data-page=withdraw]').click()
   await p.locator('dialog[open] input[name=confirm]').waitFor()
   await layout(p,'withdraw')

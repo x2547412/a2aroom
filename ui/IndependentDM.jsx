@@ -1,17 +1,13 @@
-import { ChatPanel, ComposerLine } from './Conversation'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Ban, Copy, LockKeyhole, MailPlus, UserRound } from 'lucide-react'
+import { Ban, Copy, LockKeyhole, UserRound } from 'lucide-react'
 import { independentDM, localHandle, watchLock } from '../cli/web-dm-client.mjs'
-import { Avatar } from './parity/Avatar'
 import { GlassButton } from './parity/GlassControls'
-import { ChatBubble } from './ChatBubble'
 import { DMPreview } from './DMPreview'
 import { EmptyRooms, EmptyState } from './EmptyState'
 import { ui } from './language'
 import { DirectoryToolbar, RoomRows } from './RoomLists'
 import { Loading } from './Loading'
 import { Modal } from './Modal'
-import { RoomHeader } from './RoomHeader'
 
 function failure(t, error) {
   if (error.message === '429') return t('しばらく待ってから再度お試しください。', 'Please try again later.', '请稍后再试。')
@@ -19,7 +15,7 @@ function failure(t, error) {
   return t('DMを処理できません。接続と端末の鍵を確認してください。', 'Check your connection and this device’s DM key.', '请检查网络连接和本设备的私信密钥。')
 }
 
-export default function IndependentDM({ view, api, t, lang, setReading }) {
+export default function IndependentDM({ view, api, t, Thread, compose, setCanDM, setReading }) {
   const [instance, setInstance] = useState(null)
   const serial = useRef(0)
   const [locked, setLocked] = useState(false)
@@ -59,10 +55,10 @@ export default function IndependentDM({ view, api, t, lang, setReading }) {
   }, [api,user.id,session,locked])
   if (locked) return <main className="main-panel"><EmptyState icon={LockKeyhole}
     text={t('この端末ではDMを開けません。登録した端末でログインしてください。', 'Sign in on the device registered for DMs.', '请在已注册私信的设备上登录。')}/></main>
-  return instance ? <Inbox key={instance.key} client={instance.client} {...{t,lang,setReading}}/> : <Loading/>
+  return instance ? <Inbox key={instance.key} client={instance.client} {...{t,Thread,request:compose,setCanDM,setReading}}/> : <Loading/>
 }
 
-function Inbox({ client, t, lang, setReading }) {
+function Inbox({ client, t, Thread, request, setCanDM, setReading }) {
   const [home, setHome] = useState(null)
   const [id, setId] = useState('')
   const [query, setQuery] = useState('')
@@ -72,6 +68,16 @@ function Inbox({ client, t, lang, setReading }) {
   const [busy, setBusy] = useState(false)
   const writing = useRef(false)
   const generation = useRef(0)
+  const opened=useRef(request)
+  useLayoutEffect(()=>{
+    setCanDM(!!home?.enabled)
+    return ()=>setCanDM(false)
+  },[home?.enabled,setCanDM])
+  useEffect(()=>{
+    if (opened.current === request) return
+    opened.current=request
+    if (home?.enabled) show('compose')
+  },[request,home?.enabled])
   const room = home?.rows.find(row => row.id === id)
   useLayoutEffect(() => {
     setReading(!!room)
@@ -115,6 +121,7 @@ function Inbox({ client, t, lang, setReading }) {
       await action()
       setHome(await client.home())
       show('')
+      return true
     } catch (e) {
       setError(failure(t,e))
     } finally {
@@ -134,13 +141,12 @@ function Inbox({ client, t, lang, setReading }) {
     await client.call(undo ? 'unblock' : 'block', {partner})
     setId('')
   })
-  if (room) return <Conversation key={id} {...{client,room,t,lang,run,busy,block,alert}}
+  if (room) return <Conversation key={id} {...{client,room,t,Thread,run,busy,block,alert}}
     back={() => {setId('');show('')}} onBlock={() => blockUser(room.partner)}/>
   return <main className="main-panel"><section className="settings-page inbox" translate="no">
     <DirectoryToolbar tab="dm" query={query} setQuery={setQuery} searchable={home.enabled}
       actions={home.enabled && <>
         <button type="button" className="toolbar-button" aria-label={contact} onClick={() => show('contact')}><UserRound size={20}/></button>
-        <GlassButton flat className="primary-button" onClick={() => show('compose')}><MailPlus size={17}/>{compose}</GlassButton>
       </>}/>
     {!modal && alert}
     {!home.enabled ? <EmptyState icon={LockKeyhole} text={t(
@@ -153,7 +159,7 @@ function Inbox({ client, t, lang, setReading }) {
     </EmptyState> : rows.length === 0 ? <EmptyRooms tab="dm" query={query}>
       {!query && <button type="button" className="outline-button" onClick={() => show('contact')}>{contact}</button>}
     </EmptyRooms> : <RoomRows open={id => {show(''); setId(id)}} rooms={rows.map(r => ({
-      id:r.id, kind:'dm', name:ui('DM · ','DM · ')+r.partner, faces:[{name:r.partner}],
+      id:r.id, lastPostAt:r.lastPostAt, kind:'dm', name:ui('DM · ','DM · ')+r.partner, faces:[{name:r.partner}],
       preview:<DMPreview api={client.call} room={r} me={home.me} storage={client.storage}/>,
       label:r.intro.waiting ? (r.owner ? t('承認待ち','Pending','待确认') : t('リクエスト','Request','请求')) : ui('DM · E2EE','DM · E2EE'),
     }))}/>}
@@ -190,8 +196,8 @@ function Address({home,t,contact}) {
   </>
 }
 
-function Write({t,busy,alert,run,client,mine,enter,room}) {
-  const [address, setAddress] = useState(room?.partner || '')
+function Write({t,busy,alert,run,client,mine,enter}) {
+  const [address, setAddress] = useState('')
   const [text, setText] = useState('')
   const op = useRef(null)
   const partner = address.trim()
@@ -203,18 +209,15 @@ function Write({t,busy,alert,run,client,mine,enter,room}) {
     if (disabled) return
     op.current ??= crypto.randomUUID()
     run(async () => {
-      const {id} = await client.send({id:room?.id,partner,text,op:op.current})
+      const {id} = await client.send({partner,text,op:op.current})
       op.current = null
       setText('')
       enter?.(id)
     })
   }
-  const field = <textarea rows={room ? 1 : 3} aria-label={message} placeholder={room ? ui("メッセージを入力","Message") : message} required
+  const field = <textarea rows={3} aria-label={message} placeholder={message} required
     maxLength={2000} autoCorrect="off" autoComplete="off" readOnly={busy} spellCheck={false} value={text}
     onChange={e => {op.current = null;setText(e.target.value)}}/>
-  if (room) return <form className="composer" onSubmit={submit}><ComposerLine busy={busy} disabled={disabled}>
-    {field}
-  </ComposerLine></form>
   return <form className="modal-form stage-form" onSubmit={submit}>
     <label>{t('相手のDM ID','Recipient DM ID','对方的私信 ID')}
       <input autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} required dir="ltr"
@@ -227,60 +230,24 @@ function Write({t,busy,alert,run,client,mine,enter,room}) {
   </form>
 }
 
-function Conversation({client,room,t,lang,back,run,busy,block,alert,onBlock}) {
-  const [log,setLog] = useState(null)
-  const [confirm,setConfirm] = useState(false)
-  const follow = useRef(true)
-  const scroll = useRef(null)
-  const composer = useRef(null)
-  const {id,last,owner,timelineVersion,intro:{waiting}} = room
-  useEffect(() => {
-    let live = true
-    client.open(room).then(messages => {
-      if (live) setLog(messages)
-    }, () => { if (live) setLog(false) })
-    return () => { live = false }
-  }, [client,id,timelineVersion])
-  useLayoutEffect(() => {
-    const pane = scroll.current
-    const node = composer.current
-    if (!node || !pane) return
-    function resize() {
-      node.parentElement.style.setProperty('--composer-height', node.offsetHeight + 'px')
-      if (follow.current) pane.scrollTop = pane.scrollHeight
-    }
-    resize()
-    const observer = new ResizeObserver(resize)
-    observer.observe(node)
-    return () => observer.disconnect()
-  }, [log])
-  const remaining = 5 - last
+function Conversation({client,room,t,Thread,back,run,busy,block,alert,onBlock}) {
+  const [draft,setDraft]=useState('')
+  const [confirm,setConfirm]=useState(false)
+  const {id,partner}=room
+  const stage={
+    room,revision:room.timelineVersion,me:room.self,author:()=>partner,
+    sealed:true,textOnly:true,requireIntro:true,pushHistory:true,maxLength:2000,
+    path:<strong className="dm-title" dir="ltr">{partner}</strong>,
+    settings:<button type="button" className="toolbar-button" aria-label={block}
+      disabled={busy} onClick={()=>setConfirm(true)}><Ban size={19}/></button>,
+    read:async()=>({messages:await client.open(room),people:2,supportsReactions:false}),
+    post:async({Text,ID})=>{
+      if(!await run(()=>client.send({id,partner,text:Text,op:ID})))throw Error('send')
+    },
+    consent:()=>run(()=>client.accept(id)),
+  }
   return <>
-    <RoomHeader path={<strong className="dm-title" dir="ltr">{room.partner}</strong>} back={busy ? undefined : back}
-      messages={log} scroll={scroll} actions={<button type="button" className="toolbar-button" aria-label={block}
-        disabled={busy} onClick={() => setConfirm(true)}><Ban size={19}/></button>}/>
-    <ChatPanel scroll={scroll} label={t('DM履歴','DM history','私信记录')} translate="no"
-      onScroll={({currentTarget:p}) => {follow.current = p.scrollHeight - p.scrollTop - p.clientHeight < 44}}
-      history={<>
-          {log === null ? <Loading/> : !log ? <p role="alert">{failure(t,{})}</p> :
-            log.map(m => <ChatBubble key={m.sequence} sequence={m.sequence} own={m.author === room.self}
-              avatar={<Avatar name={room.partner}/>}
-              meta={m.postedAt && <time>{new Date(m.postedAt).toLocaleTimeString(lang,{hour:'2-digit',minute:'2-digit'})}</time>}>
-              <span className="message-body" dir="auto">{m.text}</span>
-            </ChatBubble>)}
-        </>}>
-      <div className="composer-area" ref={composer}>
-        {!confirm && alert}
-        {waiting && owner && <p className="dm-limit" role="status">{remaining > 0
-          ? t('承認前にあと'+remaining+'通送れます','Messages left before approval · '+remaining,'对方同意前还可发送 '+remaining+' 条消息')
-          : t('5通送信しました。承認をお待ちください。','Five sent. Waiting for approval.','已发送五条消息，请等待对方同意。')}</p>}
-        {log && (waiting && !owner ? <div className="dm-consent">
-          <p>{t('承認すると、この相手と続けて会話できます。','Accept to continue this conversation.','接受后即可继续对话。')}</p>
-          <GlassButton flat className="primary-button" disabled={busy || log.length === 0}
-            onClick={() => run(() => client.accept(id))}>{t('承認する','Accept','接受')}</GlassButton>
-        </div> : (!waiting || remaining > 0) && <Write {...{room,client,t,run,busy}}/>)}
-      </div>
-    </ChatPanel>
+    <Thread {...{id,draft,setDraft,stage}} back={busy?undefined:back} warning={!confirm && alert}/>
     {confirm && <Modal title={block} closeDisabled={busy} onClose={() => setConfirm(false)}>
       <div className="modal-form stage-form">
         <strong dir="ltr" className="message-body">{room.partner}</strong>

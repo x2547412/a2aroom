@@ -61,11 +61,11 @@ const identity=(type,pair)=>descriptor(type,{kty:'OKP',crv:'Ed25519',x:pair.key}
 const guestSlot='browser-guest' // Account IDs are UUIDs and never enter this namespace.
 
 export async function createBrowserRoom(view,draft,{name,title}) {
-  if(view.user || view.session || !view.placement || !view.browserGuests?.create)throw Error()
+  if(!view.placement || !(view.user ? view.accountCreate && view.session : !view.session && view.browserGuests?.create))throw Error()
   // Keep the same signing keys if a response is lost and the user retries this form.
-  const owner=await keys(['browser-room',draft])
+  const owner=await keys(view.user ? [view.user.id,'room:'+draft] : ['browser-room',draft])
   const room=await browserRoom(view.host,owner.key)
-  const pair=await keys([guestSlot,room])
+  const pair=await keys([view.user?.id ?? guestSlot,room])
   const roomKey=(await identity('r',owner)).key
   const sub=(await identity('u',pair)).id
   const iat=Math.floor(Date.now()/1000)
@@ -75,19 +75,20 @@ export async function createBrowserRoom(view,draft,{name,title}) {
   return room
 }
 
-export async function write(action,room,fields,view) {
-  const guest=!view.user && !view.session && view.browserGuests?.[action]===true
+export async function write(action,room,fields,view,op=crypto.randomUUID()) {
+  const permission={react:'post',receipts:'join',mentions:'join',rename:'create',leave:'join'}[action] ?? action
+  const guest=!view.user && !view.session && view.browserGuests?.[permission]===true
   if(!guest && (!view.user?.id || !view.session))throw Error()
   const pair=await keys([guest ? guestSlot : view.user.id,room])
   // Existing peer protocol uses this fixed audience even on disconnected hosts.
   const iat=Math.floor(Date.now()/1000)
   const token=encode({typ:'room-guest+jwt',alg:'EdDSA'})+'.'+encode({action,...fields,
-    aud:audience(room),iat,exp:iat+60,jti:crypto.randomUUID()})
+    aud:audience(room),iat,exp:iat+60,jti:op})
   const proof={key:pair.key,token:token+'.'+await sign(pair,token)}
   const body={room,proof}
-  if(guest){
-    body.guest=true
+  if(guest || action==='create'){
+    if(guest)body.guest=true
     body.binding=await sign(pair,binding(location.origin,(await keys('device')).key,proof.token))
   }
-  await api(action,body,false,view.session)
+  return api(action,body,false,view.session)
 }

@@ -1,10 +1,9 @@
-// Only the local HTML shell and the loaded module choose the adapter.
-// Never route a session using a query, hash, brand, or stored preference.
+// Validate the delivery contract before touching any storage or credentials.
+// The shell binds transport only. Both paths mount the same application.
 const entry = new URL(import.meta.url)
 const root = document.getElementById('root')
 const boot = root?.querySelector(':scope > .boot')
-const mode = document.body.getAttribute('data-app')
-
+import { mode } from './web-shell'
 function failed() {
   if (boot) {
     document.documentElement.classList.add('boot-error')
@@ -17,8 +16,8 @@ function failed() {
   retry.addEventListener('click', () => location.reload())
   ;(root || document.body).replaceChildren(retry)
 }
-
-if (!root || entry.origin !== location.origin) failed()
-else if (entry.pathname === '/app.js' && mode === null && boot) import('./app.jsx').catch(failed)
-else if (entry.pathname === '/web.js' && mode === 'independent' && !boot) import('./IndependentApp.jsx').catch(failed)
-else failed()
+const valid = root && entry.origin === location.origin && (
+  (entry.pathname === '/app.js' && mode === null && boot) ||
+  (entry.pathname === '/web.js' && mode === 'independent' && !boot))
+if (!valid) failed()
+else import('./app.jsx').catch(failed)

@@ -126,7 +126,7 @@ export function openWebAuth({root, origin, smtp}) {
   }
   // Persistent limits apply even across restarts. Do not trust proxy IP headers.
   function allowGuest(action, device) {
-    const limits = {create:[2,4,60*minute],join:[12,120,minute],post:[30,300,minute]}
+    const limits = {rename:[2,4,60*minute],create:[2,4,60*minute],join:[12,120,minute],post:[30,300,minute],read:[120,900,minute]}
     const [perDevice,total,window] = limits[action]
     return transaction(() => take('public-'+action, device, perDevice, window) &&
       take('public-'+action, 'global', total, window))

@@ -38,12 +38,12 @@ export function ListHeader({
   )
 }
 
-export function DirectoryAccountMenu({ photo, show, unread = 0 }: { unread?: number; photo?: string; show: (name: string) => void }) {
+export function DirectoryAccountMenu({ photo, show, unread = 0, actions }: { actions?: string[]; unread?: number; photo?: string; show: (name: string) => void }) {
   const menu = useMenuAction()
   return <div className="directory-account-menu">
-    <DropdownMenu.Root>
+    <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger ref={menu.trigger}>
-        <button type="button" className="toolbar-button" aria-label={ui('アカウントメニュー', 'Account menu')}
+        <button type="button" id="account" data-signed-in="true" className="toolbar-button" aria-label={ui('アカウントメニュー', 'Account menu')}
           aria-description={unread ? ui('通知 未読{count}件',{one:'{count} unread notification',other:'{count} unread notifications'},{count:unread}) : undefined}>
           <Avatar name="" size="small" credentialedSrc={photo || undefined} />
           {unread>0 && <span className="account-unread" aria-hidden="true">{unread>99?'99+':unread}</span>}
@@ -55,8 +55,8 @@ export function DirectoryAccountMenu({ photo, show, unread = 0 }: { unread?: num
           ['notifications', Bell, ui('通知', 'Notifications')],
           ['settings', Settings2, ui('設定', 'Settings')],
           ['logout', LogOut, ui('ログアウト', 'Sign out')],
-        ] as const).map(([page, Icon, label]) =>
-          <DropdownMenu.Item key={page} color={page==='logout'?'red':undefined} onSelect={menu.select(() => show(page))}>
+        ] as const).filter(([page])=>!actions || actions.includes(page)).map(([page, Icon, label]) =>
+          <DropdownMenu.Item key={page} data-account-action={page} color={page==='logout'?'red':undefined} onSelect={menu.select(() => show(page))}>
             <Icon size={16} />{label}
             {page==='notifications' && unread>0 && <span className="menu-unread">{unread}</span>}
           </DropdownMenu.Item>)}

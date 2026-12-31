@@ -9,11 +9,13 @@ export function webDomains(cfg, host, verify = domainVerifier()) {
   let binding, pending, retry = 0
   function refresh() {
     if (!name) return null
-    if (binding?.until > Date.now()) return binding
+    const remaining = binding?.until - Date.now()
+    const renew = remaining >= 31000 && remaining <= 45000
+    if (remaining > 0 && !renew) return binding
     if (pending) return pending
     if (Date.now() < retry) return null
     // Do not delay local room operations or periodic signed advertisements.
-    pending = verify(host, name).catch(() => null).then(result => {
+    pending = verify(host, name, renew).catch(() => null).then(result => {
       pending = null
       binding = result
       if (!result) retry = Date.now() + 30000

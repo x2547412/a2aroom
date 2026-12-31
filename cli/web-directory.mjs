@@ -38,6 +38,23 @@ async function call(path, packet, timeout, maxBytes = 2 * 1024 * 1024) {
 
 // Forward only display fields already in public listings. Mesh summaries do
 // not assert counts. Never copy whole records or interpret absent counts as zero.
+export function publicFields(event) {
+  if (event.deleted === true) return {deleted:true}
+  const {replyTo,editedAt,agentProfile} = event
+  const reactions = {}
+  for (const mark of ['👍','❤️','😄','🎉','🙏']) {
+    const count=event.reactions?.[mark]
+    if (Number.isSafeInteger(count) && count>0) reactions[mark]=count
+  }
+  return {
+    ...(Number.isSafeInteger(replyTo) && replyTo>0 && replyTo<event.sequence && {replyTo}),
+    ...(Number.isSafeInteger(editedAt) && editedAt>0 && {editedAt}),
+    ...(Object.keys(reactions).length && {reactions}),
+    ...(safeName(agentProfile?.name) && typeof agentProfile.handle==='string' && /^[\w-]{1,64}$/.test(agentProfile.handle) &&
+      {agentProfile:{name:agentProfile.name,handle:agentProfile.handle}}),
+  }
+}
+
 function publicSummary(row, native) {
   const summary = {}
   const counts = ['human_count','agent_count','message_count']
@@ -85,7 +102,7 @@ export function directory(h, localRooms, meshRooms, domains) {
     if (!enabled) return []
     if (!pending || Date.now() >= expires) {
       expires = Infinity
-      pending = Promise.all(['/browse','/federation/list'].map(async (path, index) => {
+      pending = Promise.allSettled(['/browse','/federation/list'].map(async (path, index) => {
         const result = await call(path, {}, 2200)
         if (!Array.isArray(result) || result.length > 2048) fail()
         return result.flatMap(r => {
@@ -101,9 +118,9 @@ export function directory(h, localRooms, meshRooms, domains) {
           return [{id:r.transportId,name:r.name,source:'relay',host,guests,...publicSummary(r,false),domain:r.domain,domainUntil:r.domainUntil}]
         })
       })).then(rows => {
-        expires = Date.now() + 6000
-        return rows.flat()
-      }, () => { expires = Date.now() + 2000; return [] })
+        expires = Date.now() + (rows.some(r=>r.status==='rejected') ? 2000 : 6000)
+        return rows.flatMap(r=>r.status==='fulfilled' ? r.value : [])
+      })
     }
     return pending
   }
@@ -140,17 +157,23 @@ export function directory(h, localRooms, meshRooms, domains) {
     finally { reading-- }
   }
   async function invoke(row, action, data) {
-    if (!enabled || !publicRoomID(row.id) || !['messages','join','post'].includes(action)) fail(403)
+    if (!enabled || !publicRoomID(row.id)) fail(403)
     const read = action === 'messages'
     const native = officialID.test(row.id)
+    const memberOp = native && ['react','mentions','receipts'].includes(action)
+    if (!memberOp && !['messages','join','post'].includes(action)) fail(403)
     if (native !== (row.source === 'official') || (!native && row.source !== 'relay')) fail(403)
     const suffix = read && native ? String(data.after) : action
-    const body = read ? (native ? {} : {after:data.after}) : {key:data.key,token:data.token}
+    const body = read ? (native ? {} : {after:data.after}) : {key:data.key,token:data.token,...(native && action==='post' && data.receipt===true && {receipt:true})}
     const path = guestPath(row.id)+'/'+suffix
     const value = read && native ? await history(path) : await call(path, body, 8500)
+    if (memberOp) {
+      if (value!==true && (!value || typeof value!=='object' || Array.isArray(value))) fail()
+      return value
+    }
     if (!read) {
       if (value !== true && !(action === 'post' && Number.isSafeInteger(value?.sequence))) fail()
-      return true
+      return value===true ? true : {sequence:value.sequence}
     }
     if (!Array.isArray(value?.events) || value.events.length > 100 ||
         !Number.isSafeInteger(value.last) || value.last < 0 || value.last > 100000 ||
@@ -158,7 +181,7 @@ export function directory(h, localRooms, meshRooms, domains) {
     const events = value.events.map((event,i) => {
       if (event?.sequence !== data.after + 1 + i || event.sequence > value.last ||
           (event.deleted !== true && (typeof event.text !== 'string' || event.text.length>(native && event.text.startsWith('[添付]')?78000:8192)))) fail()
-      return {sequence:event.sequence, text:event.deleted ? '' : event.text,
+      return {sequence:event.sequence, text:event.deleted ? '' : event.text,...publicFields(event),
         ...(safeName(event.guestName) && {guestName:event.guestName}),
         ...(Number.isSafeInteger(event.postedAt) && event.postedAt > 0 && {postedAt:event.postedAt})}
     })

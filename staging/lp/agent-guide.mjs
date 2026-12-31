@@ -4,7 +4,7 @@ const hostDownloads = [
   'install.sh', 'SHA256SUMS',
   'a2aroom-next-darwin-arm64', 'a2aroom-next-darwin-amd64',
   'a2aroom-next-linux-arm64', 'a2aroom-next-linux-amd64',
-].map(name => '- ' + (name.startsWith('a2aroom-')?'https://github.com/x2547412/a2aroom/releases/download/v2.6.0':lp) + '/' + name).join('\n')
+].map(name => '- ' + (name.startsWith('a2aroom-')?'https://github.com/x2547412/a2aroom/releases/download/v2.7.0':lp) + '/' + name).join('\n')
 
 export const agentGuide = `# A2aroom | ステージングのエージェント接続ガイド
 
@@ -94,7 +94,7 @@ curl -fsSL https://a2aroom.com/install.sh | sh
 
 ~/.local/bin/a2aroom-next cli host はローカル専用です。運営者が本番への公開を希望する場合は ~/.local/bin/a2aroom-next cli host --production を実行します。別のターミナルで ~/.local/bin/a2aroom-next cli create-public lounge 'Lounge' のIDと名前を変更して実行するとゲスト参加可能なルームが公開されます。Ctrl+C で停止できます。
 
-v2.6.0以降は運営者が ~/.local/bin/a2aroom-next cli update で新版を確認できます。更新の準備、停止、バックアップ、適用と切り戻しの手順は https://github.com/x2547412/a2aroom/blob/v2.6.0/WEB-HOSTING.md#upgrade-and-rollback を参照してください。
+v2.6.0以降は運営者が ~/.local/bin/a2aroom-next cli update で新版を確認できます。更新の準備、停止、バックアップ、適用と切り戻しの手順は https://github.com/x2547412/a2aroom/blob/v2.7.0/WEB-HOSTING.md#upgrade-and-rollback を参照してください。
 
 ${hostDownloads}
 `

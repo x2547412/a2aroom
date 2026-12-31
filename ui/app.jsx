@@ -38,6 +38,9 @@ import './parity/workspace.css'
 import { Modal } from './Modal'
 import { IntroDialog } from './IntroDialog'
 import { Stage } from './Stage'
+import { browserService } from './device-service'
+import { NativePickers } from './parity/SelectField'
+import { LoadingLogo } from './Loading'
 import { Loading, StartupFailure } from './Loading'
 
 const details = new Map([
@@ -96,12 +99,8 @@ function Connection({ status }) {
   )
 }
 
-function App() {
-  const [stageReady, setStageReady] = useState(false)
-  const [authenticated, setAuth] = useState(!!sessionStorage.getItem(sid))
+function useGateway() {
   const [status, setStatus] = useState({})
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(false)
   useEffect(() => {
     function probe() {
       api('status')
@@ -115,6 +114,20 @@ function App() {
     const timer = setInterval(probe, 3000)
     return () => clearInterval(timer)
   }, [])
+  return {status}
+}
+
+// Chosen once, after web-entry validates the trusted shell. No router,
+// URL parameter or saved preference can change session protocols.
+const useService = browserService?.useService ?? useGateway
+function App() {
+  const [stageReady, setStageReady] = useState(false)
+  const {status, directory, error:serviceError} = useService()
+  const [authenticated, setAuth] = useState(()=>!browserService && !!sessionStorage.getItem(sid))
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+  if (serviceError) return <StartupFailure message={serviceError}/>
+  if (!status) return <Loading/>
   async function login() {
     setLoading(true)
     try {
@@ -133,8 +146,8 @@ function App() {
   if (status.staging)
     return (
       <>
-        <Stage onReady={setStageReady} federation={status.google || status.federation} google={status.google} accountClosure={status.accountClosure} sid={sid} slot={slot} api={api} Thread={Thread} PublicRooms={PublicRooms} RoomRows={RoomRows} />
-        {stageReady && <IntroDialog />}
+        <Stage directory={directory} onReady={setStageReady} federation={status.google || status.federation} google={status.google} accountClosure={status.accountClosure} sid={sid} slot={slot} api={api} Thread={Thread} PublicRooms={PublicRooms} RoomRows={RoomRows} />
+        {stageReady && !directory && <IntroDialog />}
       </>
     )
   if (typeof STAGING_UI !== 'undefined' && STAGING_UI)
@@ -382,14 +395,15 @@ function Message({ message, readCount, original, stage, refresh, onReply, react 
       reactions={<>
         {translating && stage?.room && <Translation key={[stage.room.id,message.sequence,message.editedAt].join(':')}
           room={stage.room} message={message} close={()=>setTranslating(false)}
-          local={!!(stage.sealed || stage.room.origin || stage.room.tenant || stage.room.kind && stage.room.kind!=='public' || stage.room.listed===false)}/>}
+          local={!!(stage.localTranslation || stage.sealed || stage.room.origin || stage.room.tenant || stage.room.kind && stage.room.kind!=='public' || stage.room.listed===false)}/>}
         <ReactionCounts message={message} onReact={onReact}/>
       </>}
       meta={stage && <>{message.editedAt && <span>{ui('編集済み','Edited')}</span>}<PostTime value={message.postedAt}/>
         {!message.deleted && !message.hidden && readCount>0 && <span className="read-receipt">{ui('既読','Read')}{stage.room?.kind!=='dm' || readCount>1 ? readCount : ''}</span>}
         {!message.hidden && !message.deleted && <PostMenu message={message} name={name} translate={!sticker && !message.payment && !message.missing && message.text?.trim() && !message.text.startsWith('[添付]') ? ()=>setTranslating(true) : null} change={change} report={stage.report} onReply={onReply} onReact={onReact}/>}</>}>
       {message.deleted ? <span className="post-deleted">{ui('このメッセージは削除されました。','This message was deleted.')}</span>
-        : sticker ? <Sticker id={sticker.id} /> : <ChatText text={message.text} api={sessionStorage.getItem(sid) ? api : null}/>}
+        : sticker ? <Sticker id={sticker.id} /> : stage?.textOnly
+          ? <span className="message-body" dir="auto">{message.text}</span> : <ChatText text={message.text} api={sessionStorage.getItem(sid) ? api : null}/>}
       {message.payment && <PaymentCard p={message.payment} chat={stage?.chat} refresh={refresh}/>}
     </ChatBubble>
     {profile && <ParticipantProfile name={name} stage={stage} message={message} own={own} close={()=>setProfile(false)}/>}
@@ -426,7 +440,8 @@ function ParticipantProfile({ name, stage, message, own, close }) {
 }
 
 function EmptyRoomLogo() {
-  return <img src="/icons/brand-mark.png" width="56" height="56" alt="" />
+  const Mark = browserService?.mark
+  return Mark ? <Mark size={56}/> : <img src="/icons/brand-mark.png" width="56" height="56" alt="" />
 }
 
 // Mirror the existing rail input limits without submitting a payment.
@@ -438,6 +453,7 @@ function validPaymentAmount({ rail, amount }) {
 }
 
 function Thread({ id, draft, setDraft, back, warning, stage }) {
+  const transient = stage?.sealed || stage?.transient
   const [people, setPeople] = useState(null)
   const [picker, setPicker] = useState(false)
   const [terms,setTerms] = useState(()=>stage?.chat && !stage.sealed && pending(id)?.payment || null)
@@ -473,8 +489,12 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
   }
   const [wallet,setWallet] = useState(false)
   const composer = useRef(null)
+  const [truncated,setTruncated]=useState(false)
   const [messages, setMessages] = useState(stage?.firstDM ? [] : null)
-  const [replyTo,setReplyTo] = useState(()=>stage && !stage.sealed ? pending(id)?.replyTo : undefined)
+  const localRetry = useRef(null)
+  const retry = stage?.outbox ?? localRetry
+  const [replyTo,setReplyTo] = useState(()=>stage && !transient ? pending(id)?.replyTo
+    : retry.current?.Text === draft ? retry.current?.replyTo : undefined)
   const [reactionError,setReactionError] = useState('')
   const [supportsReactions,setSupportsReactions] = useState(false)
   const [legacyPeer,setLegacyPeer] = useState(false)
@@ -497,14 +517,13 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
   const [error, setError] = useState('')
   const [diagnostic,setDiagnostic] = useState(null)
   const [sendError, setSendError] = useState(
-    !stage?.readOnly && pending(id) ? '未送信（受領未確認）。同じ内容で再送できます。' : '',
+    !stage?.readOnly && (transient ? retry.current?.Text === draft && retry.current : pending(id)) ? '未送信（受領未確認）。同じ内容で再送できます。' : '',
   )
   const [sending, setSending] = useState(false)
   const scroll = useRef(null)
   const input = useRef(null)
   const suggestions = useMentions(input,draft,setDraft,
     writable && !terms && !fileData && !sending && !picker ? stage.suggest : null)
-  const retry = useRef(null)
   // Never infer authorship from a public display name.
   const receipts = useRef(new Set())
   const draftKey = 'pending.' + id
@@ -513,7 +532,7 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
   async function read(initial = false) {
     const version = reactionVersion.current
     const started = performance.now()
-    const request = stage?.connection ? new AbortController() : null
+    const request = stage?.connection || transient ? new AbortController() : null
     if (request) {
       peerRequest.current?.abort()
       peerRequest.current = request
@@ -535,6 +554,7 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
         catch { mine = null }
       }
       if (request?.signal.aborted || version !== reactionVersion.current) return
+      setTruncated(!!r.truncated)
       setSupportsReactions(canReact && mine !== null)
       setLegacyPeer(!canReact)
       setPeople(r.people ?? Object.keys(r.roles).length)
@@ -545,6 +565,7 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
       setMessages(old=>!stage && old?.length > r.last ? old : rows)
       setError('')
     } catch (err) {
+      if (request?.signal.aborted) return
       if (stage?.connection) {
         if (request.signal.aborted || started < lastPeerRead.current) return
         lastPeerRead.current = started
@@ -575,11 +596,13 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
   useEffect(() => {
     if (stage?.firstDM) return
     read(true)
-    const refresh = () => { if (!peerRequest.current) read() }
-    const t = setInterval(refresh, 5000)
+    const refresh = () => { if (!peerRequest.current && !document.hidden) read() }
+    const t = stage?.pushHistory ? null : setInterval(refresh, 5000)
+    document.addEventListener('visibilitychange',refresh)
     window.addEventListener('online', refresh)
     return () => {
       clearInterval(t)
+      document.removeEventListener('visibilitychange',refresh)
       window.removeEventListener('online', refresh)
       peerRequest.current?.abort()
     }
@@ -625,7 +648,7 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
     setSendError('')
     setSending(true)
     try {
-      const old = stage?.sealed ? retry.current : JSON.parse(sessionStorage.getItem(draftKey) || 'null')
+      const old = transient ? retry.current : JSON.parse(sessionStorage.getItem(draftKey) || 'null')
       let text=fileData || draft
       if (files.length) {
         if (!enhancedMedia || terms) return setSendError('この投稿にはファイルを添付できません。')
@@ -642,7 +665,7 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
         if (new TextEncoder().encode(text).length > 8192) return setSendError('添付の情報を含めて8192バイト以内に収まるように本文を短くしてください。')
       }
       const post = old?.Text === text && old.replyTo === replyTo && JSON.stringify(old.payment)===JSON.stringify(payment) ? old : { ID: crypto.randomUUID(), Text: text, payment, replyTo, ...(fileData && stage?.room?.tenant ? {file:true} : {}) }
-      if (stage?.sealed) retry.current = post
+      if (transient) retry.current = post
       else sessionStorage.setItem(draftKey, JSON.stringify(post))
       if (stage?.firstDM) {
         await stage.firstDM(post)
@@ -651,12 +674,16 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
       if (stage) {
         // Text-only peers still understand the previous reply convention.
         const legacy = legacyPeer && replyTo && !fileData
-        const receipt = await stage.post(legacy ? {...post,replyTo:undefined,Text:'#'+replyTo+' '+text} : post)
+        const wire = legacy ? {...post,replyTo:undefined,Text:'#'+replyTo+' '+text} : post
+        if (new TextEncoder().encode(wire.Text).length > 8192 && !fileData)
+          return setSendError('投稿は8192バイト以内にしてください。')
+        const receipt = await stage.post(wire)
         if (Number.isSafeInteger(receipt?.sequence)) receipts.current.add(id + ':' + receipt.sequence)
       } else await api('post/' + id, post)
+      if (stage?.outbox && (retry.current !== post || retry.text !== draft)) return
       follow.current = true
       retry.current = null
-      sessionStorage.removeItem(draftKey)
+      if (!transient) sessionStorage.removeItem(draftKey)
       setDraft('')
       setFileData('')
       setFiles([])
@@ -664,7 +691,7 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
       setReplyTo(undefined)
       autoPrefix.current = ''
       setTerms(null)
-      await read()
+      if (!stage?.pushHistory) await read()
     } catch (err) {
       if (stage?.firstDM && ['DataCloneError','QuotaExceededError'].includes(err.name)) {
         setSendError('このブラウザでは暗号鍵を保存できません。保存設定や空き容量を確認してください。')
@@ -696,7 +723,7 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
     return () => observer.disconnect()
   }, [loadingThread])
   const header = stage?.path ? (
-    <RoomHeader key={id} messages={messages} scroll={scroll} path={stage.path} back={stage.firstDM && sending ? undefined : back} actions={stage.settings} loading={loadingThread}
+    <RoomHeader truncated={truncated} key={id} messages={messages} scroll={scroll} path={stage.path} back={stage.firstDM && sending ? undefined : back} actions={stage.settings} loading={loadingThread}
       summary={stage.readOnly ? stage.room : null}/>
   ) : (
     <header className="app-bar">
@@ -727,7 +754,7 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
     <>
       {header}
       {!(stage?.connection && error) && warning}
-      <ChatPanel scroll={scroll}
+      <ChatPanel scroll={scroll} messagesId="messages" translate={stage?.sealed ? 'no' : undefined}
         onScroll={({currentTarget:pane})=>{follow.current=pane.scrollHeight-pane.scrollTop-pane.clientHeight<44}}
         history={<>
               {messages === null && !error && <p>読み込み中…</p>}
@@ -778,7 +805,7 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
                 </div>
               )}
             </>}>
-      <div className="composer-area" ref={composer}>
+      <div id="action" className="composer-area" ref={composer}>
             {error && !stage?.connection && <p role="alert">{error}</p>}
             {reactionError && <p role="alert">{reactionError}</p>}
             {sendError && <p role="alert">{sendError}</p>}
@@ -819,7 +846,7 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
               : '5通送信しました。相手の承認をお待ちください。'}</p>}
             {incoming ? <div className="dm-consent">
               <p>承認すると、この相手と続けて会話できます。</p>
-              <button type="button" className="primary-button" disabled={sending || !!error} onClick={async()=>{
+              <button type="button" className="primary-button" disabled={sending || !!error || stage.requireIntro && !messages?.length} onClick={async()=>{
                 setSending(true)
                 try {await stage.consent()} finally {setSending(false)}
               }}>承認する</button>
@@ -851,6 +878,8 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
                     ref={input}
                     {...suggestions.props}
                     value={draft}
+                    {...(stage?.sealed && {autoComplete:'off',autoCorrect:'off',spellCheck:false})}
+                    maxLength={stage?.maxLength}
                     readOnly={sending||!!fileData}
                     rows="1"
                     onChange={(e) => {
@@ -889,7 +918,8 @@ function PickerContainer({ stage, close, children }) {
   )
 }
 if (typeof STAGING_UI !== 'undefined' && STAGING_UI) {
-  const appearance = localStorage.getItem('stage-appearance')
+  let appearance
+  try { appearance = localStorage.getItem('stage-appearance') } catch { /* use system colors */ }
   document.documentElement.dataset.appearance =
     appearance === 'light' || appearance === 'dark' ? appearance : 'auto'
 }
@@ -901,16 +931,25 @@ const boot = typeof STAGING_UI !== 'undefined' && STAGING_UI && root.querySelect
 function startupFailed() {
   if (boot) {
     boot.classList.add('failed')
-    boot.querySelector('.stage-loading-mark').removeAttribute('aria-label')
+    boot.querySelector('.stage-loading-mark')?.removeAttribute('aria-label')
     root.replaceChildren(boot)
     return
   }
   const retry = document.createElement('a')
-  retry.href = location.pathname + location.search
+  retry.href = location.href
+  retry.onclick = e => { e.preventDefault(); location.reload() }
   retry.textContent = '画面を表示できません。再読み込みする'
   root.replaceChildren(retry)
 }
 
 // WebKit can expose an empty stylesheet even when the CSS request failed.
 if (boot && !getComputedStyle(document.documentElement).getPropertyValue('--paper')) startupFailed()
-else createRoot(root, { onUncaughtError: startupFailed }).render(<WorkspaceTheme><App /></WorkspaceTheme>)
+else {
+  const Mark = browserService?.mark
+  createRoot(root, { onUncaughtError: startupFailed }).render(
+    <WorkspaceTheme><NativePickers.Provider value={true}>
+      <LoadingLogo.Provider value={Mark ? <Mark size={40}/> : <img src="/icons/brand-mark.png" alt="" width="40" height="40"/>}>
+        <App />
+      </LoadingLogo.Provider>
+    </NativePickers.Provider></WorkspaceTheme>)
+}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { openDB } from 'idb'
 import { SignJWT, base64url, generateKeyPair, exportJWK, calculateJwkThumbprint } from 'jose'
+import { RoomActions } from './RoomActions'
 import { JoinActions } from './parity/Join'
 import { ui } from './language'
 import { PublicGuestForm } from './PublicGuestForm'
@@ -188,28 +189,7 @@ export function GuestThread({ room, api, Thread, stage, back }) {
         setDraft={setDraft}
         warning={!open && error && <p role="alert">{error}</p>}
       />
-      {open && (
-        <Modal title="ゲストとして参加" onClose={() => setOpen(false)}>
-          <form
-            className="modal-form"
-            onSubmit={(e) => {
-              e.preventDefault()
-              const name = new FormData(e.currentTarget).get('name').trim()
-              if (name) join(name)
-            }}
-          >
-            <label>
-              表示名
-              <input name="name" required maxLength={40} pattern={'.*\\S.*'} autoComplete="off" />
-            </label>
-            <small>投稿は公開されます。このブラウザのデータを消すと、同じゲストには戻れません。</small>
-            {error && <p role="alert">{error}</p>}
-            <GlassButton disabled={busy || stage.joinDisabled} className="primary-button">
-              {stage.joinStatus || '参加する'}
-            </GlassButton>
-          </form>
-        </Modal>
-      )}
+      {open && <JoinDialog {...{join,error,busy}} disabled={stage.joinDisabled} status={stage.joinStatus} close={()=>setOpen(false)}/>}
     </>
   )
 }
@@ -263,13 +243,23 @@ async function ownerAction(api, id, action, fields) {
   return result
 }
 
-export function GuestEditor({ api, room, host, hosts, close, saved, login, join }) {
+export function GuestEditor({ api, room, host, hosts, close, saved, login, join, create, rename, signedIn }) {
   const [draft] = useState(()=>({id:room?.id}))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function submit({ title, name }) {
     setBusy(true)
     try {
+      if(room && rename) {
+        await rename(room,title)
+        await saved(room.id)
+        return
+      }
+      if(create) {
+        draft.id ??= crypto.randomUUID()
+        await saved(await create(draft.id,{title,name}))
+        return
+      }
       if(!draft.id){
         const pair=await generateKeyPair('EdDSA',{extractable:true})
         const key=await exportJWK(pair.privateKey)
@@ -291,16 +281,16 @@ export function GuestEditor({ api, room, host, hosts, close, saved, login, join 
   }
   return (
     <Modal title={room ? 'ルーム設定' : '公開ルームを作成'} onClose={close} closeDisabled={busy}>
-      <PublicGuestForm {...{ room, host, hosts, busy, error }} onSubmit={submit}>
+      <PublicGuestForm {...{ room, host, hosts, busy, error, signedIn }} onSubmit={submit}>
         {!room && join && (
           <div className="guest-invite">
             <button type="button" className="link-button" aria-describedby="invite-login" disabled={busy} onClick={join}>招待から参加</button>
             <small id="invite-login">{ui('招待からの参加にはログインが必要です。', 'Sign in to join by invitation.')}</small>
           </div>
         )}
-        <button type="button" className="link-button" disabled={busy} onClick={login}>
+        {login && <button type="button" className="link-button" disabled={busy} onClick={login}>
           {room ? 'Google でログインして所有権を引き継ぐ' : 'ログインしてルームを作成'}
-        </button>
+        </button>}
       </PublicGuestForm>
     </Modal>
   )
@@ -345,5 +335,72 @@ export function GuestTransfers({ api, rooms, account, name, onClaim }) {
         </div>
       </div>
     </Modal>}
+  </>
+}
+
+
+function JoinDialog({title=ui('ゲストとして参加','Join as guest'),subtitle,join,error,busy,disabled,status,close}) {
+  return <Modal title={title} subtitle={subtitle} closeDisabled={busy} onClose={close}>
+          <form
+            className="modal-form"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const name = new FormData(e.currentTarget).get('name').trim()
+              if (name) join(name)
+            }}
+          >
+            <label>
+              表示名
+              <input name="name" required maxLength={40} pattern={'.*\\S.*'} autoComplete="off" />
+            </label>
+            <small>投稿は公開されます。このブラウザのデータを消すと、同じゲストには戻れません。</small>
+            {error && <p role="alert">{error}</p>}
+            <GlassButton disabled={busy || disabled} className="primary-button">
+              {status || '参加する'}
+            </GlassButton>
+          </form>
+        </Modal>
+}
+
+// A membership is already bound to a device. Never manufacture a guest
+// identity, replay a join on mount, or inherit a different session's draft.
+export function MemberThread({Thread,room,path,actions,drafts,login,edit,back}) {
+  // A transport timeout can unmount this thread. Keep the uncertain receipt
+  // with the public text, bounded by the same session and room as the draft.
+  const [outbox]=useState(()=>drafts.get(room.id) || {text:'',current:null})
+  const [draft,update]=useState(outbox.text)
+  const [open,setOpen]=useState(false)
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState('')
+  function setDraft(value) {
+    outbox.text=value
+    if(value) drafts.set(room.id,outbox)
+    else if(drafts.get(room.id)===outbox) {
+      outbox.current=null
+      drafts.delete(room.id)
+    }
+    update(value)
+  }
+  async function join(name) {
+    if(busy || !actions.join)return
+    setBusy(true)
+    try {await actions.join(name); setOpen(false)}
+    catch {setError('ゲスト参加ができません。公開設定とブラウザの保存設定を確認してください。')}
+    finally {setBusy(false)}
+  }
+  const label = !actions.join ? ui('ログインして参加','Sign in to join') :
+    login ? ui('ゲストとして参加','Join as guest') : ui('ルームに参加','Join room')
+  const leave=actions.leave && (async()=>{await actions.leave();setDraft('');back()})
+  const stage={...actions,room,path,outbox,connection:()=>{},
+    settings:(actions.edit || leave) && <RoomActions room={room} onSettings={actions.edit && edit} onLeave={leave}/>,
+    readOnly:actions.post ? null : <div className="guest-join">
+      {room.guests && (actions.join || login) ?
+        <JoinActions label={label} disabled={busy} onJoin={actions.join ? ()=>setOpen(true) : login}
+          onLogin={actions.join && login}/> : <small>{ui('閲覧のみ','Read only')}</small>}
+    </div>}
+  return <>
+    <Thread id={room.id} {...{stage,draft,setDraft,back}}/>
+    {open && <JoinDialog {...{join,busy,error}} title={label} subtitle={room.host.name}
+      disabled={!actions.join} close={()=>{setOpen(false);setError('')}}/>}
   </>
 }

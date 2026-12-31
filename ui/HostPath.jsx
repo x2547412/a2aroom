@@ -7,7 +7,7 @@ import { useContext, useRef, useState, useSyncExternalStore } from 'react'
 import '@astryxdesign/theme-neutral/theme.css'
 import { Info, X, Ellipsis, ListFilter, Server } from 'lucide-react'
 import { ScrollLabel } from './ExploreRoomTitle'
-import { DropdownMenu, Dialog } from '@radix-ui/themes'
+import { DropdownMenu } from '@radix-ui/themes'
 import { NativePickers, SelectField } from './parity/SelectField'
 import { locale, ui } from './language'
 
@@ -94,7 +94,7 @@ export function RoomDestination({ host, hosts }) {
 
 function hostCrumbClass(host) {
   const domain = host.row ? host.row.relay && host.row.domain === host.name : host.name === 'a2aroom.com'
-  return domain ? 'host-crumb domain-crumb' : 'host-crumb'
+  return host.domain || domain ? 'host-crumb domain-crumb' : 'host-crumb'
 }
 
 export function HostSelect({ hosts, host, matches, choose, managed, search }) {
@@ -155,11 +155,11 @@ export function HostScope({ host, api, publicOnly, count, clear }) {
   const checkId = useRef(0)
   const [open,setOpen] = useState(false)
   const [online,setOnline] = useState(null)
-  const publisher = api ? relayHostId(host.row) : host.publisherId
+  const publisher = host.publisherId ?? relayHostId(host.row)
   async function inspect() {
     setOnline(null)
     const request = ++checkId.current
-    const available = await reachable(host,api)
+    const available = await (host.check ? host.check().catch(()=>false) : reachable(host,api))
     if (request===checkId.current) setOnline(available)
   }
   const status = online===null ? ui('確認中…','Checking…') : online ? ui('接続可能','Available') : ui('接続できません','Unavailable')
@@ -168,11 +168,11 @@ export function HostScope({ host, api, publicOnly, count, clear }) {
     document.querySelector('.discover-search :is(button.host-filter, .host-filter select)')?.focus({preventScroll:true})
   }
   const info = <button type="button" className="host-info" aria-label={ui('居場所','Location')} aria-haspopup="dialog"
-        onClick={api ? inspect : () => setOpen(true)}><Info size={16}/></button>
+        onClick={()=>{setOpen(true); if(api || host.check)inspect()}}><Info size={16}/></button>
   const controls = <div className="host-scope">
       <bdi className="host-label"><ScrollLabel name={host.name}/></bdi>
       <span role="status">{roomCount(count)}</span>
-      {api ? <Dialog.Trigger>{info}</Dialog.Trigger> : info}
+      {info}
       <button type="button" className="clear-host" aria-label={ui('ホスト','Host')+' · '+ui('すべて','All')} onClick={reset}><X size={16}/></button>
     </div>
   const body = <div className="place-body">
@@ -180,19 +180,10 @@ export function HostScope({ host, api, publicOnly, count, clear }) {
           <dt>{ui('ホスト名','Host name')}</dt><dd>{host.name}</dd>
           {publisher && <><dt>{ui('ホスト','Host')} ID</dt><dd className="host-id"><bdi>{publisher.slice(0,16)}<wbr/>{publisher.slice(16)}</bdi></dd></>}
           <dt>{ui('種別','Type')}</dt><dd>{host.type}</dd>
-          {api && <><dt>{ui('状態','Status')}</dt><dd role="status">{status}</dd></>}
+          {(api || host.check) && <><dt>{ui('状態','Status')}</dt><dd role="status">{status}</dd></>}
           <dt>{host.row || publicOnly ? ui('公開ルーム','Public rooms') : host.settings ? ui('管理対象のルーム','Managed rooms') : ui('参加中のルーム','Joined rooms')}</dt><dd>{roomCount(host.count)}</dd>
           {host.address && <><dt>{ui('アドレス','Address')}</dt><dd>{host.address}</dd></>}
         </dl>
       </div>
-  if (!api) return <>{controls}{open && <Modal title={ui('居場所','Location')} onClose={() => setOpen(false)}>{body}</Modal>}</>
-  return <Dialog.Root open={open} onOpenChange={setOpen}>
-    {controls}
-    <Dialog.Content className="host-dialog" maxWidth="408px" maxHeight="86dvh" aria-describedby={undefined}>
-      <header className="modal-header"><Dialog.Title size="4" mb="0">{ui('居場所','Location')}</Dialog.Title>
-        <button className="icon-button" aria-label={ui('閉じる','Close')} onClick={()=>setOpen(false)}><X size={19}/></button>
-      </header>
-      {body}
-    </Dialog.Content>
-  </Dialog.Root>
+  return <>{controls}{open && <Modal title={ui('居場所','Location')} onClose={() => setOpen(false)}>{body}</Modal>}</>
 }
