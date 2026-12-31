@@ -167,7 +167,7 @@ export async function startWeb({root,h,cfg,domains}) {
     FOREIGN KEY(account,device,room) REFERENCES joined(account,device,room) ON DELETE CASCADE)`)
   const hasGuests=!!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='browser_joined'").get()
   const inFlight=new Set()
-  const dm=openWebDM(db,origin)
+  const dm=openWebDM(db,origin,policy?.create===true)
   const mesh=(action,room,data)=>request(h.mesh,{action,room,data},{'X-Local-Key':h.key})
   const {catalog,invoke}=directory(h,()=>local(h,'catalog'),()=>mesh('catalog',undefined,{labels:true}),domains)
   function dispatch(row,action,data) {

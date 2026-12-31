@@ -1,3 +1,6 @@
+import {AccessForm} from './AccessForm'
+import { InvitationDialog, PrivateThread, CreatePrivate } from './IndependentGroups'
+import { RoomKind, InvitationFields } from './ConversationFields'
 import { BrowserSettings } from './IndependentAccount'
 import { SettingsMenu, SettingsGroup } from './SettingsMenu'
 import { PreferenceRow, SecuritySettings, PrivacySettings } from './AccountPreferences'
@@ -7,14 +10,14 @@ import { Withdrawal } from './Withdrawal'
 const production=location.origin==='https://app.a2aroom.com'
 const landingOrigin=production ? 'https://a2aroom.com' : 'https://staging.a2aroom.com'
 import { changeControl } from './message-controls'
-import { DMPreview } from './DMPreview'
+import { dmRow } from './DMPreview'
 import { ProfileDM, finishGuestRequests } from './GuestDM'
 import { RoomMembers } from './RoomMembers'
 import {distinguish,meshLogin} from './mesh'
 import { OverflowText } from './ExploreRoomTitle'
 import { RoomActions } from './RoomActions'
 import { DirectoryBrand } from './DirectoryBrand'
-import { HostPath, RoomDestination, RoomVisibility, locations, hostName } from './HostPath'
+import { HostPath, RoomDestination, locations, hostName } from './HostPath'
 import { Notifications, NotificationSettings } from './Notifications'
 import { Payments } from './Payments'
 import { Wallet } from 'lucide-react'
@@ -241,22 +244,12 @@ function GoogleLogin({ api, inviteLink, dm, cancel, preferences }) {
       setBusy(false)
     }
   }
-  return <Modal title={dm ? ui('DMを使うにはログイン','Sign in to use DMs') : ui('ログイン','Sign in')}
-    subtitle={location.host} onClose={cancel} closeDisabled={busy}>
-    <div className="modal-form stage-form">
+  return <AccessForm {...{dm,busy,error,preferences}} submit={login} close={cancel} buttonClass="google-login"
+    button={busy ? '接続中…' : ui('Google でログイン', 'Sign in with Google')}>
       <p>{dm ? 'ログイン後、初めてDMを使うときに4桁のPINを設定します。' :
         ui('初回は Google の名前と画像で登録します。',
            'On first sign-in we create your account using your Google name and photo.')}</p>
-      {preferences && <button type="button" className="link-button" disabled={busy} onClick={preferences}>{ui('設定','Settings')}</button>}
-      {error && <p role="alert" className="form-error">{error}</p>}
-      <div className="dialog-actions">
-        <button type="button" className="outline-button" disabled={busy} onClick={cancel}>{ui('キャンセル','Cancel')}</button>
-        <GlassButton type="button" flat className="primary-button google-login" disabled={busy} onClick={login}>
-          {busy ? '接続中…' : ui('Google でログイン', 'Sign in with Google')}
-        </GlassButton>
-      </div>
-    </div>
-  </Modal>
+  </AccessForm>
 }
 
 // Other accounts and public visitors do not share the posting host's live socket.
@@ -389,7 +382,10 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink,
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState('popular')
   const [hash, setHash] = useState(atRoom()?location.pathname:location.hash)
-  const room=rows?.find(r=>r.address===hash)
+  const privateRows=service?.privateRooms || []
+  const privateView=hash.startsWith('#private/')
+  const room=(privateView?privateRows:rows)?.find(r=>r.address===hash)
+  const joining=!!Credentials && /^#join(?:=|$)/.test(hash)
   const [login, setLogin] = useState(
     !Credentials && (history.state?.login || !!inviteLink || new URLSearchParams(location.search).get('auth') === 'failed' || (!!settingsRoute() && settingsRoute() !== 'settings')),
   )
@@ -397,7 +393,7 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink,
   const progress = useListRefreshProgress()
   const peerSnapshot = usePeerSnapshot()
   const inRoom = hash.startsWith('/n/') || rows?.some(r=>r.address===hash)
-  const tab = inRoom ? returnTab : page()==='rooms' ? 'rooms' : page()==='dm' ? 'dm' : 'public'
+  const tab = privateView ? 'rooms' : inRoom ? returnTab : page()==='rooms' ? 'rooms' : page()==='dm' ? 'dm' : 'public'
   const mine = tab==='rooms'
   useRefreshOnReturn(inRoom, !login && !editing, load)
   useActivityRefresh(sort, !service?.refresh && !login && !editing && !inRoom && !!rows, () => load(true), true)
@@ -477,8 +473,12 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink,
     setReturnTab(tab)
     location.hash='settings'
   }
-  const accountDialog = Credentials ? accountAction && <Credentials {...service.props} mode={accountAction}
-    close={()=>showAccount('')} preferences={hash!=='#settings' && preferences}/>
+  const enable=()=>{setEditing(null);back('','dm')}
+  const groupProps=service?.groups && {groups:service.groups,ready:service.ready,enable:service.enablePrivate,t:service.props.t}
+  const accountDialog = joining && service.account ?
+    <InvitationDialog {...groupProps} initial={hash.startsWith('#join=')?hash.slice(6):''} close={()=>back('','rooms')}/>
+    : Credentials ? (accountAction || joining) && <Credentials {...service.props} mode={accountAction || 'login'} dm={loginDM}
+    onSuccess={()=>showAccount('')} close={()=>joining?back('','public'):showAccount('')} preferences={hash!=='#settings' && preferences}/>
     : login && <GoogleLogin api={api} inviteLink={inviteLink} dm={loginDM ? 'inbox' : undefined}
       preferences={hash!=='#settings' && preferences}
       cancel={()=>history.state?.login ? history.back() : back('','public')}/>
@@ -487,10 +487,12 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink,
   </>
   const ownerLabel=service?.account ? ui('所有者','Owner') : ui('ゲスト所有','Your guest room')
   if (!rows && !error) return accountDialog || <Loading label={ui('公開ルームを読み込んでいます…', 'Loading public rooms…')} />
-  const listing = (rows || []).filter(r=>!mine || r.savedGuest)
+  const listing = mine ? [...(rows || []).filter(r=>r.savedGuest),...privateRows] : rows || []
   const inventory = publicInventory(!mine && localHost ? [localHost] : [], listing)
   const hosts = service?.hosts ? new Map(service.hosts) : locations(inventory, listing, room, false)
   if (service?.hosts) {
+    if(mine && privateRows.length && !hosts.has(privateRows[0].host.id))
+      hosts.set(privateRows[0].host.id,{...privateRows[0].host,type:ui('自分のホスト','My host')})
     for (const [id,h] of hosts) {
       const count=listing.filter(r=>r.host.id===id).length
       if(!count && id!==place) hosts.delete(id)
@@ -499,21 +501,32 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink,
     if(place && !hosts.has(place) && /^[a-f0-9]{32}$/.test(place))
       hosts.set(place,{id:place,name:'CLI · '+place.slice(0,8),count:0,publisherId:place,type:ui('他のサーバー','Other server')})
   }
-  const editor = editing && <GuestEditor api={api} {...editing} hosts={hosts} close={() => setEditing(null)}
+  function choose(kind) {
+    if(kind==='join'){setEditing(null);location.hash='join'}
+    else if(kind==='dm'){enable();setCompose(-1)}
+    else {
+      service.loadPrivate(kind==='invite')
+      setEditing({...editing,kind})
+    }
+  }
+  const editor = editing && (editing.kind==='invite' ?
+    <CreatePrivate {...groupProps} host={editing.host} hosts={hosts} close={()=>{service.loadPrivate(false);setEditing(null)}}
+      choose={choose} saved={async id=>{await load();setEditing(null);location.hash='private/'+id}}/> :
+    <GuestEditor choose={service?.account && !editing.room ? choose : null} api={api} {...editing} hosts={hosts} close={() => setEditing(null)}
     create={service?.create} rename={service?.rename} signedIn={!!service?.account}
     login={!service?.account && (!Credentials || !editing.room) && (() => { setEditing(null); ask() })}
-    join={!Credentials && (() => { setEditing(null); openLogin(true) })}
+    join={()=>{setEditing(null);if(Credentials)location.hash='join';else openLogin(true)}}
     saved={async id => {
       await load()
       setEditing(null)
       const address = id.startsWith('/') ? id : '#'+id
       setReturnTab(tab)
       history.pushState({tab},'',address.startsWith('#') ? address : address+location.search); setHash(address)
-    }} />
+    }} />)
   const nav = <NavigationPlacement current={tab} readingRoom={!!room} />
   const scope = hosts.get(place)
   function enter(rid) {
-    const target = rows.find(r => r.id === rid)
+    const target = listing.find(r => r.id === rid)
     setReturnTab(tab)
     history.pushState({tab}, '', target.address.startsWith('#') ? target.address : target.address + location.search)
     setHash(target.address)
@@ -546,7 +559,7 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink,
     <div className={'app-shell with-primary-nav independent-dm ' + (reading ? 'reading-room' : 'room-list-page')}>
       <NavigationPlacement current="dm" readingRoom={reading}/>
       {!reading && <div className="app-bar list-bar">{header}</div>}
-      <Inbox {...service.props} {...{Thread,setReading,compose,setCanDM}}/>
+      <Inbox {...service.props} {...{Thread,setReading,compose,setCanDM}} onComposed={()=>setCompose(0)}/>
     </div>{accountDialog}
   </NavigationShell>
   const locked = loginDM || (mine && service?.memberships===false)
@@ -558,6 +571,11 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink,
         <GlassButton flat className="primary-button" onClick={ask}>{ui('ログイン','Sign in')}</GlassButton>
       </EmptyState>
     </ListShell>{accountDialog}
+  </NavigationShell>
+  if (room?.kind==='invite' && service?.groups) return <NavigationShell>
+    <div className="app-shell with-primary-nav reading-room">{nav}
+      <PrivateThread key={room.id} {...groupProps} {...{room,path,Thread}} refresh={service.refresh} back={()=>back('','rooms')}/>
+    </div>
   </NavigationShell>
   if (room && service?.thread) return <NavigationShell>
     <div className="app-shell with-primary-nav reading-room">{nav}
@@ -619,6 +637,7 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink,
         toolbar={{query,setQuery,hosts,matches,chooseHost,api,sort,setSort,host:scope,publicOnly:true,count:shown.length}}>
         {service && /^#(?:fed-cli-|stage-)/.test(hash) && <p className="independent-note" role="status">{ui('ルームに接続できません。','Room unavailable.')}</p>}
         {!error && peerSnapshot.warning}
+        {mine && service?.props?.view?.groupsUnavailable && <p role="alert">一覧を取得できません。</p>}
         {error ? (
           <p role="alert">
             一覧を取得できません。
@@ -638,7 +657,7 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink,
         {!error && (mine ? (
           <RoomRows id="rooms" open={enter} rooms={distinguish(shown, r=>JSON.stringify([r.name,hostName(r)])).map(r=>({
             ...r, preview: <OverflowText name={hostName(r)}/>,
-            label: r.owned ? ownerLabel : service?.account ? ui('参加中','Joined')
+            label: r.kind==='invite' ? '招待制 · E2EE' : r.owned ? ownerLabel : service?.account ? ui('参加中','Joined')
               : r.guests || r.relay ? ui('ゲスト参加中','Joined as guest') : ui('閲覧のみ','Read only'),
           }))}/>
         ) : (
@@ -953,16 +972,14 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
   const rooms = home.rows.map((r) => ({
     ...r,
     faces: roomFaces(r),
-    preview: r.kind==='dm' ? <DMPreview key={me.id+':'+r.id} room={r} me={me.id} api={api} blocked={profile.blocked}/> : r.host
-      ? <OverflowText name={[hostName(r), r.preview || r.description].filter(Boolean).join(' · ')}/> : r.preview,
-    name:
-      r.kind === 'dm' ? r.agentHandle ? ui('DM · ','DM · ')+r.agentHandle : (r.guestDM ? 'DM · ゲスト ' : ui('DM · ','DM · ')) + (r.partner || author(r.members.find((m) => m !== (r.self || me.id)) || r.target || r.owner)) : r.name,
-    label:
-      r.kind === 'public'
-        ? ui('公開ルーム', 'Public rooms')
-        : r.kind === 'dm'
-          ? r.closed ? '終了' : r.intro?.waiting ? (r.owner ? '承認待ち' : 'メッセージリクエスト') : ui('DM · E2EE','DM · E2EE')
-          : '招待制 · E2EE',
+    ...(r.kind==='dm' ? dmRow(r,{
+      api,me:me.id,blocked:profile.blocked,
+      partner:r.agentHandle || r.partner || author(r.members.find(m=>m!==(r.self || me.id)) || r.target || r.owner),
+    }) : {
+      preview:r.host ? <OverflowText name={[hostName(r), r.preview || r.description].filter(Boolean).join(' · ')}/> : r.preview,
+      name:r.name,
+      label:r.kind==='public' ? ui('公開ルーム', 'Public rooms') : '招待制 · E2EE',
+    }),
     human_count: r.people - r.members.filter(d=>agentNames.has(d)).length,
     agent_count: r.members.filter(d=>agentNames.has(d)).length,
     message_count: r.last,
@@ -1577,24 +1594,7 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
                       onChange={setDestination}/>
                   </div>
                 : kind !== 'dm' && <RoomDestination host={creationHost()} hosts={hosts} />}
-              <div className="select-field">
-                <label htmlFor="room-kind">{ui('種類', 'Type')}</label>
-                <SelectField
-                  id="room-kind"
-                  describedBy="room-visibility"
-                  label={ui('種類', 'Type')}
-                  inlineMenu
-                  value={kind}
-                  options={{
-                    public: ui('公開ルーム', 'Public rooms'),
-                    invite: ui('招待制ルーム · E2EE', 'Invite only · E2EE'),
-                    dm: ui('DM · E2EE','DM · E2EE'),
-                    join: labels.join,
-                  }}
-                  onChange={value => value === 'join' ? show('join') : setKind(value)}
-                />
-                <RoomVisibility kind={kind} />
-              </div>
+              <RoomKind kind={kind} choose={value=>value==='join'?show('join'):setKind(value)}/>
               {kind === 'dm' ? (
                 <>
                   <label>
@@ -1649,17 +1649,7 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
                 })
               }}
             >
-              <label>
-                {ui('招待リンクまたはコード', 'Invitation link or code')}
-                <input
-                  readOnly={busy}
-                  onChange={() => setPreview(null)}
-                  defaultValue={inviteLink}
-                  required
-                  name="invite"
-                  autoComplete="off"
-                />
-              </label>
+              <InvitationFields busy={busy} preview={preview} initial={inviteLink} reset={()=>setPreview(null)}>
               {preview && (
                 <>
                   <strong>{preview.name}</strong>
@@ -1667,9 +1657,7 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
                 </>
               )}
               <small>公開ルームは直接参加できます。招待制は作成端末の承認が必要です。</small>
-              <GlassButton disabled={busy} className={btn}>
-                {preview ? ui('参加を申請', 'Request access') : ui('参加先を確認', 'Review invitation')}
-              </GlassButton>
+              </InvitationFields>
             </form>
           )}
           {panel === 'room' && room && (

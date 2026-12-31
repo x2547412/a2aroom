@@ -19,6 +19,7 @@ export function authorName(m, stage) {
 }
 
 export function excerpt(m) {
+  if (m.deleted) return ui('このメッセージは削除されました。','This message was deleted.')
   if (m.text.startsWith('[添付]')) {
     const media = parseMedia(m.text)
     if (media) {

@@ -282,8 +282,10 @@ export async function privateRoom(api, me, room, action = 'sync', args = {}, sto
         }
         if (state.pending || (state.joined && (room.timelineVersion !== undefined
           ? state.after >= room.timelineVersion
-          : state.log.filter((m) => !m.reaction).length >= room.last)))
+          : state.log.filter((m) => !m.reaction).length >= room.last))) {
+          if (storage.localInvite) storage.verifyRoster(room,run('status'))
           return state.log
+        }
       }
       if (!record) {
         if (!room.owner || room.members.length > 1 || room.last > 0) throw Error('端末の鍵がありません')
@@ -318,6 +320,7 @@ export async function privateRoom(api, me, room, action = 'sync', args = {}, sto
           if (
             e.message === '409' ||
             ((room.guestDM || room.intro) && ['400', '403', '429'].includes(e.message)) ||
+            (storage.localInvite && ['400','403','404','429'].includes(e.message)) ||
             (pending.body.payment && ['400', '403', '404', '422'].includes(e.message))
           ) {
             state.snapshot = pending.before
@@ -331,6 +334,12 @@ export async function privateRoom(api, me, room, action = 'sync', args = {}, sto
       let data
       do {
         data = await api('read/' + id, { after: state.after })
+        if (storage.localInvite && !state.joined) {
+          const first=data.events[0]
+          if (!Number.isSafeInteger(data.first) || data.first<=state.after || data.first>data.last ||
+            first?.action!=='approve' || first.device!==me || !first.welcome) throw Error('403')
+          state.after = data.first-1
+        }
         for (const e of data.events) {
           if (e.sequence !== state.after + 1) throw Error('欠番')
           if (!state.joined) {
@@ -340,12 +349,19 @@ export async function privateRoom(api, me, room, action = 'sync', args = {}, sto
               state.joined = true
               delete state.package
             }
-          } else receiveEvent(state, groupId, e)
+          } else {
+            storage.verifyInbound?.(room,e)
+            receiveEvent(state, groupId, e)
+          }
           state.after = e.sequence
         }
-        if (data.events.length) await save()
+        if (!storage.localInvite && data.events.length) await save()
       } while (state.after < data.last)
       if (!state.joined) throw Error('承認待ち')
+      if (storage.localInvite) {
+        storage.verifyRoster(data,run('status'))
+        await save()
+      }
       if (args.automatic && action === 'approve' && data.members.includes(args.device)) return state.log
       if (action === 'preview') return state.log
       if (action !== 'sync' && (!args.ID || args.ID !== state.sent)) {
@@ -372,6 +388,7 @@ export async function privateRoom(api, me, room, action = 'sync', args = {}, sto
           const kp = action === 'approve' ? await api('package/' + id, { device: args.device }) : undefined
           Object.assign(body, run(action, kp, args.device))
           if (action === 'approve') verifyGroup()
+          if (storage.localInvite) storage.verifyRoster(data,run('status'),action,args.device)
         }
         state.pending = { action, before, body, text: args.Text }
         await save()

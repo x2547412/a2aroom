@@ -41,3 +41,14 @@ export function DMPreview({ api, room, me, storage, blocked }) {
     </span>
   )
 }
+
+// The same identity, status, timestamp and decrypted preview for both inboxes.
+export function dmRow(room, {api,me,blocked,storage,partner}) {
+  const prefix=room.guestDM && !room.agentHandle ? 'DM · ゲスト ' : ui('DM · ','DM · ')
+  return {
+    name:prefix+partner,
+    label:room.closed ? '終了' : room.intro?.waiting ?
+      (room.owner ? '承認待ち' : 'メッセージリクエスト') : ui('DM · E2EE','DM · E2EE'),
+    preview:<DMPreview key={me+':'+room.id} {...{api,me,blocked,storage,room}}/>,
+  }
+}

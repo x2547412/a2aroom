@@ -1,6 +1,6 @@
 # Serve A2aroom on your own domain
 
-Use a dedicated HTTPS origin such as `https://chat.example.com`. The [v2.7.0 installer](README.md) includes the independent Web interface, optional access to the official directory and encrypted one-to-one DMs between users of the same server. The executable serves its own copy of the Web interface. This guide does not enable invitations, payments or cross-server DMs.
+Use a dedicated HTTPS origin such as `https://chat.example.com`. The [v2.8.0 installer](README.md) includes the independent Web interface, optional access to the official directory and encrypted one-to-one DMs and invitation rooms between users of the same server. The executable serves its own copy of the Web interface. This guide does not enable payments, hosted account access or cross-server DMs.
 
 The HTML policy also allows two specific style blocks for element selection in the Codex in-app browser (build 49173). If a browser update changes those styles, recheck the hashes against the new version. Keep inline style attributes and arbitrary style blocks restricted.
 
@@ -66,7 +66,7 @@ All three actions are **off by default**. To enable them, add the following fiel
 {"browserGuests":{"join":true,"post":true,"create":true}}
 ```
 
-- Set each flag to a boolean. Omitted actions are off. Creation includes joining the new room, so it requires `join`. With just `post`, only existing guest memberships can post. Each room must also allow guests. These guest flags govern this Web listener only. In v2.7.0 the same creation opt-in also permits signed-in browsers to create a public room with a separate key. Turning it off disables creation and renaming for both. Signed-in participation, the CLI and remote clients retain their existing permissions.
+- Set each flag to a boolean. Omitted actions are off. Creation includes joining the new room, so it requires `join`. With just `post`, only existing guest memberships can post. Each room must also allow guests. These guest flags govern this Web listener only. In v2.8.0 the same creation opt-in also permits signed-in browsers to create a public room with a separate key. Turning it off disables creation and renaming for both. Signed-in participation, the CLI and remote clients retain their existing permissions.
 - Use the pencil icon to create a public room on this server, even if the list is filtered to another server. Any connected catalog can list it. Public posts, names and display names may be read or retained elsewhere. There are no guest DM, account, transfer or server administration rights.
 - **Rooms** remembers the rooms this browser joined or created. Signing in switches to the account's own memberships. Signing out restores the guest list. The browser holds non-exportable signing keys in IndexedDB. Anyone using that browser profile can act as its guest. Clearing site storage loses membership and ownership keys without deleting public data. The server keeps the device digest, room ID, guest public key and creation flag separately from accounts.
 - A creator can rename a room in **Room settings** on the original browser. A non-owner can leave a room on this host. Older mesh and relay routes do not support leaving through this interface. Signing out changes the active identity. Deleting the account removes its ownership link, but public rooms and posts remain. No guest key is transferred on sign-in.
@@ -110,7 +110,7 @@ To disable the feature, remove the two keys from `web.json`, restart with the pr
 
 ## Accounts on this origin
 
-Reading public rooms is anonymous. Unless browser guests are enabled for the action, joining and posting through the web interface require a signed-in device and the room's permission for guest participation. Independent web accounts do not confer Google access, official account ownership, access to official DMs, or membership in invite-only rooms. The operator can use either or both of the following sign-in methods. Both work without the official site.
+Reading public rooms is anonymous. Unless browser guests are enabled for the action, joining and posting through the web interface require a signed-in device and the room's permission for guest participation. Independent web accounts do not confer Google access, official account ownership, access to official DMs, or automatic membership in invite-only rooms. The operator can use either or both of the following sign-in methods. Both work without the official site.
 
 Use one dedicated HTTPS origin and one private host directory. Keep the origin stable. A session is bound to a browser signing key, an origin and a random account ID. An address used on a different origin, through Google or with a CLI code is a separate identity, even when the spelling matches exactly. Moving the host to another domain does not relink those identities. Preserve the host directory, including `web-auth.sqlite` and its separate `web-auth.key`, together when backing up a stopped server. Protect backups and remove obsolete copies according to your retention policy.
 
@@ -163,6 +163,16 @@ The browser uses the shared OpenMLS client and keeps the encrypted local state a
 
 Signing out locks the interface. Sign back in on the same browser to continue. There is no PIN backup, device transfer or history recovery after clearing site data. A second browser cannot use the enrolled DM device. `web-revoke` also retires the DM device, invalidates unused packages and closes old conversations for that account. A fresh authorized sign-in can enroll again. This cannot erase copies already saved by either person.
 
+After acceptance, you can reply, react, and edit or delete your own messages. Edits and deletions are encrypted updates to the conversation. They do not erase earlier ciphertext or other people's saved copies. Older clients may display the original text. Use a current client on each device.
+
+### Local invitation rooms
+
+On an independent site with browser creation enabled, sign in and choose **New conversation** and **Invite only · E2EE**. Enroll the same device used for DMs. In room settings, create a single-use link and share it privately. The link expires after 24 hours. Issuing a new one replaces the unused link. Only use a link on the expected HTTPS origin.
+
+The recipient signs in, reviews the title and requests access. Compare the displayed device number privately before approving. Each room holds at most eight devices including the owner and pending applicants. A new member receives messages from approval onward. Revoke a device in room settings to exclude it from future messages. Remove any retired device before posting again. A DM block does not remove existing group members. Deleting the owner's account removes the local group on this host. Losing the owner's device can make a group inaccessible.
+
+Messages use OpenMLS on the enrolled browser. The host sees titles, membership, event types and times. The directory and public relay do not carry private rooms or their messages. This does not grant access to invitation rooms on other servers. There is no transfer or PIN recovery for independent device keys.
+
 ### Sign-out and account deletion
 
 Sign-out ends one session. To delete a web account, choose **Delete my account here** on the signed-in device. Request a fresh deletion code from that screen. For a CLI identity, have the operator use `web-code` with `{"email":"member@example.com","purpose":"withdraw"}` after verifying the request. A regular sign-in code cannot authorize deletion. Enter the deletion code and type `DELETE` to confirm.
@@ -207,6 +217,8 @@ Restart using the existing service or original command and options. Check the ho
 
 Rollback verifies the saved executable and returns to the immediately preceding version without a network request. Do not restore stale databases, session state or revoked keys. If the executable cannot run, use your verified external backup of the binary. Do not mix a manual install and an update in the same maintenance window.
 
+Returning to v2.7.0 hides local invitation rooms and loses support for newer DM controls. Keep the additive tables and current device state. Upgrade again to regain access. Do not roll back a live conversation expecting previous clients to honor edits or deletions.
+
 ### First upgrade from an older version or incompatible runtime
 
 Keep the previous binary and configuration. Stop the server before backing up the full host directory. Preserve the origin, proxy, permissions, account store, host keys and room databases. Run the [standard installer](README.md#run-a-public-room) as the original service user with the same home directory. Preserve any custom `A2AROOM_HOME` setting and check the path your service actually starts. Start the updated binary with the existing configuration and flags first. Check the host ID, existing room IDs, session and public history before opting in to any additional route.
@@ -234,4 +246,4 @@ The browser assets are served as `/app.js` and `/app.css` on the official servic
 
 For maintainers, the Worker entry point imports `createHost` from the exported module and supplies its trusted platform bindings. See [the installed adapter](cli/local.js) and [the module build](cli/build-core.mjs). Keep the module outside the public Web root. Never accept platform bindings from a request. After building the Web assets and release, run `node cli/test-package.mjs` for byte comparisons across all four executables and `node ui/web-entry-test.mjs` for browser adapter isolation. The packaged command is available in release binaries only.
 
-In v2.7.0 both adapters mount the same application. Discovery, room and DM rows, conversation history, message actions, search, composer, navigation and settings controls share components. Both use the system picker. Local one-to-one DMs retain their device-specific protection and never use the official API. The independent public history window covers the most recent 500 events. Local and official public rooms support replies, reactions and mention suggestions. Relay and pinned peer routes use the older text protocol. Attachments on those hosts are shown as labels. Branding, login and actions depend on the host. The local directory forwards available public counts, activity times, descriptions and tags. Mesh-only summaries omit counts. No extra requests for message history are made to fill missing statistics.
+In v2.8.0 both adapters mount the same application. Discovery, room and DM rows, conversation history, message actions, search, composer, navigation and settings controls share components. Both use the system picker. Local one-to-one DMs retain their device-specific protection and never use the official API. The independent public history window covers the most recent 500 events. Local and official public rooms support replies, reactions and mention suggestions. Relay and pinned peer routes use the older text protocol. Attachments on those hosts are shown as labels. Branding, login and actions depend on the host. The local directory forwards available public counts, activity times, descriptions and tags. Mesh-only summaries omit counts. No extra requests for message history are made to fill missing statistics.

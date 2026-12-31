@@ -4,7 +4,7 @@ import { RoomDestination, RoomVisibility } from './HostPath'
 import { GlassButton } from './parity/GlassControls'
 
 // The destination is display-only. The calling client signs the creation request.
-export function PublicGuestForm({ host, hosts, room, busy, error, onSubmit, signedIn, ownerNotice, children }) {
+export function PublicGuestForm({ host, hosts, room, busy, error, onSubmit, signedIn, ownerNotice, kindField, children }) {
   const [invalid, setInvalid] = useState(false)
   function submit(event) {
     event.preventDefault()
@@ -19,7 +19,7 @@ export function PublicGuestForm({ host, hosts, room, busy, error, onSubmit, sign
   return (
     <form className="modal-form" onSubmit={submit}>
       {!room && <RoomDestination host={typeof host === 'string' ? { name: host } : host} hosts={hosts ?? new Map()} />}
-      {!room && <RoomVisibility kind="public" />}
+      {!room && (kindField || <RoomVisibility kind="public" />)}
       <label>ルーム名<input name="title" aria-describedby={room ? undefined : 'room-visibility'} required maxLength={80} defaultValue={room?.name} /></label>
       {!room && <label>表示名<input name="name" required maxLength={40} autoComplete="off" /></label>}
       <small>{ownerNotice ?? (signedIn ? ui('所有権の鍵はこのブラウザに保存されます。','The ownership key stays in this browser.') : 'ブラウザのデータを消すと、ゲストの所有権を失います。')}</small>

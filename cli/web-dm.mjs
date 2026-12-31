@@ -1,6 +1,7 @@
 // Local transport for ui/private.js. The browser uses the existing OpenMLS
 // client, single-use KeyPackages and Welcome handshake from staging/direct.js.
 // This module has no network client, public-directory adapter or decryption key.
+import {privateGroups} from './web-groups.mjs'
 import {createHash,randomBytes,randomUUID} from 'node:crypto'
 
 const minute=60000
@@ -40,7 +41,7 @@ export function retireWebDM(db,account) {
   db.prepare("UPDATE web_dm_rooms SET closed=1,package=NULL WHERE initiator=? OR recipient=?").run(account,account)
 }
 
-export function openWebDM(db,origin) {
+export function openWebDM(db,origin,allowCreate=false) {
   // Open on the existing web-auth connection only. There is no data in the
   // public room worker's records, catalog, notices or relay tables.
   db.exec(`
@@ -85,7 +86,8 @@ export function openWebDM(db,origin) {
       room TEXT NOT NULL REFERENCES web_dm_rooms(id) ON DELETE CASCADE,
       seq INTEGER NOT NULL, op TEXT NOT NULL, event TEXT NOT NULL,
       digest TEXT NOT NULL, PRIMARY KEY(room,seq), UNIQUE(room,op), UNIQUE(room,digest)
-    );`)
+    );
+    CREATE INDEX IF NOT EXISTS web_dm_controls ON web_dm_events(room) WHERE json_extract(event,'$.reaction')=1;`)
   const run=(q,...p)=>db.prepare(q).run(...p)
   const one=(q,...p)=>db.prepare(q).get(...p)
   const all=(q,...p)=>db.prepare(q).all(...p)
@@ -119,10 +121,12 @@ export function openWebDM(db,origin) {
     check(current && current.state!=='retired')
     return {...current,handle:contact.handle}
   }
+  const group=privateGroups(db,{one,all,run,limit,check,fields,digest,wire,uuid,blocked})
   function process(account,browser,packet) {
     fields(packet,'body,path')
     const {path,body}=packet
     check(typeof path==='string' && path.length<=60,400)
+    if(path==='group/list' && !one("SELECT 1 FROM web_dm_devices WHERE account=? AND browser=? AND state='ready'",account,browser))return null
     const profile=deviceFor(account,browser,path==='home')
     const {leaf,version}=profile
     const enabled=profile.state==='ready'
@@ -135,14 +139,16 @@ export function openWebDM(db,origin) {
       const remaining=poolSize-one('SELECT count(*) AS n FROM web_dm_keys WHERE leaf=? AND package IS NOT NULL',leaf).n
       if(path==='home'){
         fields(body,'')
-        const rows=all(`SELECT r.*,c.handle FROM web_dm_rooms r JOIN web_dm_contacts c
+        const rows=all(`SELECT r.*,c.handle,
+          (SELECT count(*) FROM web_dm_events e WHERE e.room=r.id AND json_extract(e.event,'$.reaction')=1) AS controls
+          FROM web_dm_rooms r JOIN web_dm_contacts c
           ON c.account=CASE WHEN r.owner=? THEN r.recipient ELSE r.initiator END
           WHERE r.closed=0 AND (r.owner=? OR (r.target=? AND r.seq>0))
           ORDER BY r.updated DESC`,leaf,leaf,leaf).map(r=>({
             id:r.id,kind:'dm',guestDM:false,connected:true,owner:r.owner===leaf,self:leaf,
             partner:r.handle,members:r.seq?[r.owner,r.target]:[r.owner],target:r.target,
             pending:!r.seq?[r.target]:[],intro:{id:r.group_id,waiting:!!r.waiting},
-            last:Math.max(0,r.seq-1),timelineVersion:r.seq,lastPostAt:r.seq>1?r.updated:null,
+            last:Math.max(0,r.seq-1),messageCount:Math.max(0,r.seq-1-r.controls),timelineVersion:r.seq,lastPostAt:r.seq>1?r.updated:null,
           }))
         const denied=all('SELECT c.handle FROM web_dm_blocks b JOIN web_dm_contacts c ON c.account=b.other WHERE b.account=?',account)
         return {me:leaf,enabled,dmHandle:profile.handle,rows,invites:[],blocked:denied.map(r=>r.handle),
@@ -168,6 +174,7 @@ export function openWebDM(db,origin) {
       return true
     }
     check(enabled)
+    if(path.startsWith('group/'))return group(account,leaf,path.slice(6),body,allowCreate)
     if(['create','block','unblock'].includes(path)){
       fields(body,path==='create'?(body?.kind==='dm'?'intro,kind,partner':'intro,partner'):'partner')
       check(identifier(body.partner),400)
@@ -233,7 +240,10 @@ export function openWebDM(db,origin) {
         members:room.seq?[room.owner,room.target]:[room.owner]}
     }
     const approve=action==='approve'
-    fields(body,approve?'ID,after,commit,device,welcome':body?.timedReceipt===undefined?'ID,after,cipher':'ID,after,cipher,timedReceipt')
+    const control=body?.reaction===true
+    fields(body,approve?'ID,after,commit,device,welcome':'ID,after,cipher'+
+      (body?.timedReceipt===undefined?'':',timedReceipt')+(control?',reaction':''))
+    check(!control || !room.waiting)
     check(uuid(body.ID)&&Number.isSafeInteger(body.after)&&body.after>=0,400)
     if(approve){
       check(owner && body.device===room.target)
@@ -248,7 +258,7 @@ export function openWebDM(db,origin) {
     if(prior) {
       const old=JSON.parse(prior.event)
       check(old.sequence===body.after+1 && old.author===leaf && old.action===action &&
-        old.cipher===body.cipher && old.commit===body.commit && old.welcome===body.welcome,409)
+        !!old.reaction===control && old.cipher===body.cipher && old.commit===body.commit && old.welcome===body.welcome,409)
       return receipt(old)
     }
     check(body.after===room.seq,409)
@@ -264,7 +274,7 @@ export function openWebDM(db,origin) {
         run('DELETE FROM web_dm_unanswered WHERE sender=? AND recipient=?',room.recipient,room.initiator)
         run('INSERT INTO web_dm_unanswered VALUES(?,?)',room.initiator,room.recipient)
       }
-      Object.assign(event,{cipher:body.cipher,postedAt:now})
+      Object.assign(event,{cipher:body.cipher,postedAt:now,...(control && {reaction:true})})
     }
     check(run('INSERT OR IGNORE INTO web_dm_events VALUES(?,?,?,?,?)',
       id,event.sequence,event.op,JSON.stringify(event),digest(event.cipher||event.commit)).changes,409)

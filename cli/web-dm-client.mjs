@@ -60,6 +60,11 @@ function validate(home) {
       row.timelineVersion >= 0 && row.last === Math.max(0, row.timelineVersion - 1) &&
       row.members.every(id => leaf.test(id)) && row.members[0] !== row.target &&
       (row.owner ? row.members[0] === home.me : row.target === home.me))
+    if (row.messageCount !== undefined) {
+      check(Number.isSafeInteger(row.messageCount) && row.messageCount>=0 && row.messageCount<=row.last &&
+        (!row.intro.waiting || row.messageCount===row.last))
+      row.last=row.messageCount
+    }
     if (!row.timelineVersion) {
       check(row.owner && row.members.length === 1 && row.pending.length === 1 && row.pending[0] === row.target)
     } else check(row.members.length === 2 && row.members[1] === row.target && !row.pending.length)
@@ -84,13 +89,18 @@ export function independentDM(api, userId, session, onLock) {
         Object.hasOwn(status.members, 'owner') && Object.hasOwn(status.members, expected.target) &&
         status.members.owner.public !== status.members[expected.target].public)
     },
+    // This adapter permits exactly two leaves and one browser per party.
+    // My frames are recorded only by flush after matching their receipt.
+    verifyInbound(room,event) {
+      check(event.action==='post' && event.author!==me)
+    },
     async readDMReceipt(id, body) {
       // Lost HTTP response, possibly to the fifth pre-consent message. Only
       // a byte-identical accepted frame can complete it. Never retransmit.
       const {events} = await call('read/' + id, {after:body.after})
       const event = events[0]
       if (event?.action === 'post' && event.sequence === body.after + 1 && event.author === me &&
-          event.op === body.ID && event.cipher === body.cipher)
+          event.op === body.ID && event.cipher === body.cipher && !!event.reaction === !!body.reaction)
         return {sequence:event.sequence, postedAt:event.postedAt}
       return null
     },
@@ -114,7 +124,7 @@ export function independentDM(api, userId, session, onLock) {
         for (const event of result.events) {
           check(event.sequence === 1
             ? event.action === 'approve' && event.device === row.target && event.author === row.members[0]
-            : event.action === 'post' && row.members.includes(event.author) && typeof event.cipher === 'string')
+            : event.action === 'post' && row.members.includes(event.author) && (event.reaction===undefined || event.reaction===true) && typeof event.cipher === 'string')
         }
       }
       return result
@@ -145,8 +155,10 @@ export function independentDM(api, userId, session, onLock) {
     check(row)
     return row
   }
-  async function send({ id, partner, text, op }) {
-    if (!text.trim() || new TextEncoder().encode(text).length > 8192 || !UUID.test(op)) throw Error('400')
+  async function send({ id, partner, text, op, reaction }) {
+    if (reaction) check(id)
+    const maxBytes = reaction && text.startsWith('[change:v1:') ? 8192+64 : 8192
+    if (!text.trim() || new TextEncoder().encode(text).length > maxBytes || !UUID.test(op)) throw Error('400')
     if (!id) {
       const current = await home()
       check(current.enabled && localHandle.test(partner) && current.dmHandle !== partner)
@@ -171,10 +183,10 @@ export function independentDM(api, userId, session, onLock) {
     if (row.owner && row.pending.length) {
       await privateRoom(call, me, row, 'approve', {device:row.target, automatic:true}, storage)
     }
-    check(!row.intro.waiting || row.owner)
+    check(!row.intro.waiting || (row.owner && !reaction))
     let log
     try {
-      log = await privateRoom(call, me, row, 'post', { ID:op, Text:text }, storage)
+      log = await privateRoom(call, me, row, 'post', { ID:op, Text:text, reaction }, storage)
     } catch (error) {
       if (['400','401','403','404','409','429'].includes(error.message)) throw error
       log = await privateRoom(call, me, await active(id), 'preview', {}, storage)

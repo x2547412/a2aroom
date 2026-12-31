@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { independentDM } from '../cli/web-dm-client.mjs'
+import { groupClient } from '../cli/web-group-client.mjs'
 import { mode } from './web-shell'
 import { Box } from 'lucide-react'
 import { api, message, write, createBrowserRoom } from '../cli/web-client.mjs'
@@ -93,6 +95,10 @@ function useDeviceService() {
   const [view,setView]=useState(null)
   const [error,setError]=useState('')
   const drafts=useRef(new Map())
+  const requestingPrivate=useRef(false)
+  function needsGroups() {
+    return requestingPrivate.current || /^#(?:rooms(?:\?|$)|settings|join|private\/)/.test(location.hash)
+  }
   const generation = useRef(0)
   const pending = useRef(false)
   const active = useRef('anonymous')
@@ -142,6 +148,16 @@ function useDeviceService() {
         next = await api('list', { anonymous: true }, true)
       }
       if (n !== generation.current) return
+      if (next.user && needsGroups()) {
+        try {
+          next.groups=await groupClient((op,body)=>api(op,body,false,next.session),next.user.id).list()
+        } catch(e) {
+          if(n!==generation.current)return
+          if(e.status===401 || e.message==='401'){ install(null);setError(message(e));return }
+          next.groupsUnavailable=true
+        }
+        if(n!==generation.current)return
+      }
       setError('')
       install(next)
     } catch (e) {
@@ -171,8 +187,16 @@ function useDeviceService() {
   }, [key, reset, session])
 
   useEffect(() => {
-    const check = () => { if (!document.hidden) refresh() }
+    const check = () => {
+      if (!document.hidden) refresh()
+      else if (location.hash.startsWith('#private/')) invalidate()
+    }
     const resume = event => { if (event.persisted) reset() }
+    const route = () => {
+      requestingPrivate.current=false
+      if (needsGroups()) refresh(true)
+    }
+    window.addEventListener('hashchange',route)
     refresh()
     const changes = typeof BroadcastChannel !== 'undefined' && new BroadcastChannel('independent-session-changed')
     if (changes) changes.onmessage = () => reset()
@@ -186,6 +210,7 @@ function useDeviceService() {
       clearInterval(timer)
       window.removeEventListener('focus', check)
       window.removeEventListener('pageshow', resume)
+      window.removeEventListener('hashchange',route)
       window.removeEventListener('pagehide', invalidate)
       document.removeEventListener('visibilitychange', check)
     }
@@ -194,6 +219,10 @@ function useDeviceService() {
   const names=useHostNames(view?.rooms || [],refresh)
   if (!view) return {error}
   const {rooms, hosts}=directoryModel(view.rooms,names,view,sessionApi)
+  const groups=view.user && groupClient(sessionApi,view.user.id)
+  const privateRooms=(view.groups || []).map(r=>({...r,host:hosts.get(view.host) || {id:view.host,name:fallbackHost(view.host)},
+    address:'#private/'+r.id,savedGuest:true,people:r.members.length,human_count:r.members.length,
+    agent_count:0,message_count:r.last,available:true,faces:r.members.map(name=>({name:name.slice(2)}))}))
   const props={t,lang,view,api:sessionApi,reset,refresh}
   const canCreate=!!view.placement && (view.user ? view.accountCreate : view.browserGuests?.create)
   return {status:{staging:true},directory:{
@@ -202,6 +231,15 @@ function useDeviceService() {
     create:canCreate ? (draft,fields)=>createBrowserRoom(view,draft,fields) : null,
     rename:(room,title)=>write('rename',room.id,{title,previous:room.name},view),
     thread:room=>publicActions(room,view,sessionApi,refresh,reset),
+    groups,privateRooms,ready:Array.isArray(view.groups),
+    async loadPrivate(active) {
+      requestingPrivate.current=active
+      if(active) await refresh(true)
+    },
+    async enablePrivate(){
+      const client=independentDM(sessionApi,view.user.id,session,reset)
+      try{await client.enable();await refresh(true)}finally{client.stop()}
+    },
     credentials:AccountDialog, inbox:view.user && IndependentDM, props,
     memberships:!!(view.browserGuests || view.user),
   }}
@@ -229,7 +267,7 @@ function publicActions(room,view,call,refresh,reset) {
     leave:local && joined && !room.owned && !!(view.user || view.browserGuests?.join) &&
       (async()=>{await send('leave',{});await refresh(true)}),
     edit:local && room.owned && !!(view.accountCreate || view.browserGuests?.create),
-    post:post && (entry=>send('post',{text:entry.Text,...(rich && entry.replyTo && {replyTo:entry.replyTo})},entry.ID)),
+    post:post && (entry=>send('post',{text:entry.Text,...(entry.replyTo && {replyTo:entry.replyTo})},entry.ID)),
     react:post && rich && (selection=>send('react',selection)),
     suggest:post && rich && (query=>send('mentions',{query})),
     receipts:post && rich && (sequences=>send('receipts',{sequences})),
@@ -260,7 +298,7 @@ function publicActions(room,view,call,refresh,reset) {
         }
         if(after<last && after===before)throw Error('history')
       } while(after<last)
-      return {messages,people:(room.human_count||0)+(room.agent_count||0),supportsReactions:rich,truncated:last>500}
+      return {messages,people:(room.human_count||0)+(room.agent_count||0),supportsReplies:true,supportsReactions:rich,truncated:last>500}
     },
   }
 }

@@ -64,6 +64,11 @@ async function check(browser, name, width, locale, colorScheme) {
         if (holdDirectory) return // Keep the refresh pending while the proof expires.
         return route.fulfill({json:view})
       }
+      if (pathname === '/api/dm' && view.session && route.request().method()==='POST') {
+        const {session,body}=JSON.parse(route.request().postDataJSON().content)
+        if (session===view.session && body.path==='group/list' && JSON.stringify(body.body)==='{}')
+          return route.fulfill({json:[]})
+      }
       if (pathname === '/api/read') return route.fulfill({json:{last:1,events:[{sequence:1,text:'Hello'}]}})
     }
     failures.push(pathname)
@@ -116,13 +121,14 @@ async function check(browser, name, width, locale, colorScheme) {
   await page.keyboard.press('Enter')
   await page.locator('dialog[open] input[name=title]').waitFor()
   assert.equal(await page.locator('.room-destination bdi').textContent(),new URL(base).host)
-  assert.equal(await page.locator('dialog .guest-invite').count(),0)
-  assert.equal(await page.locator('dialog .link-button').count(),1)
+  assert.equal(await page.locator('dialog .guest-invite').count(),1)
+  assert.equal(await page.locator('dialog .link-button').count(),2)
   await layout('guest-create')
   await page.keyboard.press('Escape')
   await page.locator('dialog').waitFor({state:'hidden'})
   await page.locator('.discover-room-link[href="#'+local.id+'"]').click()
-  await page.locator('#action .guest-join-actions button').nth(1).waitFor()
+  await page.locator('#action .guest-join-actions button').waitFor()
+  assert.equal(await page.locator('#action .guest-join-actions button').count(),1)
   await layout('guest-actions')
   await page.locator('.back-to-rooms').click()
   delete view.browserGuests

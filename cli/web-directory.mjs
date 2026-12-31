@@ -143,7 +143,7 @@ export function directory(h, localRooms, meshRooms, domains) {
       if (!wanted && row.source==='relay') claims.push({host:row.host,domain,domainUntil})
     }
     if (wanted) return [...rows.values()]
-    const local=domains?.local()
+    const local=domains?.forListing ? await domains.forListing() : domains?.local()
     if (local) claims.push({host:h.host,domain:local.name,domainUntil:local.until})
     return labeled(rows,claims)
   }

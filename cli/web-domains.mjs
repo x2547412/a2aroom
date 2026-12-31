@@ -27,6 +27,15 @@ export function webDomains(cfg, host, verify = domainVerifier()) {
     refresh()
     return binding?.until > Date.now() ? binding : null
   }
+  // A foreground listing can miss the renewal window on a quiet server.
+  // Only the listing waits for the bounded DNS proof. Message operations and
+  // mesh announcements keep the non-blocking path, even during an outage.
+  async function forListing() {
+    const valid = local()
+    if (valid) return valid
+    const proof = await pending
+    return proof?.until > Date.now() && binding === proof ? proof : null
+  }
   // One peer cannot churn through new DNS names on every catalog update.
   const recent = new Map()
   async function peer(id, hostname) {
@@ -40,7 +49,7 @@ export function webDomains(cfg, host, verify = domainVerifier()) {
     }
     return verify(id, hostname)
   }
-  return { local, refresh, publish:!!name, peer:cfg?.verifyPeerDomains === true ? peer : null }
+  return { local, refresh, forListing, publish:!!name, peer:cfg?.verifyPeerDomains === true ? peer : null }
 }
 
 // A short-lived sidecar binds the public name to the exact signed snapshot.

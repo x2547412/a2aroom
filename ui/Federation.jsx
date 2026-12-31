@@ -336,7 +336,8 @@ async function readDirect(room, url, options, {signal, initial}) {
 
 export function FederatedRoom({ path, observe, room, Thread, api, back, login, updatePolicy, onMembership }) {
   const [readable, setReadable] = useState(null)
-  const joinDisabled = !readable || !!room.offline || room.join === false
+  const [denyGuests,setDenyGuests] = useState(false)
+  const joinDisabled = denyGuests || !readable || !!room.offline || room.join === false
   const [supportsMembership, setSupportsMembership] = useState(false)
   const [membership, setMembership] = useState(null)
   const joined = membership === true
@@ -442,6 +443,7 @@ export function FederatedRoom({ path, observe, room, Thread, api, back, login, u
     offline: !!room.offline,
     room,
     checkingMembership: checking,
+    denyGuests,
     joinDisabled,
     joinStatus,
     connection(data, started) {
@@ -482,8 +484,9 @@ export function FederatedRoom({ path, observe, room, Thread, api, back, login, u
       if (!login && !room.tenant && !room.relay && !room.mesh) {
         setSupportsMembership(data.supportsMembership === true)
       }
+      if (room.relay) setDenyGuests(data.guests===false || data.hostGuests===false)
       updatePolicy?.(data)
-      return { people, messages: history, supportsReactions:data.supportsReactions===true }
+      return { people, messages: history, supportsReplies:room.relay || data.supportsReactions===true, supportsReactions:data.supportsReactions===true }
     },
     anonymousHistory: true,
     react: selection => direct('react',selection),

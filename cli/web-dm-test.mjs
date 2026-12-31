@@ -9,6 +9,7 @@ import {DatabaseSync} from 'node:sqlite'
 import init from '../ui/mls/room_mls.js'
 import {beginDM,privateRoom,replenishDM} from '../ui/private.js'
 import {openWebAuth} from './web-auth.mjs'
+import {foldHistory,changeControl} from '../ui/message-controls.js'
 import {openWebDM} from './web-dm.mjs'
 
 process.umask(0o077)
@@ -98,6 +99,7 @@ try {
 
   await post(a,id,message)
   const frame=a.saved.post
+  deny(403,()=>a.api('post/'+id,{...frame,reaction:true}))
   assert.equal(a.api('post/'+id,frame).sequence,2)
   deny(409,()=>b.api('post/'+id,frame))
   deny(409,()=>a.api('post/'+id,{...frame,ID:randomUUID()}))
@@ -144,6 +146,25 @@ try {
   const again=await enable(login('a',a.device))
   assert.equal(again.me,a.me)
   assert.equal((await open(again,id)).length,7)
+  const control=(who,Text)=>privateRoom(who.api,who.me,row(who,id),'post',{ID:randomUUID(),Text,reaction:true},who.storage)
+  const count=row(b,id).messageCount
+  await post(again,id,'[reply:v1:2]quoted')
+  await control(b,'[reaction:v1:2:👍]')
+  const replyLog=foldHistory(await open(again,id),again.me)
+  assert.equal(replyLog.at(-1).replyTo,2)
+  assert.equal(replyLog[0].reactions['👍'],1)
+  assert.equal(row(b,id).messageCount,count+1)
+  const {reaction,...mutated}=b.saved.post
+  deny(409,()=>b.api('post/'+id,mutated))
+  await assert.rejects(control(b,changeControl(2,'not mine',0)),/403/)
+  await control(again,changeControl(2,message+' revised',0))
+  const edited=foldHistory(await open(b,id),b.me)
+  assert.equal(edited[0].text,message+' revised')
+  await control(again,changeControl(2,null,edited[0].revision))
+  assert.equal(foldHistory(await open(b,id),b.me)[0].deleted,true)
+  assert.equal(row(b,id).messageCount,count+1)
+  assert.ok(!readFileSync(file).includes(Buffer.from(message)))
+  console.log('PASS encrypted reply, reaction, author-only edit/delete, counts, consent and replay')
   b.api('block',{partner:again.handle})
   assert.equal(b.home().blocked[0],again.handle)
   assert.equal(again.home().rows.length,0)

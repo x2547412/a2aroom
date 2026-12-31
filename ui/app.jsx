@@ -549,14 +549,14 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
       const canReact = r.supportsReactions !== false
       const history = r.messages || []
       let mine
-      if (canReact && writable && stage.anonymousHistory && history.some(m=>m.reactions)) {
+      if (canReact && writable && stage.react && stage.anonymousHistory && history.some(m=>m.reactions)) {
         try { mine = await stage.react({mine:true}) }
         catch { mine = null }
       }
       if (request?.signal.aborted || version !== reactionVersion.current) return
       setTruncated(!!r.truncated)
       setSupportsReactions(canReact && mine !== null)
-      setLegacyPeer(!canReact)
+      setLegacyPeer(!(r.supportsReplies ?? canReact))
       setPeople(r.people ?? Object.keys(r.roles).length)
       const rows = stage ? history.map(m=>{
         const item = readReply(mine ? {...m,myReaction:mine[m.sequence]} : m)

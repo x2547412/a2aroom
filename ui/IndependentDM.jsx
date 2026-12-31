@@ -2,7 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Ban, Copy, LockKeyhole, UserRound } from 'lucide-react'
 import { independentDM, localHandle, watchLock } from '../cli/web-dm-client.mjs'
 import { GlassButton } from './parity/GlassControls'
-import { DMPreview } from './DMPreview'
+import { privateHistory } from './ChatResponses'
+import { changeControl } from './message-controls'
+import { dmRow } from './DMPreview'
 import { EmptyRooms, EmptyState } from './EmptyState'
 import { ui } from './language'
 import { DirectoryToolbar, RoomRows } from './RoomLists'
@@ -15,7 +17,7 @@ function failure(t, error) {
   return t('DMを処理できません。接続と端末の鍵を確認してください。', 'Check your connection and this device’s DM key.', '请检查网络连接和本设备的私信密钥。')
 }
 
-export default function IndependentDM({ view, api, t, Thread, compose, setCanDM, setReading }) {
+export default function IndependentDM({ view, api, t, Thread, compose, setCanDM, setReading, onComposed }) {
   const [instance, setInstance] = useState(null)
   const serial = useRef(0)
   const [locked, setLocked] = useState(false)
@@ -55,10 +57,10 @@ export default function IndependentDM({ view, api, t, Thread, compose, setCanDM,
   }, [api,user.id,session,locked])
   if (locked) return <main className="main-panel"><EmptyState icon={LockKeyhole}
     text={t('この端末ではDMを開けません。登録した端末でログインしてください。', 'Sign in on the device registered for DMs.', '请在已注册私信的设备上登录。')}/></main>
-  return instance ? <Inbox key={instance.key} client={instance.client} {...{t,Thread,request:compose,setCanDM,setReading}}/> : <Loading/>
+  return instance ? <Inbox key={instance.key} client={instance.client} {...{t,Thread,request:compose,setCanDM,setReading,onComposed}}/> : <Loading/>
 }
 
-function Inbox({ client, t, Thread, request, setCanDM, setReading }) {
+function Inbox({ client, t, Thread, request, setCanDM, setReading, onComposed }) {
   const [home, setHome] = useState(null)
   const [id, setId] = useState('')
   const [query, setQuery] = useState('')
@@ -74,6 +76,12 @@ function Inbox({ client, t, Thread, request, setCanDM, setReading }) {
     return ()=>setCanDM(false)
   },[home?.enabled,setCanDM])
   useEffect(()=>{
+    if(request===-1 && home?.enabled) {
+      show('compose')
+      opened.current=0
+      onComposed()
+      return
+    }
     if (opened.current === request) return
     opened.current=request
     if (home?.enabled) show('compose')
@@ -159,9 +167,8 @@ function Inbox({ client, t, Thread, request, setCanDM, setReading }) {
     </EmptyState> : rows.length === 0 ? <EmptyRooms tab="dm" query={query}>
       {!query && <button type="button" className="outline-button" onClick={() => show('contact')}>{contact}</button>}
     </EmptyRooms> : <RoomRows open={id => {show(''); setId(id)}} rooms={rows.map(r => ({
-      id:r.id, lastPostAt:r.lastPostAt, kind:'dm', name:ui('DM · ','DM · ')+r.partner, faces:[{name:r.partner}],
-      preview:<DMPreview api={client.call} room={r} me={home.me} storage={client.storage}/>,
-      label:r.intro.waiting ? (r.owner ? t('承認待ち','Pending','待确认') : t('リクエスト','Request','请求')) : ui('DM · E2EE','DM · E2EE'),
+      id:r.id,kind:r.kind,lastPostAt:r.lastPostAt,faces:[{name:r.partner}],
+      ...dmRow(r,{api:client.call, me:home.me, storage:client.storage,partner:r.partner}),
     }))}/>}
     {modal === 'contact' && <Modal title={contact} onClose={() => show('')} closeDisabled={busy}>
       <div className="modal-form stage-form">
@@ -181,7 +188,7 @@ function Inbox({ client, t, Thread, request, setCanDM, setReading }) {
   </section></main>
 }
 
-function Address({home,t,contact}) {
+export function Address({home,t,contact}) {
   const [copied,setCopied] = useState(false)
   const field = useRef(null)
   return <>
@@ -234,15 +241,20 @@ function Conversation({client,room,t,Thread,back,run,busy,block,alert,onBlock}) 
   const [draft,setDraft]=useState('')
   const [confirm,setConfirm]=useState(false)
   const {id,partner}=room
+  const control=text=>client.send({id,partner,text,reaction:true,op:crypto.randomUUID()})
   const stage={
-    room,revision:room.timelineVersion,me:room.self,author:()=>partner,
+    room,revision:room.timelineVersion,me:room.self,
+    author:member=>member===room.self ? ui('自分','You') : partner,
     sealed:true,textOnly:true,requireIntro:true,pushHistory:true,maxLength:2000,
     path:<strong className="dm-title" dir="ltr">{partner}</strong>,
     settings:<button type="button" className="toolbar-button" aria-label={block}
       disabled={busy} onClick={()=>setConfirm(true)}><Ban size={19}/></button>,
-    read:async()=>({messages:await client.open(room),people:2,supportsReactions:false}),
-    post:async({Text,ID})=>{
-      if(!await run(()=>client.send({id,partner,text:Text,op:ID})))throw Error('send')
+    read:async()=>({messages:privateHistory(await client.open(room),room.self),people:2}),
+    react:!room.intro.waiting && (({sequence,mark})=>control('[reaction:v1:'+sequence+':'+mark+']')),
+    change:!room.intro.waiting && ((message,text)=>control(changeControl(message.sequence,text,message.revision || 0))),
+    post:async({Text,ID,replyTo})=>{
+      const text=replyTo ? '[reply:v1:'+replyTo+']'+Text : Text
+      if(!await run(()=>client.send({id,partner,text,op:ID})))throw Error('send')
     },
     consent:()=>run(()=>client.accept(id)),
   }
