@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 import { ui } from './language'
 
 export function StartupFailure({ message }) {
@@ -15,10 +15,12 @@ export function StartupFailure({ message }) {
   )
 }
 
+export const LoadingLogo = createContext(<img src="/icons/brand-mark.png" alt="" width="40" height="40" />)
+
 function LoadingMark() {
   return (
     <div className="stage-loading-mark" aria-hidden="true">
-      <img src="/icons/brand-mark.png" alt="" width="40" height="40" />
+      {useContext(LoadingLogo)}
     </div>
   )
 }

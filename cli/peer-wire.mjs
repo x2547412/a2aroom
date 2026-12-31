@@ -144,7 +144,7 @@ export async function startWire({ identity, listen, peers, onUp, onDown, onData,
         if (!peer) return close()
         remote = hello.challenge
         const proof = await identity.sign({kind:'peer-hello',from:self,to:peer.host,role,
-          challenge,echo:remote})
+          challenge,echo:remote,...(identity.domains?.peer && {domainV1:true})})
         if (open()) ws.send(proof)
         return
       }
@@ -175,7 +175,8 @@ export async function startWire({ identity, listen, peers, onUp, onDown, onData,
       }
       clearTimeout(deadline)
       peer.retry = 500
-      link = {host:peer.host,send,close}
+      const labels = identity.domains?.peer || identity.domains?.publish
+      link = {host:peer.host,send,close,domainV1:!!labels && msg.domainV1===true}
       peer.active = {link,preferred}
       pingTimer = setInterval(() => {
         if (!open() || !pong) return close()

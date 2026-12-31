@@ -1,0 +1,48 @@
+/* Preserve the shared light/dark themes, mobile navigation and desktop column. */
+.discovery-head:has(.independent-brand) { flex-wrap:nowrap; }
+.discovery-head .independent-brand {
+  min-width:0; min-height:44px; gap:8px; font-size:clamp(17px,5vw,22px);
+  color:var(--ink); font-weight:670; letter-spacing:-.025em; text-align:start;
+}
+.independent-brand > :is(svg,img) { flex:none; }
+.independent-brand img, .stage-loading-mark img { border-radius:7px; }
+.independent-brand bdi { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.independent-filter {
+  display:grid; place-items:center; position:relative; flex:none;
+  width:44px; height:44px; margin-inline-end:-9px; border-radius:10px;
+}
+.independent-filter select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; font-size:16px; }
+.independent-filter:focus-within { outline:2px solid var(--accent); outline-offset:-4px; }
+.independent-filter[data-active=true], .independent-filter:hover { color:var(--accent); }
+.independent-scope {
+  display:flex; width:fit-content; align-items:center; max-width:100%; box-sizing:border-box;
+  margin-top:8px; padding:0 2px 0 12px; border-radius:12px; font-size:14px; background:var(--fill); color:var(--ink);
+}
+.independent-scope > button { display:grid; place-items:center; flex:none; width:40px; height:40px; color:var(--secondary); border-radius:10px; }
+.independent-scope > button:hover { background:var(--fill); color:var(--ink); }
+:is(.stage-sort,.page-heading) h1 small { font-size:14px; font-weight:500; color:var(--secondary); font-variant-numeric:tabular-nums; }
+.discover-room-link .remote-address { font-size:13px; color:var(--secondary); }
+.independent-note { color:var(--secondary); font-size:14px; margin:8px 0; }
+.independent-thread .host-path .independent-source { max-width:58%; padding-inline:0; overflow:hidden; font-weight:600; color:var(--ink); }
+.independent-label { display:block; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; }
+.independent-current { min-width:0; display:flex; color:var(--ink); }
+.independent-thread .message-body { white-space:pre-wrap; overflow-wrap:anywhere; }
+.independent-thread .composer-line { grid-template-columns:minmax(0,1fr) auto; }
+.independent-thread .composer-area > [role=alert] { background:var(--surface); }
+.independent-thread .composer-area textarea { max-height:min(32dvh,180px); }
+.independent-thread .guest-join > small { text-align:center; }
+.independent-thread .guest-join-actions { grid-template-columns:1fr; }
+.settings-menu .settings-group-title, .settings-menu .settings-row-text, .modal-header p { overflow-wrap:anywhere; }
+.discover-sort { min-width:0; }
+.discover-sort .room-select-trigger > span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.independent-select select {
+  min-width:0; font-size:inherit; color:var(--ink); font-weight:600; background:transparent; border:0;
+  text-overflow:ellipsis; padding-inline:4px 24px;
+}
+.independent-select::after { inset-inline-end:8px; }
+.discover-sort .independent-select { font-size:14px; max-width:min(46vw,220px); }
+.settings-menu .settings-list button[data-page="admin"] .settings-row-text { display:grid; gap:2px; }
+.settings-menu .settings-list button[data-page="admin"] small { text-align:start; }
+.inbox .independent-face { align-items:center; justify-content:center; border-radius:50%; background:var(--fill); }
+.modal-header h2 { overflow-wrap:anywhere; }
+.modal-form .dialog-actions { flex-wrap:wrap; }

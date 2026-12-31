@@ -317,8 +317,10 @@ async function browserFlow() {
     try {return db.prepare(sql).all()} finally {db.close()}
   }
   async function screen(page,name) {
-    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&
-      document.querySelector('dialog').scrollWidth<=document.querySelector('dialog').clientWidth))
+    assert(await page.evaluate(()=>{
+      const visible=document.querySelector('dialog[open] .modal') || document.querySelector('.settings-menu')
+      return document.documentElement.scrollWidth<=innerWidth && visible && visible.scrollWidth<=visible.clientWidth
+    }))
     if (!process.argv.includes('--shots')) return
     assert(await page.locator('[name=code]').count()===0 || !await page.locator('[name=code]').inputValue())
     const folder='build/next-suite/auth'
@@ -329,7 +331,7 @@ async function browserFlow() {
     const count=mail.length
     const [res]=await Promise.all([
       page.waitForResponse(r=>r.url().endsWith('/api/request')),
-      page.locator('form button[type=button]').click()
+      page.locator('#request-code').click()
     ])
     assert.equal(res.status(),200)
     assert.deepEqual(await res.json(),{ok:true})
@@ -346,6 +348,7 @@ async function browserFlow() {
     assert.equal(res.status(),expected)
     if(expected===200) {
       await page.locator('dialog').waitFor({state:'hidden'})
+      await page.locator('#account[data-signed-in="'+String(action==='login')+'"]').waitFor()
       return res.json()
     }
   }
@@ -392,10 +395,10 @@ async function browserFlow() {
       assert(cookie && cookie.httpOnly && cookie.secure && cookie.sameSite==='Strict')
       assert(!await page.evaluate(()=>document.cookie))
       await page.locator('#account').click()
-      await page.locator('dialog button.danger').waitFor()
+      await page.locator('[data-page=withdraw]').waitFor()
       assert(!await page.locator('dialog [name=email]').count())
       await screen(page,'mail-account')
-      await page.locator('dialog button.danger').click()
+      await page.locator('[data-page=withdraw]').click()
       await page.locator('[name=confirm]').waitFor()
       await screen(page,'mail-withdraw')
     }
@@ -406,8 +409,11 @@ async function browserFlow() {
     await use(phone,deletion,'withdraw',200)
     for(const page of [desktop,phone]) {
       await page.reload()
-      await page.locator('#account:not(:empty)').waitFor()
-      await page.locator('#account').click()
+      const signIn=page.locator('#account[data-signed-in="false"], .settings-menu [data-page=login]')
+      await signIn.waitFor()
+      assert.equal(await page.locator('#logout, [data-page=withdraw]').count(),0)
+      assert.equal(await page.getByText(email,{exact:true}).count(),0)
+      await signIn.click()
       await page.locator('[name=email]').waitFor()
     }
     assert(!query('SELECT 1 FROM accounts').length && !query('SELECT 1 FROM sessions').length)

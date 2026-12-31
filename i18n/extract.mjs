@@ -59,11 +59,14 @@ function translate(file) {
   if(edits.length)out='import {ui as __copy} from '+JSON.stringify(resolve('ui/language.ts'))+';\n'+out
   return {contents:out,loader:file.split('.').pop()}
 }
-export const copyPlugin={name:'static-copy',setup(builder){
+export const hostCopyPlugin={name:'static-copy',setup(builder){
   builder.onLoad({filter:/\/ui\/([^/]+\/)?[^/]+\.(jsx|tsx|ts|js)$/},({path})=>{
     if(!/^(ui\/(parity\/)?[^/]+\.(jsx|tsx)|ui\/(language|parity\/privacyLabels)\.ts|ui\/(room-order|service-documents)\.js)$/.test(relative(process.cwd(),path)))return
     return translate(path)
   })
+}}
+export const copyPlugin={name:'static-copy',setup(builder){
+  hostCopyPlugin.setup(builder)
   builder.onEnd(({errors})=>{
     if(!errors.length)writeFileSync('i18n/ui.json',JSON.stringify(Object.fromEntries([...strings].sort(([a],[b])=>a<b?-1:1)),null,2)+'\n')
   })

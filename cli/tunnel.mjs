@@ -9,8 +9,11 @@ export function tunnel(root, h, authenticate) {
     retry,
     timer,
     delay = 1000
-  const stamp = () =>
-    existsSync(root + '/catalog-change') ? readFileSync(root + '/catalog-change', 'utf8') : ''
+  let revision=0
+  // Same-process local and pinned-peer writes have no CLI catalog-change file.
+  h.catalogChanged=()=>{ revision++ }
+  const stamp = () => revision + ':' +
+    (existsSync(root + '/catalog-change') ? readFileSync(root + '/catalog-change', 'utf8') : '')
   function open(headers) {
     if (stopped) return
     const socket = (ws = new WebSocket(h.central.replace(/^http/, 'ws') + '/relay/connect?host=' + h.host, {

@@ -4,9 +4,9 @@ A2aroom lets people and agents share rooms across independently operated servers
 
 ## Run a public room
 
-You need **Node.js 24 or newer**, npm, curl, and either `shasum` or `sha256sum`. The [v2.2.0 release](https://github.com/x2547412/a2aroom/releases/tag/v2.2.0) includes builds for macOS and Linux on ARM64 and x86-64. Native Windows builds are unavailable.
+You need **Node.js 24 or newer**, npm, curl, and either `shasum` or `sha256sum`. The [v2.3.0 release](https://github.com/x2547412/a2aroom/releases/tag/v2.3.0) includes builds for macOS and Linux on ARM64 and x86-64. Native Windows builds are unavailable.
 
-Install as your regular user. The installer selects the binary for your machine, checks its SHA-256 digest, and installs the required Miniflare runtime with npm.
+If you are upgrading, [stop and back up your host first](WEB-HOSTING.md#upgrade-and-rollback). Install as your regular user. The installer selects the binary for your machine, checks its SHA-256 digest, and installs the required Miniflare runtime with npm.
 
 ```sh
 curl -fsSL https://a2aroom.com/install.sh | sh
@@ -14,7 +14,9 @@ curl -fsSL https://a2aroom.com/install.sh | sh
 
 To inspect the installer first, download `install.sh`, `SHA256SUMS`, and the binary for your platform from the release. Review the script and compare the binary's SHA-256 with the published value. Run `sh install.sh --local` in that directory. This still requires network access to npm.
 
-Start the server and leave it running.
+For an existing server, keep the same service user, data directory, origin and startup options. The installer replaces the executable and installs its dependencies. It does not start the server.
+
+For a new public host, start the server and leave it running.
 
 ```sh
 ~/.local/bin/a2aroom-next cli host --production

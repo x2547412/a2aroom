@@ -6,6 +6,7 @@ import {closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, writ
 import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 import {mailbox, smtpSender} from './web-smtp.mjs'
+import {retireWebDM} from './web-dm.mjs'
 
 const minute = 60000
 const lifetime = 5*minute
@@ -175,6 +176,8 @@ export function openWebAuth({root, origin, smtp}) {
     const owner=ownerKey(kind,checkedAddress(email))
     return transaction(() => {
       run('DELETE FROM challenges WHERE owner=?',owner)
+      const account=one('SELECT id FROM accounts WHERE owner=?',owner)
+      if(account)retireWebDM(db,account.id)
       run('DELETE FROM sessions WHERE user_id IN (SELECT id FROM accounts WHERE owner=?)',owner)
       return {ok:true}
     })

@@ -1,0 +1,289 @@
+// Local transport for ui/private.js. The browser uses the existing OpenMLS
+// client, single-use KeyPackages and Welcome handshake from staging/direct.js.
+// This module has no network client, public-directory adapter or decryption key.
+import {createHash,randomBytes,randomUUID} from 'node:crypto'
+
+const minute=60000
+const digest=x=>createHash('sha256').update(x).digest('base64url')
+const poolSize=4 // leave room for the signed envelope under the 30 kB web limit
+const uuid=x=>typeof x==='string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x)
+const identifier=x=>typeof x==='string' && /^@dm_[\w-]{24}$/.test(x)
+function check(ok,status=403) {
+  if(!ok) throw Object.assign(Error(String(status)),{status})
+}
+function fields(obj,keys) {
+  check(obj && typeof obj==='object' && !Array.isArray(obj),400)
+  const wanted=keys ? keys.split(',') : []
+  check(Object.keys(obj).length===wanted.length && wanted.every(k=>Object.hasOwn(obj,k)),400)
+}
+function wire(s,max,type) {
+  check(typeof s==='string' && s.length>=128 && s.length<=max,400)
+  const b=Buffer.from(s,'base64')
+  check(b.toString('base64')===s && b.readUInt16BE(0)===1 && b.readUInt16BE(2)===type,400)
+  return b
+}
+// Shape checks only. OpenMLS authenticates every encrypted frame on the
+// receiving device. This two-member transport never accepts rekey or add RPCs.
+function privateFrame(s,group,commit) {
+  const b=wire(s,16000,2)
+  check(b[4]===36 && b.subarray(5,41).equals(Buffer.from(group)) &&
+    b.readBigUInt64BE(41)===(commit?0n:1n) && b[49]===(commit?3:1),400)
+}
+
+// Called in the same transaction as the operator's account-wide revocation.
+// Keep old pair bindings retired. A fresh login can enroll a new device, but
+// cannot read or append to old conversations, or use their reserved packages.
+export function retireWebDM(db,account) {
+  if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_dm_devices'").get())return
+  db.prepare("UPDATE web_dm_devices SET state='retired',browser=NULL WHERE account=?").run(account)
+  db.prepare('DELETE FROM web_dm_keys WHERE leaf IN (SELECT leaf FROM web_dm_devices WHERE account=?)').run(account)
+  db.prepare("UPDATE web_dm_rooms SET closed=1,package=NULL WHERE initiator=? OR recipient=?").run(account,account)
+}
+
+export function openWebDM(db,origin) {
+  // Open on the existing web-auth connection only. There is no data in the
+  // public room worker's records, catalog, notices or relay tables.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS web_dm_contacts(
+      account TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+      origin TEXT NOT NULL, handle TEXT NOT NULL UNIQUE
+    );
+    CREATE TABLE IF NOT EXISTS web_dm_devices(
+      leaf TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES web_dm_contacts(account) ON DELETE CASCADE,
+      browser TEXT, state TEXT NOT NULL CHECK(state IN ('ready','reserved','retired')),
+      version TEXT NOT NULL, UNIQUE(account,browser)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS web_dm_active ON web_dm_devices(account) WHERE state='ready';
+    CREATE TABLE IF NOT EXISTS web_dm_blocks(
+      account TEXT NOT NULL REFERENCES web_dm_contacts(account) ON DELETE CASCADE,
+      other TEXT NOT NULL REFERENCES web_dm_contacts(account) ON DELETE CASCADE,
+      PRIMARY KEY(account,other)
+    );
+    CREATE TABLE IF NOT EXISTS web_dm_unanswered(
+      sender TEXT NOT NULL REFERENCES web_dm_contacts(account) ON DELETE CASCADE,
+      recipient TEXT NOT NULL REFERENCES web_dm_contacts(account) ON DELETE CASCADE,
+      PRIMARY KEY(sender,recipient)
+    );
+    CREATE TABLE IF NOT EXISTS web_dm_keys(
+      id TEXT PRIMARY KEY, digest TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL,
+      leaf TEXT NOT NULL REFERENCES web_dm_devices(leaf) ON DELETE CASCADE, package TEXT
+    );
+    CREATE INDEX IF NOT EXISTS web_dm_pool ON web_dm_keys(leaf,expires) WHERE package IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS web_dm_rooms(
+      id TEXT PRIMARY KEY, pair TEXT NOT NULL, group_id TEXT NOT NULL UNIQUE,
+      initiator TEXT NOT NULL REFERENCES web_dm_contacts(account) ON DELETE CASCADE,
+      recipient TEXT NOT NULL REFERENCES web_dm_contacts(account) ON DELETE CASCADE,
+      owner TEXT NOT NULL REFERENCES web_dm_devices(leaf) ON DELETE CASCADE,
+      target TEXT NOT NULL REFERENCES web_dm_devices(leaf) ON DELETE CASCADE,
+      package TEXT, seq INTEGER NOT NULL DEFAULT 0, waiting INTEGER NOT NULL DEFAULT 1,
+      closed INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS web_dm_pairs ON web_dm_rooms(pair) WHERE closed=0;
+    CREATE INDEX IF NOT EXISTS web_dm_from ON web_dm_rooms(owner) WHERE closed=0;
+    CREATE INDEX IF NOT EXISTS web_dm_to ON web_dm_rooms(target) WHERE closed=0;
+    CREATE TABLE IF NOT EXISTS web_dm_events(
+      room TEXT NOT NULL REFERENCES web_dm_rooms(id) ON DELETE CASCADE,
+      seq INTEGER NOT NULL, op TEXT NOT NULL, event TEXT NOT NULL,
+      digest TEXT NOT NULL, PRIMARY KEY(room,seq), UNIQUE(room,op), UNIQUE(room,digest)
+    );`)
+  const run=(q,...p)=>db.prepare(q).run(...p)
+  const one=(q,...p)=>db.prepare(q).get(...p)
+  const all=(q,...p)=>db.prepare(q).all(...p)
+  const pair=(a,b)=>[a,b].sort().join(':')
+  const blocked=(a,b)=>one('SELECT 1 FROM web_dm_blocks WHERE (account=? AND other=?) OR (account=? AND other=?)',a,b,b,a)
+  function limit(scope,max) {
+    const now=Date.now()
+    const key='dm:'+digest(scope)
+    const prev=one('SELECT n,expires FROM limits WHERE id=?',key)
+    if(!prev || prev.expires<=now)run('INSERT OR REPLACE INTO limits VALUES(?,?,?)',key,1,now+minute)
+    else {
+      check(prev.n<max,429)
+      run('UPDATE limits SET n=n+1 WHERE id=?',key)
+    }
+  }
+  function deviceFor(account,browser,reserve) {
+    let contact=one('SELECT * FROM web_dm_contacts WHERE account=?',account)
+    if(!contact && reserve){
+      const handle='@dm_'+randomBytes(18).toString('base64url')
+      run('INSERT INTO web_dm_contacts VALUES(?,?,?)',account,origin,handle)
+      contact={origin,handle}
+    }
+    check(contact?.origin===origin)
+    const active=one("SELECT * FROM web_dm_devices WHERE account=? AND state='ready'",account)
+    if(active)check(active.browser===browser)
+    let current=active||one('SELECT * FROM web_dm_devices WHERE account=? AND browser=?',account,browser)
+    if(!current && reserve) {
+      current={leaf:'w_'+randomBytes(32).toString('base64url'),version:randomUUID(),state:'reserved'}
+      run("INSERT INTO web_dm_devices VALUES(?,?,?,'reserved',?)",current.leaf,account,browser,current.version)
+    }
+    check(current && current.state!=='retired')
+    return {...current,handle:contact.handle}
+  }
+  function process(account,browser,packet) {
+    fields(packet,'body,path')
+    const {path,body}=packet
+    check(typeof path==='string' && path.length<=60,400)
+    const profile=deviceFor(account,browser,path==='home')
+    const {leaf,version}=profile
+    const enabled=profile.state==='ready'
+    // A sender that never uploaded a Welcome cannot permanently reserve a
+    // conversation. Its one-time package is burned, never returned to stock.
+    run(`UPDATE web_dm_rooms SET closed=1,package=NULL WHERE closed=0 AND seq=0
+         AND (owner=? OR target=?) AND updated<=?`,leaf,leaf,Date.now()-10*minute)
+    if(path==='home'||path==='stock'){
+      run('UPDATE web_dm_keys SET package=NULL WHERE leaf=? AND package IS NOT NULL AND expires<=?',leaf,Date.now())
+      const remaining=poolSize-one('SELECT count(*) AS n FROM web_dm_keys WHERE leaf=? AND package IS NOT NULL',leaf).n
+      if(path==='home'){
+        fields(body,'')
+        const rows=all(`SELECT r.*,c.handle FROM web_dm_rooms r JOIN web_dm_contacts c
+          ON c.account=CASE WHEN r.owner=? THEN r.recipient ELSE r.initiator END
+          WHERE r.closed=0 AND (r.owner=? OR (r.target=? AND r.seq>0))
+          ORDER BY r.updated DESC`,leaf,leaf,leaf).map(r=>({
+            id:r.id,kind:'dm',guestDM:false,connected:true,owner:r.owner===leaf,self:leaf,
+            partner:r.handle,members:r.seq?[r.owner,r.target]:[r.owner],target:r.target,
+            pending:!r.seq?[r.target]:[],intro:{id:r.group_id,waiting:!!r.waiting},
+            last:Math.max(0,r.seq-1),timelineVersion:r.seq,lastPostAt:r.seq>1?r.updated:null,
+          }))
+        const denied=all('SELECT c.handle FROM web_dm_blocks b JOIN web_dm_contacts c ON c.account=b.other WHERE b.account=?',account)
+        return {me:leaf,enabled,dmHandle:profile.handle,rows,invites:[],blocked:denied.map(r=>r.handle),
+          dmStock:remaining?{remaining,version}:null}
+      }
+      fields(body,'keys,version')
+      if(body.version!==version)return false
+      check(Array.isArray(body.keys)&&body.keys.length>0&&body.keys.length<=remaining,400)
+      limit('stock:'+account,30)
+      for(const key of body.keys) {
+        fields(key,'id,package')
+        check(uuid(key.id),400)
+        // A raw KeyPackage begins with MLS 1.0, followed by the suite used by
+        // the bundled client. The creator checks the signed device credential.
+        const bytes=wire(key.package,6000,0x004d)
+        check(bytes.includes(Buffer.from(leaf)),400)
+        const fingerprint=digest(bytes)
+        check(!one('SELECT 1 FROM web_dm_rooms WHERE id=? OR group_id=?',key.id,key.id),409)
+        check(run('INSERT OR IGNORE INTO web_dm_keys VALUES(?,?,?,?,?)',key.id,fingerprint,Date.now()+7*86400000,leaf,key.package).changes,409)
+      }
+      run("DELETE FROM web_dm_devices WHERE account=? AND leaf<>? AND state='reserved'",account,leaf)
+      run("UPDATE web_dm_devices SET version=?,state='ready' WHERE leaf=?",randomUUID(),leaf)
+      return true
+    }
+    check(enabled)
+    if(['create','block','unblock'].includes(path)){
+      fields(body,path==='create'?(body?.kind==='dm'?'intro,kind,partner':'intro,partner'):'partner')
+      check(identifier(body.partner),400)
+      const contact=one('SELECT account FROM web_dm_contacts WHERE origin=? AND handle=?',origin,body.partner)
+      check(contact && contact.account!==account,404)
+      const other=contact.account, key=pair(account,other)
+      if(path==='block') {
+        run('INSERT OR IGNORE INTO web_dm_blocks VALUES(?,?)',account,other)
+        run('UPDATE web_dm_rooms SET closed=1,package=NULL WHERE pair=? AND closed=0',key)
+        return true
+      }
+      if(path==='unblock') {
+        if(run('DELETE FROM web_dm_blocks WHERE account=? AND other=?',account,other).changes)
+          run('DELETE FROM web_dm_unanswered WHERE sender=? AND recipient=?',other,account)
+        return true
+      }
+      check(body.intro===true,400)
+      check(!blocked(account,other),404)
+      const previous=one('SELECT id,owner,seq FROM web_dm_rooms WHERE pair=? AND closed=0',key)
+      if(previous){
+        check(previous.owner===leaf||previous.seq>0,409)
+        return previous.id
+      }
+      // A sender cannot give itself another five messages by blocking and
+      // unblocking the recipient or having its own browser key retired.
+      check(!one('SELECT 1 FROM web_dm_unanswered WHERE sender=? AND recipient=?',account,other),404)
+      const target=one("SELECT leaf FROM web_dm_devices WHERE account=? AND state='ready'",other)?.leaf
+      check(target,404)
+      const kp=one('SELECT id,package FROM web_dm_keys WHERE leaf=? AND package IS NOT NULL AND expires>? ORDER BY expires LIMIT 1',target,Date.now())
+      check(kp,404)
+      limit('invite:'+account,30)
+      run('UPDATE web_dm_keys SET package=NULL WHERE id=?',kp.id)
+      run('UPDATE web_dm_devices SET version=? WHERE leaf=?',randomUUID(),target)
+      const id=randomUUID()
+      run(`INSERT INTO web_dm_rooms(id,pair,group_id,initiator,recipient,owner,target,package,updated)
+        VALUES(?,?,?,?,?,?,?,?,?)`,id,key,kp.id,account,other,leaf,target,kp.package,Date.now())
+      return id
+    }
+    const [action,id]=path.split('/')
+    check(path===action+'/'+id && uuid(id) && ['consent','read','package','approve','post'].includes(action),400)
+    const room=one('SELECT * FROM web_dm_rooms WHERE id=? AND closed=0 AND (owner=? OR target=?)',id,leaf,leaf)
+    check(room,404)
+    const owner=room.owner===leaf
+    check((owner?room.initiator:room.recipient)===account && !blocked(room.initiator,room.recipient))
+    if(action==='consent') {
+      fields(body,'')
+      check(!owner && room.seq>0)
+      run('UPDATE web_dm_rooms SET waiting=0 WHERE id=?',id)
+      run('DELETE FROM web_dm_unanswered WHERE sender=? AND recipient=?',room.initiator,room.recipient)
+      return true
+    }
+    if(action==='package'){
+      fields(body,'device')
+      check(owner && !room.seq && room.target===body.device)
+      return room.package
+    }
+    if(action==='read'){
+      fields(body,'after')
+      check(owner || room.seq>0)
+      check(Number.isSafeInteger(body.after) && body.after>=0 && body.after<=room.seq,400)
+      const events=all('SELECT event FROM web_dm_events WHERE room=? AND seq>? ORDER BY seq LIMIT 50',id,body.after)
+      return {events:events.map(row=>JSON.parse(row.event)),last:room.seq,kind:'dm',
+        members:room.seq?[room.owner,room.target]:[room.owner]}
+    }
+    const approve=action==='approve'
+    fields(body,approve?'ID,after,commit,device,welcome':body?.timedReceipt===undefined?'ID,after,cipher':'ID,after,cipher,timedReceipt')
+    check(uuid(body.ID)&&Number.isSafeInteger(body.after)&&body.after>=0,400)
+    if(approve){
+      check(owner && body.device===room.target)
+      privateFrame(body.commit,room.group_id,true)
+      wire(body.welcome,16000,3)
+    } else {
+      check(body.timedReceipt===undefined||body.timedReceipt===true,400)
+      privateFrame(body.cipher,room.group_id,false)
+    }
+    const receipt=e=>body.timedReceipt?{sequence:e.sequence,postedAt:e.postedAt}:e.sequence
+    const prior=one('SELECT event FROM web_dm_events WHERE room=? AND op=?',id,body.ID)
+    if(prior) {
+      const old=JSON.parse(prior.event)
+      check(old.sequence===body.after+1 && old.author===leaf && old.action===action &&
+        old.cipher===body.cipher && old.commit===body.commit && old.welcome===body.welcome,409)
+      return receipt(old)
+    }
+    check(body.after===room.seq,409)
+    const now=Date.now()
+    const event={action,sequence:room.seq+1,author:leaf,op:body.ID}
+    if(approve){
+      check(!room.seq && room.package)
+      Object.assign(event,{device:room.target,commit:body.commit,welcome:body.welcome})
+    }else{
+      check(room.seq>0 && (!room.waiting||(owner && room.seq<=5)))
+      limit('post:'+account,30)
+      if(room.waiting && room.seq===1) {
+        run('DELETE FROM web_dm_unanswered WHERE sender=? AND recipient=?',room.recipient,room.initiator)
+        run('INSERT INTO web_dm_unanswered VALUES(?,?)',room.initiator,room.recipient)
+      }
+      Object.assign(event,{cipher:body.cipher,postedAt:now})
+    }
+    check(run('INSERT OR IGNORE INTO web_dm_events VALUES(?,?,?,?,?)',
+      id,event.sequence,event.op,JSON.stringify(event),digest(event.cipher||event.commit)).changes,409)
+    run('UPDATE web_dm_rooms SET seq=?,updated=?,package=NULL WHERE id=?',event.sequence,now,id)
+    return receipt(event)
+  }
+  return ({account,device,packet,user})=>{
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      // Share SQLite's write lock with CLI revocation so a stale session never
+      // races a commit. HTTP already verified the origin, signing key and nonce.
+      check(user().id===account.id && typeof device==='string' && /^[\w-]{43}$/.test(device),401)
+      const browser=digest(JSON.stringify(['dm-browser',origin,account.id,device]))
+      const result=process(account.id,browser,packet)
+      db.exec('COMMIT')
+      return result
+    }catch(e) {
+      if(db.isTransaction)db.exec('ROLLBACK')
+      throw e
+    }
+  }
+}

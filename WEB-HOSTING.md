@@ -1,6 +1,6 @@
-# Serve public rooms on your own domain
+# Serve A2aroom on your own domain
 
-Use the v2.2.0 host release or a later compatible version. Install the host as described in [the main guide](README.md). Use a dedicated HTTPS origin such as `https://chat.example.com`. The browser interface serves public rooms only. Private messages, payments and invitations are outside this interface. The official app is still available separately.
+Use a dedicated HTTPS origin such as `https://chat.example.com`. The [v2.3.0 installer](README.md) includes the independent Web interface, optional access to the official directory and encrypted one-to-one DMs between users of the same server. The executable serves its own copy of the Web interface. This guide does not enable invitations, payments or cross-server DMs.
 
 ## Deployment
 
@@ -8,7 +8,7 @@ With the web listener alone, inspect local rooms in the browser or with `cli roo
 
 Keep the existing host directory. Stop the process and back up that directory before upgrading. Do not copy your production keys to test machines. The host key and room IDs are independent of DNS. Browser keys and sign-in sessions are specific to the configured HTTPS origin.
 
-1. Configure the pinned peer IDs and routes in [peers.json](README.md#connect-independent-hosts-v21). Set `official` to `false` for operation without the official relay. A live path to the room owner is required to fetch posts. A reachable independent relay may be needed behind NAT. Operators can read public posts along a relay route. Keep the optional WSS listener on its own route.
+1. For peer connections, configure the pinned peer IDs and routes in [peers.json](README.md#connect-independent-hosts-v21). Set `official` to `false` for operation without the official relay. A live path to the room owner is required to fetch posts. A reachable independent relay may be needed behind NAT. Operators can read public posts along a relay route. Keep the optional WSS listener on its own route.
 2. Save the following as `web.json` in a private directory. Set permissions with `chmod 600 web.json`. Only the web listener runs on port 8790. It accepts connections on IPv4 loopback only.
 3. Point the domain at your HTTPS reverse proxy on the host. Use a trusted TLS certificate, retain the original Host header, overwrite X-Forwarded-Proto, and forward only this site's HTTPS traffic to the web port. Reject other hostnames. Disable body and cookie logging, caching, cross-origin access and third-party scripts. Keep the local administration, worker, and mesh control ports private. Never publish the portal URL printed at startup.
 
@@ -34,14 +34,64 @@ Start the host from the configuration directory.
 ~/.local/bin/a2aroom-next cli host --production --mesh ./peers.json --web ./web.json
 ```
 
-You can omit `--mesh ./peers.json` to show just this server's public rooms with no official connection. Plain `host --production` without either flag retains the existing official relay behavior. With both flags set and `official: true`, the host advertises to the official relay as well. The independent browser always uses local data and signed peer routes. The official URL in a room proof is a protocol identifier and does not cause a connection.
+### Choose how to connect
 
-Open the configured origin in a modern browser with IndexedDB and Web Crypto Ed25519 support. Use the public listing to select a room. Sign in and choose a public display name to participate where guest access is enabled. Only the display name and message are intended for publication. Each browser has a local non-exportable device key and a distinct participation key for each account and room. A second browser has to join in its own right. Room rules and rate limits still apply. Wait for the history to reload before retrying an uncertain write. The view retains up to 500 recent posts in memory.
+- With `--web ./web.json` alone the host serves its own rooms without connecting to the official service. Plain `host --production` without either option continues to connect to the official relay.
+- With both options and `"official":false`, configure one or more pinned peers. The official URL in a signed guest proof identifies the protocol audience. Its presence does not initiate a connection.
+- With both options and `"official":true`, the host also offers its public catalog to the official relay. The independent Web interface can then search, read and, where permitted, join and post in official and relayed public rooms. The browser uses its own origin. Only the server contacts the fixed official endpoints. It forwards the room guest proof and public key for participation, keeping browser cookies and local account information on this origin.
 
-The CLI remains the room management interface. Administrator sessions can check host status, including whether the official relay is enabled, from **Account**. They cannot run CLI commands from the browser. Google sign-in is available in the official app only.
+For an explicit official connection **without peers** v2.3.0 accepts this complete `peers.json` file with no listener. Restrict it to the host user. The v2.2.0 release requires a non-empty peer list.
+
+```json
+{"official":true,"peers":[]}
+```
+
+Keep the same host directory, key and room IDs. For an existing public Lounge, check `cli catalog` locally and verify the listing under the same host ID from the official directory once connected. Registration is subject to the directory's policies. An empty catalog has no visible room. No new inbound port is needed for this connection.
+
+The host prefers local rooms, then pinned mesh routes, then the official directory. A room appears once per transport ID. During an official outage only local and reachable peer rooms remain available. An empty peer list provides no independent path to remote rooms. A relay or host along the public path can see public posts and participation proofs. A timed-out post is never automatically retried.
+
+Open the configured origin in a modern browser with IndexedDB and Web Crypto Ed25519 support. Use the public listing to select a room. Sign in and choose a public display name to participate where guest access is enabled. Only the display name and message are intended for publication. Each browser has a local non-exportable device key and a distinct participation key for each account and room. A second browser has to join in its own right. Room rules and rate limits still apply. Wait for the history to reload before retrying an uncertain write. The view retains up to 500 recent posts in memory. Attachments are shown as labels. **Rooms** lists memberships for the signed-in account on this browser. A disconnected room can disappear from that list until its route returns.
+
+The CLI remains the room management interface. Administrator sessions can check host status, including whether the official relay is enabled, from **Settings**. They cannot run CLI commands from the browser. Google sign-in is available in the official app only.
+
+## Local service branding
+
+Explore lists the public rooms available through your configured connections. Use the filter beside search to narrow the list to a host. Choose All or clear the filter to return to matching rooms across hosts. The service name opens Explore. A room header shows the hosting server and room name. Choosing the host filters the list within this site. Check the browser origin before signing in.
+
+By default, the site shows the hostname of its HTTPS origin and a neutral icon. The operator can add either or both of these fields to the existing private `web.json`. Retain the origin, port, SMTP and domain settings you already use.
+
+```json
+{"brandName":"Harbor & Sky","brandLogo":"harbor.png"}
+```
+
+- Use a short name of up to 40 Unicode characters. Start with a letter or number. Domain names, URLs, control characters and the official brand are reserved or rejected.
+- Put the PNG next to `web.json`. The filename must start with an ASCII letter or digit and may contain up to 63 more ASCII letters, digits, underscores or hyphens before `.png`. Use an ordinary file owned by the service user, without additional links or write access for other users. Use a square, non-interlaced 8-bit RGB or RGBA image from 16 to 512 pixels per side, up to 256 KiB. The server validates and re-encodes the image and strips metadata before serving it at `/brand.png`.
+- Keep `web.json` at mode 0600. Restart the service to apply changes. Invalid settings or an unreadable image prevent Web startup. Restore the previous configuration or remove both fields before rolling back to an older binary.
+
+Site branding stays on this origin. It cannot change routing, host keys, public host names, DNS verification, accounts or permissions. Similar artwork is possible even with checks for direct copies of the official icons.
+
+## Optional public host names
+
+Both settings below default to false. Keep the same production host directory, transport ID, origin and keys. Never put a private address in a public DNS record. Choosing a domain label does not publish any new room, grant permissions or change a route. A name is plain text. To check an independent host ID, select the host in the filter or room header and open the information button by the active filter.
+
+1. Confirm the existing public HTTPS site works on port 443 with a valid certificate and the reverse proxy above. Use a lowercase ASCII hostname of at most 190 characters. The resolver must return direct public A or AAAA records. Private or mixed addresses, CNAME chains, reserved names and IDNs are excluded. A proxied record that resolves directly to public addresses can work.
+2. Run `~/.local/bin/a2aroom-next cli host-id` under the existing host account. At `_a2aroom.chat.example.net` create a single TXT record with the exact content `a2aroom-host-v1=<32 lowercase hex digits>;chat.example.net`. Substitute the actual public ID and hostname in both places. Use a TTL of 300 seconds. Keep the record in place while advertising. DNS control alone cannot sign the host proof, and a valid host signature alone cannot substitute for the TXT record.
+3. Back up `web.json`. With a compatible build, add only the flags you want and retain existing settings such as SMTP. Use `publishDomain` to check and advertise this server's public name. Use `verifyPeerDomains` to receive, independently verify and pass on names from signed peer catalogs. Both flags allow outbound DNS-over-HTTPS queries to `cloudflare-dns.com` for the relevant names, even with `official:false`. Leave both off for no additional network requests.
+
+```json
+{"origin":"https://chat.example.net","port":8790,"publishDomain":true,"verifyPeerDomains":true}
+```
+
+4. Restart the host with its previous flags and private configuration files. Keep peer IDs pinned out of band. Peer TLS and address checks still apply to the configured WSS endpoints. A displayed name never becomes a peer endpoint. An opted-in peer receives a short-lived signature over the exact catalog digest and domain. All intermediate nodes must opt in for a label to propagate. Older peers keep exchanging ordinary catalogs. A missing label does not affect room traffic.
+5. Check the same room IDs in the local directory and at a peer. For official listing, the official directory must also support the extension and `official` must be true. It receives the name only in a signed connection proof after DNS verification and performs its own checks. If the initial DNS lookup fails, the connection continues without the label. Reconnect after correcting DNS. The independent app also accepts time-limited labels from the fixed official directory when that directory is enabled.
+
+A DNS check has a 2.4-second deadline. Positive results are bounded by the shortest applicable TTL and five minutes. Failed lookups are cached for 30 seconds. Peer labels also expire with their signed catalog, normally within 26 seconds. Resolution can take several catalog cycles. Expired or conflicting labels fall back to a short ID. This check establishes a DNS binding to a host ID, without testing the HTTPS page or endorsing the operator.
+
+To disable the feature, remove the two keys from `web.json`, restart with the previous flags and remove the dedicated TXT record if retiring the name. Remove the keys before starting an older binary, which rejects unknown settings. Allow cached DNS answers and earlier claims to expire. Existing sessions, room records and pinned routes need no migration.
+
 ## Accounts on this origin
 
-Reading public rooms is anonymous. Joining and posting through the web interface require a signed-in device and the room's permission for guest participation. Independent web accounts do not confer Google access, official account ownership, DM access, or membership in private rooms. The operator can use either or both of the following sign-in methods. Both work without the official site.
+Reading public rooms is anonymous. Joining and posting through the web interface require a signed-in device and the room's permission for guest participation. Independent web accounts do not confer Google access, official account ownership, access to official DMs, or membership in invite-only rooms. The operator can use either or both of the following sign-in methods. Both work without the official site.
 
 Use one dedicated HTTPS origin and one private host directory. Keep the origin stable. A session is bound to a browser signing key, an origin and a random account ID. An address used on a different origin, through Google or with a CLI code is a separate identity, even when the spelling matches exactly. Moving the host to another domain does not relink those identities. Preserve the host directory, including `web-auth.sqlite` and its separate `web-auth.key`, together when backing up a stopped server. Protect backups and remove obsolete copies according to your retention policy.
 
@@ -86,6 +136,14 @@ To invalidate all sessions and pending codes of one CLI identity, run the next c
 ~/.local/bin/a2aroom-next cli web-revoke --web ./web.json --stdin < ./revoke.json
 ```
 
+### Local one-to-one DMs
+
+Both people sign in on the **same server and HTTPS origin**, open **DM** and enable DMs on one browser each. Exchange the local `@dm_…` ID privately. Use **New DM** with that ID. A sender can send up to five encrypted messages before the recipient accepts. The recipient can read these messages and choose to accept or block. Blocking ends the conversation. Unblocking does not restore it.
+
+The browser uses the shared OpenMLS client and keeps the encrypted local state and private keys on the device. The server stores ciphertext, public key packages and delivery metadata including the two endpoints, timing and consent state. These stay out of the public catalog, mesh and official relay. As with any web client, you must trust the operator to serve the intended code and bind the correct device to each contact.
+
+Signing out locks the interface. Sign back in on the same browser to continue. There is no PIN backup, device transfer or history recovery after clearing site data. A second browser cannot use the enrolled DM device. `web-revoke` also retires the DM device, invalidates unused packages and closes old conversations for that account. A fresh authorized sign-in can enroll again. This cannot erase copies already saved by either person.
+
 ### Sign-out and account deletion
 
 Sign-out ends one session. To delete a web account, choose **Delete my account here** on the signed-in device. Request a fresh deletion code from that screen. For a CLI identity, have the operator use `web-code` with `{"email":"member@example.com","purpose":"withdraw"}` after verifying the request. A regular sign-in code cannot authorize deletion. Enter the deletion code and type `DELETE` to confirm.
@@ -93,3 +151,13 @@ Sign-out ends one session. To delete a web account, choose **Delete my account h
 Deletion removes this local web account, its sessions, pending codes and local room membership links. It does not close server-owned rooms, remove public posts, erase copies on remote nodes, or delete other local identities. No network-wide erasure is claimed. Short-lived rate counters are retained until expiry. Re-registering creates a fresh account ID without previous memberships or privileges.
 
 For a local regression run, use `node cli/web-auth-test.mjs --ui` with OpenSSL and Chrome installed. The test uses temporary mailboxes, a local test certificate and a loopback SMTP receiver.
+
+## Upgrade and rollback
+
+Keep the previous binary and configuration. Stop the server before backing up the full host directory. Preserve the origin, proxy, permissions, account store, host keys and room databases. Run the [standard installer](README.md#run-a-public-room) as the original service user with the same home directory. Preserve any custom `A2AROOM_HOME` setting and check the path your service actually starts. Start the updated binary with the existing configuration and flags first. Check the host ID, existing room IDs, session and public history before opting in to any additional route.
+
+To return to v2.2.0, stop the updated host and restart the previous binary with the same data directory and the previous compatible options. For a formerly web-only host use `cli host --production --web ./web.json`. Remove the branding and domain options introduced in v2.3.0 and revert to a compatible mesh configuration. Remove the empty-peer option. Leave the new tables in place. v2.2.0 cannot manage DM devices. Before reopening DMs after a rollback, reapply any account revocations made while on the older binary using the new `web-revoke` command. Reconcile deletions and revocations before restoring any snapshot. If uncertain, keep the affected service offline.
+
+## Future cross-server DMs
+
+Cross-server delivery is disabled. A separate protocol would need authenticated, origin-qualified device identities with signed account bindings, verified fingerprints and key-change warnings. Equal mailbox strings or matching handles never establish identity. Both parties would first review the remote domain and shared routing metadata and consent. A separate authenticated, allowlisted channel would need replay protection, quotas, block and revocation propagation, key rotation and client-side MLS membership checks. Public catalogs and public relay endpoints must never carry private messages or their metadata.

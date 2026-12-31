@@ -6,6 +6,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { createHash, randomUUID } from 'node:crypto'
 import { local } from './link.mjs'
+import { claimName, checkName } from './web-domains.mjs'
 import { startWire } from './peer-wire.mjs'
 
 const hostID = /^[a-f0-9]{32}$/
@@ -26,7 +27,7 @@ export function readConfig(path) {
   const cfg = JSON.parse(readFileSync(path, 'utf8'))
   requireValid(exact(cfg,'listen,official,peers') || exact(cfg,'official,peers'))
   requireValid(typeof cfg.official === 'boolean' && Array.isArray(cfg.peers) &&
-    cfg.peers.length > 0 && cfg.peers.length <= 8 && cfg.peers.every(p =>
+    (cfg.peers.length > 0 || (cfg.official === true && !Object.hasOwn(cfg,'listen'))) && cfg.peers.length <= 8 && cfg.peers.every(p =>
       (exact(p,'host') && cfg.listen != null) || (exact(p,'host,url') && typeof p.url === 'string')))
   return cfg
 }
@@ -76,7 +77,7 @@ function page(result,after) {
 
 export function routing({db,identity,call,log}) {
   const self=identity.host
-  const links=new Map(), records=new Map(), pending=new Map()
+  const links=new Map(), records=new Map(), pending=new Map(), queues=new Map()
   let snapshot, writing=false, stopped=false
   db.exec(`CREATE TABLE IF NOT EXISTS clocks(id TEXT PRIMARY KEY, seq INTEGER, hash TEXT, until INTEGER);
     CREATE TABLE IF NOT EXISTS requests(nonce TEXT PRIMARY KEY, until INTEGER)`)
@@ -90,8 +91,40 @@ export function routing({db,identity,call,log}) {
     db.prepare('DELETE FROM clocks WHERE until<? AND id!=?').run(now,self)
     db.prepare('DELETE FROM requests WHERE until<?').run(now)
   }
-  function offer(link, token, path) {
-    if(path.length<=4 && !path.includes(link.host)) link.send(JSON.stringify({token,path}))
+  // Cap catalog bursts on opted-in links. Two frames per advertisement,
+  // one pending entry per origin. Leave the original v1 fast path untouched.
+  function offer(link, record, path) {
+    if(path.length>4 || path.includes(link.host)) return
+    if(!link.domainV1) return link.send(JSON.stringify({token:record.token,path}))
+    const q=queues.get(link)
+    const from=record===snapshot ? self : record.from
+    q.waiting.add(from)
+    if(q.timer) return
+    // A brief coalescing window lets a cached proof finish. Never wait for
+    // DNS or send a second copy of a snapshot when its label arrives later.
+    if(record.checking) q.timer=setTimeout(flush,25,link,q)
+    else flush(link,q)
+  }
+  function flush(link,q) {
+    q.timer=null
+    if(stopped || links.get(link.host)!==link) return
+    const now=Date.now()
+    if(now>=q.reset) { q.remaining=24; q.reset=now+500 }
+    for(const host of q.waiting) {
+      if(!q.remaining) {
+        q.timer=setTimeout(flush,q.reset-now,link,q)
+        break
+      }
+      q.waiting.delete(host)
+      const own=host===self
+      const record=own ? snapshot : records.get(host)
+      const route=own ? active(snapshot?.msg) && [] : best(record)
+      if(!route || route.length>=4 || route.includes(link.host)) continue
+      const label=record.label
+      const claim=label?.binding.until>now ? label.claim : undefined
+      link.send(JSON.stringify({token:record.token,path:[...route,self],claim}))
+      q.remaining--
+    }
   }
   async function announce() {
     if(stopped || writing) return
@@ -103,23 +136,28 @@ export function routing({db,identity,call,log}) {
       const msg={kind:'catalog',from:self,seq:(get(self)?.seq||0)+1,at:Date.now(),rooms}
       validateSnapshot(msg)
       const token=await identity.sign(msg)
+      const hash=digest(token)
+      const label=rooms.length ? await claimName(identity,hash).catch(()=>undefined) : undefined
       if(stopped) return
-      store(msg,digest(token))
-      snapshot={msg,token}
-      for(const link of links.values()) offer(link,token,[self])
+      store(msg,hash)
+      snapshot={msg,token,label}
+      for(const link of links.values()) offer(link,snapshot,[self])
     } finally {writing=false}
   }
   function onUp(link) {
     links.set(link.host,link)
-    if(active(snapshot?.msg)) offer(link,snapshot.token,[self])
+    if(link.domainV1) queues.set(link,{waiting:new Set(),reset:0})
+    if(active(snapshot?.msg)) offer(link,snapshot,[self])
     for(const r of records.values()) {
       const route=best(r)
-      if(route) offer(link,r.token,[...route,self])
+      if(route) offer(link,r,[...route,self])
     }
   }
   function onDown(link) {
     if(links.get(link.host)!==link) return
     links.delete(link.host)
+    clearTimeout(queues.get(link)?.timer)
+    queues.delete(link)
     for(const r of records.values()) r.paths.delete(link.host)
     for(const [id,p] of pending) if(p.next===link || p.prev===link) p.finish(503)
   }
@@ -128,15 +166,28 @@ export function routing({db,identity,call,log}) {
     return [...r.paths.values()].filter(path=>links.has(path.at(-1)))
       .sort((a,b)=>a.length-b.length || a.at(-1).localeCompare(b.at(-1)))[0]
   }
-  function list() {
+  function list(labels=false) {
     const rows=[]
     for (const r of [snapshot?.msg,...records.values()]) {
       if(r?.from===self ? !active(r) : !best(r)) continue
-      for (const room of r.rooms) rows.push({...room,kind:'public',source:'mesh'})
+      const binding=r.label?.binding
+      const until=Math.min(r.at+lifetime,binding?.until)
+      for (const room of r.rooms) rows.push({...room,kind:'public',source:'mesh',
+        ...(labels && until>Date.now() && {domain:binding.name,domainUntil:until})})
     }
     return rows
   }
-  function accept(link,token,path,msg) {
+  // Validate optional metadata off the critical path. The catalog passes
+  // unchanged immediately, even during a DNS outage or with a bad claim.
+  function annotate(record,hash,claim) {
+    if(!claim || !identity.domains?.peer || !record?.rooms.length || record.checking || record.label) return
+    record.checking=true
+    checkName(identity,record.from,hash,claim).then(label=>{
+      if(!label || stopped || records.get(record.from)!==record) return
+      if(best(record)) record.label=label
+    }).catch(()=>{}).finally(()=>{record.checking=false})
+  }
+  function accept(link,token,path,msg,claim) {
     validateSnapshot(msg)
     requireValid(validPath(path) && path[0]===msg.from && path.at(-1)===link.host &&
       !path.includes(self))
@@ -148,6 +199,7 @@ export function routing({db,identity,call,log}) {
       // or repopulate a cache after restart.
       const r=records.get(msg.from)
       if(r && !r.paths.has(link.host)) r.paths.set(link.host,path)
+      if(active(r)) annotate(r,hash,claim)
       return
     }
     if(!prior && db.prepare('SELECT count(*) AS n FROM clocks').get().n>=129) return
@@ -155,10 +207,12 @@ export function routing({db,identity,call,log}) {
     const old=records.get(msg.from)
     const paths=new Map([[link.host,path]])
     // Other routes must have carried this exact snapshot to be used.
-    records.set(msg.from,{...msg,token,paths})
+    const record={...msg,token,paths}
+    records.set(msg.from,record)
     if(!old || old.rooms.length!==msg.rooms.length)
       log('catalog '+msg.from+' rooms '+msg.rooms.length+' hops '+path.length)
-    for(const neighbor of links.values()) offer(neighbor,token,[...path,self])
+    annotate(record,hash,claim)
+    for(const neighbor of links.values()) offer(neighbor,record,[...path,self])
   }
   function track(msg, token, next, prev, receive) {
     const finish=(status,value)=>{
@@ -218,14 +272,14 @@ export function routing({db,identity,call,log}) {
   }
   async function onData(link,raw) {
     const envelope=JSON.parse(raw)
-    const ad=exact(envelope,'path,token')
+    const ad=exact(envelope,'path,token') || exact(envelope,'claim,path,token')
     requireValid(ad || exact(envelope,'from,token'))
     const from=ad?envelope.path?.[0]:envelope.from
     requireValid(validHost(from) && from!==self)
     const {token}=envelope
     const msg=await identity.verify(token,from)
     if(stopped || links.get(link.host)!==link) return
-    if(ad) return accept(link,token,envelope.path,msg)
+    if(ad) return accept(link,token,envelope.path,msg,envelope.claim)
     if(msg.kind==='request') return dispatch(link,token,msg)
     requireValid(msg.kind==='result' && exact(msg,'from,hash,id,kind,status,value'))
     const p=pending.get(msg.id)
@@ -238,6 +292,7 @@ export function routing({db,identity,call,log}) {
   }
   return {onData,onUp,onDown,announce,list,request,stop(){
     stopped=true
+    for (const q of queues.values()) clearTimeout(q.timer)
     for (const p of pending.values()) p.finish(503)
   }}
 }
@@ -246,7 +301,11 @@ export function routing({db,identity,call,log}) {
 export async function startMesh({root,identity,h,config}) {
   const log=s=>console.error('CLI mesh '+s)
   const db=new DatabaseSync(root+'/peer-v1.sqlite')
-  const routes=routing({db,identity,call:(...args)=>local(h,...args),log})
+  const routes=routing({db,identity,call:async(action,...args)=>{
+    const value=await local(h,action,...args)
+    if(action==='join'||action==='post')h.catalogChanged?.()
+    return value
+  },log})
   let wire,timer
   const server=createServer({maxHeaderSize:4096,requestTimeout:10000},async(req,res)=>{
     const end=(status,value)=>{
@@ -259,7 +318,7 @@ export async function startMesh({root,identity,h,config}) {
       let raw=''
       for await (const data of req) raw+=data
       const {room,action,data}=JSON.parse(raw)
-      if(action==='catalog') return end(200,routes.list())
+      if(action==='catalog') return end(200,routes.list(data?.labels===true))
       const result=await routes.request(room,action,data)
       end(result.status,result.value)
     } catch {end(400)}

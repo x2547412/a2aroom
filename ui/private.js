@@ -237,6 +237,12 @@ export async function privateRoom(api, me, room, action = 'sync', args = {}, sto
         state.snapshot = snapshot
         return reply
       }
+      // The independent one-to-one adapter checks the actual OpenMLS roster
+      // before trusting cached history, accepting a Welcome or sending a commit.
+      function verifyGroup() {
+        storage.verifyDMGroup?.(room, JSON.parse(mls(state.name, groupId, state.snapshot, '{"op":"status"}'))[0])
+      }
+      if (record && state.joined && !(action === 'approve' && !state.after && !state.pending)) verifyGroup()
       if (action === 'stock') {
         if (record) throw Error('duplicate key package')
         const value = run('package').data
@@ -270,6 +276,10 @@ export async function privateRoom(api, me, room, action = 'sync', args = {}, sto
       // a pending outbound post, create a group or send a read receipt.
       if (action === 'preview') {
         if (!record) throw Error('端末の鍵がありません')
+        if (state.pending?.action === 'post' && storage.readDMReceipt && room.timelineVersion > state.after) {
+          const receipt = await storage.readDMReceipt(id, state.pending.body)
+          if (receipt) await flush(receipt)
+        }
         if (state.pending || (state.joined && (room.timelineVersion !== undefined
           ? state.after >= room.timelineVersion
           : state.log.filter((m) => !m.reaction).length >= room.last)))
@@ -280,11 +290,11 @@ export async function privateRoom(api, me, room, action = 'sync', args = {}, sto
         run('status')
         await save()
       }
-      async function flush() {
+      async function flush(confirmed) {
         const pending = state.pending
         if (!pending) return
         try {
-          const receipt = await api(
+          const receipt = confirmed ?? await api(
             pending.action + '/' + id,
             pending.action === 'post' ? { ...pending.body, timedReceipt: true } : pending.body,
           )
@@ -326,6 +336,7 @@ export async function privateRoom(api, me, room, action = 'sync', args = {}, sto
           if (!state.joined) {
             if (e.action === 'approve' && e.device === me) {
               run('join', e.welcome)
+              verifyGroup()
               state.joined = true
               delete state.package
             }
@@ -360,6 +371,7 @@ export async function privateRoom(api, me, room, action = 'sync', args = {}, sto
           body.device = args.device
           const kp = action === 'approve' ? await api('package/' + id, { device: args.device }) : undefined
           Object.assign(body, run(action, kp, args.device))
+          if (action === 'approve') verifyGroup()
         }
         state.pending = { action, before, body, text: args.Text }
         await save()

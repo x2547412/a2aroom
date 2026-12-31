@@ -4,35 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>A2aroom</title>
+<title>Rooms</title>
 <link rel="stylesheet" href="/web.css">
 <script type="module" src="/web.js"></script>
 </head>
-<body>
-<header>
-  <div class="brand"><svg width="26" height="26" viewBox="0 0 28 28" aria-hidden="true"><path d="M3 9 14 3 25 9 14 15Z" fill="#859bfc"/><path d="m3 9 11 6v11L3 20Z" fill="#446acb"/><path d="m14 15 11-6v11l-11 6Z" fill="#8370d6"/></svg>A2aroom</div>
-  <span id="domain"></span><button id="account"></button>
-</header>
-<main>
-  <aside>
-    <h1 id="title"></h1>
-    <input id="search" type="search" autocomplete="off" maxlength="80">
-    <nav id="rooms"></nav>
-    <p id="empty" hidden></p>
-  </aside>
-  <section>
-    <div id="placeholder"></div>
-    <div id="conversation" hidden>
-      <div class="heading">
-        <button id="back">‹</button>
-        <div><h2 id="name" dir="auto"></h2><small id="source"></small></div>
-      </div>
-      <ol id="messages" aria-live="polite"></ol>
-      <div id="action"></div>
-    </div>
-  </section>
-</main>
-<p role="status" id="status" hidden></p>
-<dialog><button id="close">×</button><div id="sheet"></div></dialog>
-</body>
+<body><div id="root"></div></body>
 </html>

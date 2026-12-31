@@ -9,7 +9,13 @@ rt="$src/runtime"
 mkdir -p "$src/ui" "$rt/cli" "$rt/staging/realm/pkg" "$rt/ui/official"
 cp *.go go.mod go.sum "$src/"
 cp -R ui/official "$src/ui/"
-cp cli/web.html cli/web.css cli/web-browser.js "$rt/cli/"
+npm run build:host-web
+mkdir -p "$rt/cli/dist" "$rt/staging/fonts" "$rt/ui/official/icons"
+cp cli/web.html "$rt/cli/"
+cp cli/dist/web.js cli/dist/web.css "$rt/cli/dist/"
+cp staging/fonts/room-title.woff2 staging/fonts/OFL.txt "$rt/staging/fonts/"
+cp ui/official/default-avatar.webp "$rt/ui/official/"
+cp ui/official/icons/brand-motion.webp ui/official/icons/brand-mark.png ui/official/icons/favicon-32.png ui/official/icons/apple-touch-icon.png "$rt/ui/official/icons/"
 cp cli/portable.go.in "$src/portable.go"
 # Only the release launcher uses the embedded runtime.
 sed -e '/"path\/filepath"/d' -e '/entry := filepath.Join/c\

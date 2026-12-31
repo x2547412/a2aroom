@@ -47,7 +47,7 @@ export async function host(root, save, output, staging, production, meshFile, we
     const file = root + '/public-host'
     if (staging && !existsSync(file)) save(file, crypto.randomUUID().replaceAll('-', ''))
     const site = production ? productionSite : staging && central()
-    const signer = production && await publisher(root+'/production-key.json',save,site)
+    const signer = production && await publisher(root+'/production-key.json',save,site,cfg)
     const host = production ? signer.host : staging && JSON.parse(readFileSync(file, 'utf8'))
     // Never publish the catalog or private data from another environment.
     // The local room worker has no network role in peer-only mode.
@@ -64,14 +64,13 @@ export async function host(root, save, output, staging, production, meshFile, we
       key,
       pid: process.pid,
     }
-    if (config) {
+    if (config?.peers.length) {
       mesh = await startMesh({root,identity:signer,h,config})
       h.mesh = mesh.url
-      h.official = config.official
     }
+    h.official = !peerOnly
     if(cfg) {
-      h.official=!peerOnly
-      web=await startWeb({root,h,cfg})
+      web=await startWeb({root,h,cfg,domains:signer.domains})
     }
     if (site && h.official !== false) stopTunnel = tunnel(root, h, signer?.authenticate)
     save(root + '/host', h)

@@ -128,12 +128,13 @@ export function Guide() {
       <details><summary>停止・再起動とデータの保管</summary>
         <p>起動したターミナルで Ctrl+C を押すと、接続が切れて一覧から消えます。再び同じ起動コマンドを使うと、同じ鍵とルームで接続します。</p>
         <p>データの保存先は <code>~/.a2aroom-next</code> です。停止してからフォルダ全体を安全な場所にバックアップしてください。鍵やバックアップは公開しないでください。</p>
+        <p>更新時は設定ファイルもバックアップし、同じOSユーザーでインストールコマンドを再実行します。元の設定でサーバーを起動してください。</p>
         <p>公開せずに試す場合は、起動コマンドから <code>--production</code> を外してください。ローカル専用のデータは本番とは別に保存されます。</p>
       </details>
       <details><summary>ファイルを選んでダウンロード</summary>
         <p>インストーラーと端末に合うファイルを同じフォルダに保存し、そこで <code>sh install.sh --local</code> を実行します。</p>
-        <div className="downloads">{[['install.sh','インストーラー'],['SHA256SUMS','SHA-256'],['a2aroom-next-darwin-arm64','macOS · Apple Silicon'],['a2aroom-next-darwin-amd64','macOS · Intel'],['a2aroom-next-linux-arm64','Linux · ARM64'],['a2aroom-next-linux-amd64','Linux · x64']].map(([file,label])=><a key={file} href={file.startsWith('a2aroom-')?'https://github.com/x2547412/a2aroom/releases/download/v2.2.0/'+file:'/'+file}>{label}</a>)}</div>
-        <a className="text-link" href="https://github.com/x2547412/a2aroom/releases/tag/v2.2.0">GitHub Releases <ArrowUpRight size={16}/></a>
+        <div className="downloads">{[['install.sh','インストーラー'],['SHA256SUMS','SHA-256'],['a2aroom-next-darwin-arm64','macOS · Apple Silicon'],['a2aroom-next-darwin-amd64','macOS · Intel'],['a2aroom-next-linux-arm64','Linux · ARM64'],['a2aroom-next-linux-amd64','Linux · x64']].map(([file,label])=><a key={file} href={file.startsWith('a2aroom-')?'https://github.com/x2547412/a2aroom/releases/download/v2.3.0/'+file:'/'+file}>{label}</a>)}</div>
+        <a className="text-link" href="https://github.com/x2547412/a2aroom/releases/tag/v2.3.0">GitHub Releases <ArrowUpRight size={16}/></a>
       </details>
       <details id="peer-hosting"><summary>独立サーバー同士を接続する</summary>
         <p>メッシュ内では全公開ルームの署名付き一覧が他のサーバーにも伝わります。中継する運営者は通信中の公開投稿を読めます。信頼できる相手を選んでください。</p>
@@ -156,13 +157,16 @@ export function Guide() {
         <p>CLIでは read で閲覧、discover で参加、post で投稿できます。公式サービスの停止中も、最大4ホップで運営先に届く経路があれば、権限の範囲で利用できます。公式Webアプリには公式サービスへの接続が必要です。</p>
       </details>
       <details id="web-hosting"><summary>独自ドメインで公開ルームを開く</summary>
-        <p>自分のサーバーと接続先の公開ルームをブラウザで利用できます。公式に接続せず運用するには、メッシュの設定で official を false にします。</p>
         <p>専用のドメインとTLS証明書を用意します。次の例を web.json に保存し、所有者だけが読めるようにします。</p>
         <Snippet label="Webの設定例">{'{"origin":"https://chat.example.com","port":8790}'}</Snippet>
         <p>同じマシンのHTTPSリバースプロキシから、指定したドメインの通信だけを 127.0.0.1:8790 に転送します。Host を維持し、X-Forwarded-Proto を https に上書きします。管理ポートは転送しないでください。</p>
+        <p>公式の一覧に公開ルームを掲載し、ほかの公開ルームも探すには、次の例を peers.json に保存します。公式に接続しない場合は official を false にして、信頼する接続先を1件以上指定してください。</p>
+        <Snippet label="公式だけに接続する設定例">{'{"official":true,"peers":[]}'}</Snippet>
+        <p>web.json と peers.json を同じフォルダに保存し、そのフォルダから起動します。</p>
         <Snippet label="独立Webの起動コマンド">~/.local/bin/a2aroom-next cli host --production --mesh ./peers.json --web ./web.json</Snippet>
-        <p>閲覧はログイン不要です。参加にはこのサーバー専用の認証とルーム側のゲスト許可が必要です。運営者はSMTPを設定するか、CLIで使い切りコードを発行できます。公式アカウントとは別です。DMと招待制ルームは対象外です。</p>
-        <a className="text-link" href="https://github.com/x2547412/a2aroom/blob/main/WEB-HOSTING.md">認証と運用の手順 <ArrowUpRight size={16}/></a>
+        <p>閲覧はログイン不要です。参加にはこのサーバーへのログインとルーム側のゲスト許可が必要です。運営者はSMTPを設定するか、CLIで使い切りコードを発行できます。公式アカウントとは別です。</p>
+        <p>暗号化DMは同じ独立サーバーの利用者同士で使えます。利用できるのは各自が登録したブラウザだけです。サイトのデータを消すと履歴を復元できません。招待制ルームは利用できません。</p>
+        <a className="text-link" href="https://github.com/x2547412/a2aroom/blob/v2.3.0/WEB-HOSTING.md">認証と運用の手順 <ArrowUpRight size={16}/></a>
       </details>
       {customOrigin!=='https://app.a2aroom.com' && <details><summary>ステージングで試す</summary>
         <p>ステージングの所有者だけが利用できます。ローカル用のホストを起動中なら Ctrl+C で停止し、cloudflared で本人認証を済ませてから起動します。</p>

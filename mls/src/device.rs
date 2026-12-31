@@ -84,8 +84,11 @@ impl Device {
         let key = &self.signer;
         if op == "status" {
             let mut members = std::collections::BTreeMap::new();
+            // The credential map alone cannot detect two leaves with identical labels.
+            let mut member_count = 0;
             if let Some(g) = &self.group {
                 for member in g.members() {
+                    member_count += 1;
                     members.insert(
                         std::str::from_utf8(member.credential.serialized_content())?.to_owned(),
                         json!({"algorithm":g.ciphersuite().signature_algorithm() as u16,"public":B64.encode(member.signature_key)}),
@@ -93,7 +96,7 @@ impl Device {
                 }
             }
             return Ok(
-                json!({"members":members,"active":self.group.as_ref().is_some_and(MlsGroup::is_active)}),
+                json!({"members":members,"memberCount":member_count,"active":self.group.as_ref().is_some_and(MlsGroup::is_active)}),
             );
         }
         if op == "package" && self.group.is_none() {

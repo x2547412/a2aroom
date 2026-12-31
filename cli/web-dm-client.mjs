@@ -1,0 +1,207 @@
+// This adapter uses the same OpenMLS state machine as the official app. Only
+// authenticated same-origin /api/dm requests cross the independent web boundary.
+import { beginDM, prepareDMKey, privateRoom, replenishDM } from '../ui/private.js'
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+const leaf = /^w_[a-zA-Z0-9_-]{43}$/
+export const localHandle = /^@dm_[a-zA-Z0-9_-]{24}$/
+const accountStore = userId => 'independent-dm-mls:' + userId
+const lockEvent = 'independent-dm-lock'
+
+export function lockIndependentDM(userId) {
+  if (!userId) return
+  window.dispatchEvent(new CustomEvent(lockEvent, { detail: userId }))
+  if (typeof BroadcastChannel !== 'undefined') {
+    const channel = new BroadcastChannel(lockEvent)
+    channel.postMessage(userId)
+    channel.close()
+  }
+}
+
+export function watchLock(userId, lock) {
+  const channel = typeof BroadcastChannel !== 'undefined' && new BroadcastChannel(lockEvent)
+  const local = event => { if (event.detail === userId) lock() }
+  if (channel) channel.onmessage = event => { if (event.data === userId) lock() }
+  window.addEventListener(lockEvent, local)
+  return () => {
+    if (channel) channel.close()
+    window.removeEventListener(lockEvent, local)
+  }
+}
+
+// Logout retains encrypted local MLS state so the same device can come back.
+// Account deletion must erase this browser's store, including unspent packages.
+export async function eraseIndependentDM(userId) {
+  if (!UUID.test(userId)) throw Error('400')
+  lockIndependentDM(userId)
+  await new Promise((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(accountStore(userId))
+    request.onsuccess = () => resolve()
+    request.onerror = () => reject(request.error)
+    request.onblocked = () => reject(Error('409'))
+  })
+}
+
+function check(condition) {
+  if (!condition) throw Error('403')
+}
+
+function validate(home) {
+  check(leaf.test(home.me) && typeof home.enabled === 'boolean' && localHandle.test(home.dmHandle) &&
+    Array.isArray(home.rows) && (home.enabled || home.rows.length === 0) &&
+    Array.isArray(home.blocked) && home.blocked.every(handle => localHandle.test(handle)))
+  const partners = new Set()
+  for (const row of home.rows) {
+    check(UUID.test(row.id) && UUID.test(row.intro?.id) && row.kind === 'dm' &&
+      localHandle.test(row.partner) && row.partner !== home.dmHandle &&
+      !partners.has(row.partner) && !home.blocked.includes(row.partner) && !row.closed &&
+      row.self === home.me && leaf.test(row.target) && typeof row.owner === 'boolean' &&
+      typeof row.intro.waiting === 'boolean' && Number.isSafeInteger(row.timelineVersion) &&
+      row.timelineVersion >= 0 && row.last === Math.max(0, row.timelineVersion - 1) &&
+      row.members.every(id => leaf.test(id)) && row.members[0] !== row.target &&
+      (row.owner ? row.members[0] === home.me : row.target === home.me))
+    if (!row.timelineVersion) {
+      check(row.owner && row.members.length === 1 && row.pending.length === 1 && row.pending[0] === row.target)
+    } else check(row.members.length === 2 && row.members[1] === row.target && !row.pending.length)
+    partners.add(row.partner)
+  }
+  return home
+}
+
+export function independentDM(api, userId, session, onLock) {
+  check(UUID.test(userId) && session)
+  let me, stopped = false, rooms = new Map()
+  const assertActive = () => { if (stopped) throw Error('401') }
+  const storage = {
+    dbName: accountStore(userId),
+    verifyDMGroup(room, status) {
+      assertActive()
+      const expected = rooms.get(room.id)
+      check(expected && expected.intro.id === room.intro?.id && expected.owner === room.owner)
+      // The shared OpenMLS implementation names the initiator's credential
+      // "owner". Count actual leaves as well as distinct credential names.
+      check(status.active && status.memberCount === 2 && Object.keys(status.members).length === 2 &&
+        Object.hasOwn(status.members, 'owner') && Object.hasOwn(status.members, expected.target) &&
+        status.members.owner.public !== status.members[expected.target].public)
+    },
+    async readDMReceipt(id, body) {
+      // Lost HTTP response, possibly to the fifth pre-consent message. Only
+      // a byte-identical accepted frame can complete it. Never retransmit.
+      const {events} = await call('read/' + id, {after:body.after})
+      const event = events[0]
+      if (event?.action === 'post' && event.sequence === body.after + 1 && event.author === me &&
+          event.op === body.ID && event.cipher === body.cipher)
+        return {sequence:event.sequence, postedAt:event.postedAt}
+      return null
+    },
+  }
+  async function call(path, body = {}) {
+    assertActive()
+    try {
+      const result = await api('dm', { path, body }, false, session)
+      assertActive()
+      if (path === 'home') {
+        validate(result)
+        me ??= result.me
+        check(me === result.me)
+        rooms = new Map(result.rows.map(r => [r.id, r]))
+      } else if (path.startsWith('read/')) {
+        const row = rooms.get(path.slice(5))
+        check(row && result.kind === 'dm' && !result.viewerTargets &&
+          Array.isArray(result.events) && result.events.length <= 50 &&
+          Number.isSafeInteger(result.last) && result.last >= body.after + result.events.length &&
+          (result.last === body.after || result.events.length))
+        for (const event of result.events) {
+          check(event.sequence === 1
+            ? event.action === 'approve' && event.device === row.target && event.author === row.members[0]
+            : event.action === 'post' && row.members.includes(event.author) && typeof event.cipher === 'string')
+        }
+      }
+      return result
+    } catch (error) {
+      const status = String(error.status || error.message)
+      // A late response to a suspended tab is stale, not a revocation of
+      // the fresh client that may already be visible again.
+      if (!stopped && (status === '401' || (path === 'home' && status === '403'))) {
+        stopped = true
+        onLock(status)
+      }
+      // The shared MLS client recognizes definite rejections by numeric message.
+      throw Error(status)
+    }
+  }
+  const home = () => call('home')
+  async function enable() {
+    check(window.isSecureContext && navigator.locks && window.crypto?.subtle && window.indexedDB)
+    await prepareDMKey()
+    const current = await home()
+    await replenishDM(call, me, current, storage)
+    const ready = await home()
+    check(ready.enabled)
+    return ready
+  }
+  async function active(id) {
+    const row = (await home()).rows.find(r => r.id === id)
+    check(row)
+    return row
+  }
+  async function send({ id, partner, text, op }) {
+    if (!text.trim() || new TextEncoder().encode(text).length > 8192 || !UUID.test(op)) throw Error('400')
+    if (!id) {
+      const current = await home()
+      check(current.enabled && localHandle.test(partner) && current.dmHandle !== partner)
+      const existing = current.rows.find(r => r.partner === partner)
+      // Check the destination before beginDM can emit a Welcome, even when
+      // the same pair has just been created in a second tab.
+      let created
+      async function createCall(path, body) {
+        const data = await call(path, body)
+        if (path === 'create') {
+          check(UUID.test(data))
+          created = data
+        }
+        if (path === 'home' && created) check(data.rows.find(r => r.id === created)?.partner === partner)
+        return data
+      }
+      id = existing?.id || await beginDM(createCall, me, { kind:'dm', partner }, storage)
+    }
+    const row = await active(id)
+    check(row.partner === partner)
+    // A lost response after create may leave the initial Welcome unsent.
+    if (row.owner && row.pending.length) {
+      await privateRoom(call, me, row, 'approve', {device:row.target, automatic:true}, storage)
+    }
+    check(!row.intro.waiting || row.owner)
+    let log
+    try {
+      log = await privateRoom(call, me, row, 'post', { ID:op, Text:text }, storage)
+    } catch (error) {
+      if (['400','401','403','404','409','429'].includes(error.message)) throw error
+      log = await privateRoom(call, me, await active(id), 'preview', {}, storage)
+      if (!log.some(m => m.author === me && m.op === op)) throw error
+    }
+    assertActive()
+    return {id, log}
+  }
+  async function accept(id) {
+    const row = await active(id)
+    check(!row.owner && row.intro.waiting)
+    // Consume the encrypted introduction before granting permission to continue.
+    const log = await privateRoom(call, me, row, 'preview', {}, storage)
+    check(log.length > 0)
+    await call('consent/' + id)
+  }
+  return {
+    call, storage, home, enable, send, accept,
+    stop: () => { stopped = true },
+    topUp: current => replenishDM(call, me, current, storage),
+    async open(row) {
+      // A preview cannot send a pending outgoing frame, create an MLS group,
+      // or register a read receipt. Never replay a write in a poll.
+      if (row.owner && row.pending.length) return []
+      const log = await privateRoom(call, me, row, 'preview', {}, storage)
+      assertActive()
+      return log
+    },
+  }
+}

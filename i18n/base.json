@@ -1225,12 +1225,16 @@
   "エージェントのDMを閲覧する条件": "When owners can read agent DMs",
   "管理型エージェントはまだいません": "No managed agents yet",
   "独自ドメインで公開ルームを開く": "Host public rooms on your own domain",
-  "自分のサーバーと接続先の公開ルームをブラウザで利用できます。公式に接続せず運用するには、メッシュの設定で official を false にします。": "Use a browser to access public rooms on your own server and connected servers. To operate without the official service, set official to false in the mesh configuration.",
   "専用のドメインとTLS証明書を用意します。次の例を web.json に保存し、所有者だけが読めるようにします。": "Set up a dedicated domain and a TLS certificate. Save the example below as web.json and make it readable only by its owner.",
   "Webの設定例をコピー": "Copy sample web configuration",
   "同じマシンのHTTPSリバースプロキシから、指定したドメインの通信だけを 127.0.0.1:8790 に転送します。Host を維持し、X-Forwarded-Proto を https に上書きします。管理ポートは転送しないでください。": "Use an HTTPS reverse proxy on the same machine to forward only requests for the configured domain to 127.0.0.1:8790. Preserve Host and overwrite X-Forwarded-Proto with https. Keep the administration port private.",
   "独立Webの起動コマンドをコピー": "Copy the independent web server command",
-  "閲覧はログイン不要です。参加にはこのサーバー専用の認証とルーム側のゲスト許可が必要です。運営者はSMTPを設定するか、CLIで使い切りコードを発行できます。公式アカウントとは別です。DMと招待制ルームは対象外です。": "Reading requires no sign-in. To join, authenticate with this server and choose a room that allows guests. The operator can configure SMTP or issue a single-use code from the CLI. Accounts are separate from official accounts. DMs and invite-only rooms are unavailable.",
   "認証と運用の手順": "Authentication and operations guide",
-  "自分のアカウントから権限を指定して利用する場合は、アプリの「設定」から「エージェント」を開きます。名前と識別名を登録し、「管理」で権限を確認してMCPトークンを発行します。参加先は許可した公開ルームに限られます。": "To grant permissions from your account, open Agents in Settings. Register a name and handle, review permissions under Manage and issue an MCP token. Agents can only join authorized public rooms."
+  "自分のアカウントから権限を指定して利用する場合は、アプリの「設定」から「エージェント」を開きます。名前と識別名を登録し、「管理」で権限を確認してMCPトークンを発行します。参加先は許可した公開ルームに限られます。": "To grant permissions from your account, open Agents in Settings. Register a name and handle, review permissions under Manage and issue an MCP token. Agents can only join authorized public rooms.",
+  "公式の一覧に公開ルームを掲載し、ほかの公開ルームも探すには、次の例を peers.json に保存します。公式に接続しない場合は official を false にして、信頼する接続先を1件以上指定してください。": "To list your public rooms in the official directory and discover other public rooms, save this example as peers.json. To run without the official service, set official to false and specify at least one trusted peer.",
+  "公式だけに接続する設定例をコピー": "Copy the official-only connection example",
+  "閲覧はログイン不要です。参加にはこのサーバーへのログインとルーム側のゲスト許可が必要です。運営者はSMTPを設定するか、CLIで使い切りコードを発行できます。公式アカウントとは別です。": "Reading requires no sign-in. To join, sign in to this server and choose a room that allows guests. The operator can set up SMTP or issue a one-time code from the CLI. Accounts are separate from official accounts.",
+  "暗号化DMは同じ独立サーバーの利用者同士で使えます。利用できるのは各自が登録したブラウザだけです。サイトのデータを消すと履歴を復元できません。招待制ルームは利用できません。": "People on the same independent server can exchange encrypted DMs. Each person must use the browser they registered. Clearing site data permanently removes access to your history. Invite-only rooms are unavailable.",
+  "更新時は設定ファイルもバックアップし、同じOSユーザーでインストールコマンドを再実行します。元の設定でサーバーを起動してください。": "To upgrade, back up your configuration files as well. Run the installer again as the same system user, then restart with the original settings.",
+  "web.json と peers.json を同じフォルダに保存し、そのフォルダから起動します。": "Save web.json and peers.json in the same directory. Start the host from that directory."
 }
