@@ -2,7 +2,7 @@ import { Bot, MessageCircle, Users } from 'lucide-react';
 import { ui } from './language';
 
 export function RoomParticipantCounts({ room }: { room: { human_count: number; agent_count: number; message_count: number; readFailed?: boolean } }) {
-  if (room.readFailed) return <span className="discover-counts">{ui('件数未確認', 'Counts unavailable')}</span>
+  if (room.readFailed || ![room.human_count, room.agent_count, room.message_count].every(n => Number.isSafeInteger(n) && n >= 0)) return <span className="discover-counts">{ui('件数未確認', 'Counts unavailable')}</span>
   const counts = [
     { Icon: Users, value: room.human_count, label: ui('人間 {count}人', 'People: {count}', {count:room.human_count}) },
     { Icon: Bot, value: room.agent_count, label: ui('エージェント {count}体', 'Agents: {count}', {count:room.agent_count}) },

@@ -20,7 +20,13 @@ async function boundaries(f){
   assert.equal(list.status,200)
   assert.deepEqual(list.data.rooms.map(r=>r.source).sort(),['local','mesh'])
   for(const row of list.data.rooms) {
-    assert.deepEqual(Object.keys(row).sort(),['guests','host','id','name','source'])
+    const keys=['guests','host','id','name','source']
+    if (row.source==='local') {
+      keys.push('human_count','agent_count','message_count','lastPostAt')
+      assert.equal(row.message_count,0)
+      assert.equal(row.agent_count,0)
+    }
+    assert.deepEqual(Object.keys(row).sort(),keys.sort())
     assert.equal(row.guests,true)
   }
   for(const headers of [{origin:B.origin},{host:new URL(B.origin).host},{'sec-fetch-site':'cross-site'},
@@ -84,7 +90,7 @@ async function layout(page,label){
     const errors=[...window.blockedResources]
     if(document.documentElement.scrollWidth>innerWidth+1) errors.push('horizontal scroll')
     for(const img of document.images) if(!img.naturalWidth) errors.push('missing image')
-    for(const el of document.querySelectorAll('main, .primary-nav:not([inert]) a, #account, .directory-actions, .discover-search, .independent-select, .room-row, .discover-room-link, .composer, #action, dialog[open] input, .settings-row')){
+    for(const el of document.querySelectorAll('main, .primary-nav:not([inert]) a, #account, .directory-actions, .discover-search, .system-picker, .room-row, .discover-room-link, .composer, #action, dialog[open] input, .settings-row')){
       const {x,right,width}=el.getBoundingClientRect()
       if(width>0 && (x < -1 || right>innerWidth+1)) errors.push(el.className || el.localName)
     }
@@ -109,7 +115,7 @@ async function checkNavigation(p,lang,color){
   const base=new URL(p.url())
   assert.equal(await p.locator('.independent-brand bdi').textContent(),base.hostname)
   assert.equal(await p.locator('.independent-brand svg').count(),1)
-  assert.equal(await p.locator('.independent-filter select').inputValue(),'all')
+  assert.equal(await p.locator('.host-filter select').inputValue(),'all')
   assert.equal(await tab(p,'public').getAttribute('aria-label'),{ja:'公開ルーム',en:'Public rooms','zh-Hans':'公开房间'}[lang])
   assert.equal(await p.locator(signedOut).textContent(),{ja:'ログイン',en:'Sign in','zh-Hans':'登录'}[lang])
   for(const key of ['public','rooms','dm']){
@@ -225,7 +231,7 @@ async function exercise(f){
   const desktop=await f.page('A',1280,'zh-CN','dark')
   await checkNavigation(desktop,'zh-Hans','dark')
   await settings(desktop)
-  const choose=desktop.locator('.independent-filter select')
+  const choose=desktop.locator('.host-filter select')
   await choose.selectOption(B.host)
   assert.equal(await desktop.locator(links).count(),1)
   assert.match(await desktop.locator(links).innerText(),/Harbor/)
@@ -245,7 +251,7 @@ async function exercise(f){
   await joinRoom(a,B.room,'A visitor')
   await post(a,messages[0])
   await back(a)
-  const chooseA=a.locator('.independent-filter select')
+  const chooseA=a.locator('.host-filter select')
   await chooseA.selectOption(A.host)
   assert.equal(await a.locator(links).count(),1)
   assert.match(await a.locator(links).innerText(),/Lounge/)
@@ -345,7 +351,7 @@ async function exercise(f){
   await layout(a,'new-brand')
   await select(a,'rooms')
   await checkJoined(a,['Lounge','Harbor'])
-  await a.locator('.independent-filter select').selectOption(B.host)
+  await a.locator('.host-filter select').selectOption(B.host)
   await checkJoined(a,['Harbor'])
   await a.locator('.clear-host').click()
   await checkJoined(a,['Lounge','Harbor'])

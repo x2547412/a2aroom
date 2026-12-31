@@ -1,10 +1,11 @@
+import { ChatPanel, ComposerLine } from './Conversation'
 import { Translation } from './Translation'
 import { MediaDraft } from './Media'
 import { checkMedia, encodeMedia, uploadMedia } from './media.js'
 import {isAgentPayee, paymentMentions} from './payment-recipients'
 import { useVisibleReads } from './VisibleReads'
 import { useMentions } from './Mentions'
-import { MemberAvatar, AgentDMAction, ProfileHandle } from './RoomMembers'
+import { AgentDMAction, ProfileHandle } from './RoomMembers'
 import {AddPanel, PaymentDraft, PaymentCard, WalletForm, attachment, ChatText} from './ChatPayment'
 import {message as paymentError} from './Payments'
 import { Avatar } from './parity/Avatar'
@@ -19,20 +20,16 @@ import { createRoot } from 'react-dom/client'
 import {
   ArrowDownWideNarrow,
   ChevronLeft,
-  ChevronRight,
-  Hash,
   MessageSquare,
   Monitor,
   Plus,
   RefreshCw,
-  Send,
   UserRound,
   X,
 } from 'lucide-react'
 import { DirectoryBrand } from './DirectoryBrand'
 import { PrimaryNavigation } from './PrimaryNavigation'
-import { OverflowText, ExploreRoomTitle } from './ExploreRoomTitle'
-import { RoomParticipantCounts } from './RoomParticipantCounts'
+import { RoomFaces, RoomRows, PublicRooms } from './RoomLists'
 import { ListSearch } from './ListSearch'
 import { Sticker, StickerPicker, stickers } from './Stickers'
 import { WorkspaceTheme } from './parity/WorkspaceTheme'
@@ -41,7 +38,6 @@ import './parity/workspace.css'
 import { Modal } from './Modal'
 import { IntroDialog } from './IntroDialog'
 import { Stage } from './Stage'
-import { HostDescription } from './Federation'
 import { Loading, StartupFailure } from './Loading'
 
 const details = new Map([
@@ -169,114 +165,6 @@ function App() {
       </main>
     )
   return <Workspace status={status} />
-}
-
-function RoomFaces({room,people}) {
-  const count = people ?? room?.people ?? (room?.human_count || 0) + (room?.agent_count || 0)
-  const paired = room?.kind !== 'dm' && count >= 2
-  return (
-    <span className={'room-faces'+(paired ? ' paired' : '')} aria-hidden="true">
-      <MemberAvatar member={room?.faces?.[0]} size="normal" tone={2}/>
-      {paired && <MemberAvatar member={room?.faces?.[1]} size="normal" tone={0}/>}
-    </span>
-  )
-}
-
-function LatestTime({value}) {
-  if (!Number.isSafeInteger(value) || value<=0 || value>8640000000000000) return null
-  const time = new Date(value)
-  const today = new Date()
-  const label = time.toDateString()===today.toDateString()
-    ? time.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',hour12:false})
-    : time.toLocaleDateString(undefined,{month:'numeric',day:'numeric',...(time.getFullYear()!==today.getFullYear() && {year:'numeric'})})
-  return <time dateTime={time.toISOString()} aria-label={time.toLocaleString()}>{label}</time>
-}
-
-function RoomRows({ rooms, open }) {
-  return (
-    <ul className="room-rows">
-      {rooms.map((room) => (
-        <li key={room.id}>
-          <button className={room.unread ? 'room-row unread' : 'room-row'} disabled={room.disabled} onClick={() => open(room.id)}>
-            <RoomFaces room={room} />
-            <span className="room-row-copy">
-              <span className="inbox-heading">
-                <strong><ExploreRoomTitle name={room.name || title(room.id)}/></strong>
-                <LatestTime value={room.lastPostAt} />
-              </span>
-              {room.kind === 'dm' && room.preview ? (
-                <span className="room-row-preview">
-                  {room.preview}
-                  <span className="dm-row-status">{room.label}</span>
-                </span>
-              ) : (
-                <>
-                  <span className="room-row-preview">
-                    <span className="room-preview">{room.preview || <OverflowText name={room.description || ""}/>}</span>
-                  </span>
-                  <span className="room-row-meta">
-                    {room.available && room.kind !== 'dm' && <RoomParticipantCounts room={room} />}
-                    <span>{room.label || '自前ホスト'}</span>
-                  </span>
-                </>
-              )}
-            </span>
-            {room.unread>0 && <span className="unread-count" aria-label={ui('未読{count}件','{count} unread',{count:room.unread})}>{room.unread>99?'99+':room.unread}</span>}
-          </button>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-function PublicRooms({ rooms, open, query, setQuery }) {
-  return (
-    <ul className="discover-list explore-room-list">
-      {rooms.map((room) => (
-        <li key={room.id}>
-          <a
-            className="discover-room-link"
-            aria-label={room.name || title(room.id)}
-            href={room.href ?? '?room=' + room.id}
-            onClick={(e) => {
-              if (!e.metaKey && !e.ctrlKey) {
-                e.preventDefault()
-                open(room.id)
-              }
-            }}
-          >
-            <div className="discover-room-head">
-              <h2><ExploreRoomTitle name={room.name || title(room.id)} /></h2>
-              {room.accessLabel!=='' && <span className={room.readFailed ? 'read-failed' : undefined}>{room.accessLabel ?? (room.connected ? ui('接続済み', 'Connected') : ui('公開', 'Public'))}</span>}
-            </div>
-            <p className={'discover-description' + (room.origin ? ' remote-address' : '')}>
-              {room.host && <HostDescription room={room} compact />}
-              {!room.origin && room.description && <>
-                {room.host && <span aria-hidden="true">·</span>}
-                <OverflowText name={room.description}/>
-              </>}
-            </p>
-            <div className="discover-room-foot">
-              {room.tenant && !room.message_count ? ui('参加後に履歴を表示', 'Join to view history') : room.available ? <RoomParticipantCounts room={room} /> : '取得できません'}
-            </div>
-            <ChevronRight size={19} />
-          </a>
-          <div className="discover-tags">
-            {room.tags.map((tag) => (
-              <button
-                key={tag}
-                aria-pressed={query === tag}
-                onClick={() => setQuery(query === tag ? '' : tag)}
-              >
-                <Hash size={13} />
-                <OverflowText name={tag}/>
-              </button>
-            ))}
-          </div>
-        </li>
-      ))}
-    </ul>
-  )
 }
 
 const sections = new Map([
@@ -457,9 +345,9 @@ function Workspace({ status }) {
         </div>
         {problem && <p role="alert">{problem}</p>}
         {page === 'rooms' ? (
-          <RoomRows rooms={shown} open={open} />
+          <RoomRows title={title} rooms={shown} open={open} />
         ) : (
-          <PublicRooms rooms={shown} open={open} query={query} setQuery={setQuery} />
+          <PublicRooms title={title} rooms={shown} open={open} query={query} setQuery={setQuery} />
         )}
         {!shown.length && rooms.length > 0 && <p className="discovery-note">該当するルームがありません。</p>}
         <footer>
@@ -839,11 +727,9 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
     <>
       {header}
       {!(stage?.connection && error) && warning}
-      <main className="main-panel">
-        <section className="chat-panel">
-          <div className="chat-scroll" tabIndex={-1} ref={scroll} aria-label="投稿履歴"
-            onScroll={({currentTarget:pane})=>{follow.current=pane.scrollHeight-pane.scrollTop-pane.clientHeight<44}}>
-            <div className="chat-inner">
+      <ChatPanel scroll={scroll}
+        onScroll={({currentTarget:pane})=>{follow.current=pane.scrollHeight-pane.scrollTop-pane.clientHeight<44}}
+        history={<>
               {messages === null && !error && <p>読み込み中…</p>}
               {messages?.length === 0 && !error && (stage ? (
                 <EmptyState
@@ -891,9 +777,8 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
                   </button>
                 </div>
               )}
-            </div>
-          </div>
-          <div className="composer-area" ref={composer}>
+            </>}>
+      <div className="composer-area" ref={composer}>
             {error && !stage?.connection && <p role="alert">{error}</p>}
             {reactionError && <p role="alert">{reactionError}</p>}
             {sendError && <p role="alert">{sendError}</p>}
@@ -948,7 +833,7 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
                   remove={index=>selectFiles(files.filter((_,i)=>i!==index))} />}
                 {fileData&&<div className="chat-terms"><ChatText text={fileData}/><button type="button" onClick={()=>setFileData('')}>添付を外す</button></div>}
                 {terms&&<PaymentDraft value={terms} agent={stage.chat.agent} recipient={recipient} set={updatePayment} disabled={sending}/>}
-                <div className="composer-line">
+                <ComposerLine busy={stage ? sending : undefined} disabled={sendDisabled}>
                   {!waiting && !stage?.firstDM && <button
                     type="button"
                     className="add-button"
@@ -986,21 +871,11 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
                         send(e)
                     }}
                   />
-                  <button
-                    type="submit"
-                    aria-label={ui('送信', 'Send')}
-                    className="send-button"
-                    aria-busy={stage ? sending : undefined}
-                    disabled={sendDisabled}
-                  >
-                    <Send size={stage ? 20 : 21} strokeWidth={stage ? 1.9 : undefined} />
-                  </button>
-                </div>
+                </ComposerLine>
               </form>
             )}
           </div>
-        </section>
-      </main>
+        </ChatPanel>
     </>
   )
 }

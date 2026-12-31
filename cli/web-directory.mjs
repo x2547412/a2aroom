@@ -36,6 +36,24 @@ async function call(path, packet, timeout, maxBytes = 2 * 1024 * 1024) {
   }
 }
 
+// Forward only display fields already in public listings. Mesh summaries do
+// not assert counts. Never copy whole records or interpret absent counts as zero.
+function publicSummary(row, native) {
+  const summary = {}
+  const counts = ['human_count','agent_count','message_count']
+  const valid = key => Number.isSafeInteger(row[key]) && row[key] >= 0
+  if (counts.every(valid)) for (const key of counts) summary[key] = row[key]
+  if (valid('lastPostAt')) summary.lastPostAt = Math.min(Date.now(), row.lastPostAt)
+  if (native) {
+    const text = row.description
+    if (typeof text === 'string' && text.length && text.length <= 500 &&
+        !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/.test(text)) summary.description = text
+    if (Array.isArray(row.tags) && row.tags.length && row.tags.length <= 6 &&
+        row.tags.every(safeName) && row.tags.join('').length <= 120) summary.tags = [...new Set(row.tags)]
+  }
+  return summary
+}
+
 // Resolve presentation only after selecting room routes. Suppress ambiguous
 // names and conflicting assignments, including DNS changes during cached TTLs.
 function labeled(rows, claims) {
@@ -76,11 +94,11 @@ export function directory(h, localRooms, meshRooms, domains) {
           const guests = r.guests === true && r.hostGuests !== false
           if (!index) {
             if (typeof r.id !== 'string' || !officialID.test('stage-' + r.id)) return []
-            return [{id:'stage-'+r.id, name:r.name, source:'official', host:'app.a2aroom.com', guests}]
+            return [{id:'stage-'+r.id, name:r.name, source:'official', host:'app.a2aroom.com', guests, ...publicSummary(r,true)}]
           }
           const host = r.relay === true && typeof r.transportId === 'string' && peerID.exec(r.transportId)?.[1]
           if (!host || host === h.host) return []
-          return [{id:r.transportId,name:r.name,source:'relay',host,guests,domain:r.domain,domainUntil:r.domainUntil}]
+          return [{id:r.transportId,name:r.name,source:'relay',host,guests,...publicSummary(r,false),domain:r.domain,domainUntil:r.domainUntil}]
         })
       })).then(rows => {
         expires = Date.now() + 6000
@@ -92,10 +110,11 @@ export function directory(h, localRooms, meshRooms, domains) {
   async function catalog(wanted) {
     const rows = new Map(), claims = []
     const add = (source, entries) => {
-      for (const {id,name,guests,domain,domainUntil} of entries) {
+      for (const entry of entries) {
+        const {id,name,guests,domain,domainUntil} = entry
         const host = typeof id === 'string' && peerID.exec(id)?.[1]
         if (!host || (host === h.host) !== (source === 'local') || !safeName(name)) continue
-        rows.set(id, {id, name, guests:guests === true, host, source})
+        rows.set(id, {id, name, guests:guests === true, host, source, ...(source === 'local' && publicSummary(entry,true))})
         if (!wanted && source==='mesh' && domains?.peer) claims.push({host,domain,domainUntil})
       }
     }

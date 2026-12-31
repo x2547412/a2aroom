@@ -1,13 +1,14 @@
+import { Modal } from './Modal'
 import { useMenuAction } from './parity/WorkspaceTheme'
 import {publicDomain} from '../staging/hostname.js'
 import {tenantReachable} from '../staging/tenant-browser.js'
 import {distinguish} from './mesh'
-import { useRef, useState, useSyncExternalStore } from 'react'
+import { useContext, useRef, useState, useSyncExternalStore } from 'react'
 import '@astryxdesign/theme-neutral/theme.css'
 import { Info, X, Ellipsis, ListFilter, Server } from 'lucide-react'
 import { ScrollLabel } from './ExploreRoomTitle'
 import { DropdownMenu, Dialog } from '@radix-ui/themes'
-import { SelectField } from './parity/SelectField'
+import { NativePickers, SelectField } from './parity/SelectField'
 import { locale, ui } from './language'
 
 // The directory's h_ projection and the publishing CLI's transport ID are
@@ -120,6 +121,7 @@ const hideHost = () => narrowPath.matches
 
 export function HostPath({ hosts, choose, room, rooms, enter }) {
   const menu = useMenuAction()
+  const native = useContext(NativePickers)
   const compact = useSyncExternalStore(subscribePath, hideHost)
   const host = hosts.get(room.host.id)
   const toHost = () => choose(host.id)
@@ -131,7 +133,7 @@ export function HostPath({ hosts, choose, room, rooms, enter }) {
   const roomOptions = Object.fromEntries(distinguish([room, ...siblings]).map(r => [r.id, r.name]))
   return <nav className="host-path" aria-label={ui('居場所','Location')}>
     {host && <>
-      {compact ? <DropdownMenu.Root>
+      {compact ? <DropdownMenu.Root modal={!native}>
         <DropdownMenu.Trigger ref={menu.trigger}>
           <button className="ancestor-crumb" aria-label={ui('階層を表示', 'Show hierarchy')}><Ellipsis size={18}/></button>
         </DropdownMenu.Trigger>
@@ -153,7 +155,7 @@ export function HostScope({ host, api, publicOnly, count, clear }) {
   const checkId = useRef(0)
   const [open,setOpen] = useState(false)
   const [online,setOnline] = useState(null)
-  const publisher = relayHostId(host?.row)
+  const publisher = api ? relayHostId(host.row) : host.publisherId
   async function inspect() {
     setOnline(null)
     const request = ++checkId.current
@@ -163,30 +165,34 @@ export function HostScope({ host, api, publicOnly, count, clear }) {
   const status = online===null ? ui('確認中…','Checking…') : online ? ui('接続可能','Available') : ui('接続できません','Unavailable')
   function reset() {
     clear('')
-    document.querySelector('.discover-search .host-filter')?.focus({preventScroll:true})
+    document.querySelector('.discover-search :is(button.host-filter, .host-filter select)')?.focus({preventScroll:true})
   }
-  return <Dialog.Root open={open} onOpenChange={setOpen}>
-    <div className="host-scope">
+  const info = <button type="button" className="host-info" aria-label={ui('居場所','Location')} aria-haspopup="dialog"
+        onClick={api ? inspect : () => setOpen(true)}><Info size={16}/></button>
+  const controls = <div className="host-scope">
       <bdi className="host-label"><ScrollLabel name={host.name}/></bdi>
       <span role="status">{roomCount(count)}</span>
-      <Dialog.Trigger><button type="button" className="host-info" aria-label={ui('居場所','Location')} aria-haspopup="dialog"
-        onClick={inspect}><Info size={16}/></button></Dialog.Trigger>
+      {api ? <Dialog.Trigger>{info}</Dialog.Trigger> : info}
       <button type="button" className="clear-host" aria-label={ui('ホスト','Host')+' · '+ui('すべて','All')} onClick={reset}><X size={16}/></button>
     </div>
-    <Dialog.Content className="host-dialog" maxWidth="408px" maxHeight="86dvh" aria-describedby={undefined}>
-      <header className="modal-header"><Dialog.Title size="4" mb="0">{ui('居場所','Location')}</Dialog.Title>
-        <button className="icon-button" aria-label={ui('閉じる','Close')} onClick={()=>setOpen(false)}><X size={19}/></button>
-      </header>
-      <div className="place-body">
+  const body = <div className="place-body">
         <dl>
           <dt>{ui('ホスト名','Host name')}</dt><dd>{host.name}</dd>
           {publisher && <><dt>{ui('ホスト','Host')} ID</dt><dd className="host-id"><bdi>{publisher.slice(0,16)}<wbr/>{publisher.slice(16)}</bdi></dd></>}
           <dt>{ui('種別','Type')}</dt><dd>{host.type}</dd>
-          <dt>{ui('状態','Status')}</dt><dd role="status">{status}</dd>
+          {api && <><dt>{ui('状態','Status')}</dt><dd role="status">{status}</dd></>}
           <dt>{host.row || publicOnly ? ui('公開ルーム','Public rooms') : host.settings ? ui('管理対象のルーム','Managed rooms') : ui('参加中のルーム','Joined rooms')}</dt><dd>{roomCount(host.count)}</dd>
           {host.address && <><dt>{ui('アドレス','Address')}</dt><dd>{host.address}</dd></>}
         </dl>
       </div>
+  if (!api) return <>{controls}{open && <Modal title={ui('居場所','Location')} onClose={() => setOpen(false)}>{body}</Modal>}</>
+  return <Dialog.Root open={open} onOpenChange={setOpen}>
+    {controls}
+    <Dialog.Content className="host-dialog" maxWidth="408px" maxHeight="86dvh" aria-describedby={undefined}>
+      <header className="modal-header"><Dialog.Title size="4" mb="0">{ui('居場所','Location')}</Dialog.Title>
+        <button className="icon-button" aria-label={ui('閉じる','Close')} onClick={()=>setOpen(false)}><X size={19}/></button>
+      </header>
+      {body}
     </Dialog.Content>
   </Dialog.Root>
 }

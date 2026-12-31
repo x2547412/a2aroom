@@ -1,7 +1,11 @@
-import { type ReactNode, useCallback, useState, useSyncExternalStore } from 'react';
+import { createContext, useContext, type ReactNode, useCallback, useState, useSyncExternalStore } from 'react';
 import * as Select from '@radix-ui/react-select';
 import { Check, ChevronDown } from 'lucide-react';
 import { desktopSelect } from './desktop-select';
+
+// Some servers forbid the dynamic styles used by Radix's popover. Keep
+// the same trigger and keyboard focus, with the OS picker on those servers.
+export const NativePickers = createContext(false);
 
 function subscribe(listener: () => void) {
   desktopSelect.addEventListener('change', listener);
@@ -27,6 +31,7 @@ type Props = {
 };
 
 export function SelectField({ id, name, label, describedBy, options, value, defaultValue, required, inlineMenu, placeholder, onChange, triggerClassName, triggerValue, currentPage, onReselect }: Props) {
+  const native = useContext(NativePickers);
   const custom = useSyncExternalStore(subscribe, () => desktopSelect.matches);
   const entries = Object.entries(options);
   const [localValue, setLocalValue] = useState(defaultValue ?? entries[0]?.[0]);
@@ -37,6 +42,14 @@ export function SelectField({ id, name, label, describedBy, options, value, defa
     if (value === undefined) setLocalValue(next);
     onChange?.(next);
   }
+
+  if (native && inlineMenu) return <span className={['room-select-trigger', 'system-picker', triggerClassName].filter(Boolean).join(' ')}>
+    <span aria-hidden="true">{triggerValue ?? options[current]}</span><ChevronDown size={16} aria-hidden="true"/>
+    <select id={id} name={name} aria-label={label} aria-describedby={describedBy} aria-current={currentPage ? 'page' : undefined}
+      value={current} required={required} onChange={e => choose(e.target.value)}>
+      {entries.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+    </select>
+  </span>;
 
   if (!custom && !inlineMenu) return <span className="room-select-native">
     <select id={id} name={name} aria-label={label} aria-describedby={describedBy} value={current} required={required} onChange={e => choose(e.currentTarget.value)}>

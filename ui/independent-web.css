@@ -7,25 +7,7 @@
 :where(body[data-app="independent"]) .independent-brand > :is(svg,img) { flex:none; }
 :where(body[data-app="independent"]) .independent-brand img, :where(body[data-app="independent"]) .stage-loading-mark img { border-radius:7px; }
 :where(body[data-app="independent"]) .independent-brand bdi { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-:where(body[data-app="independent"]) .independent-filter {
-  display:grid; place-items:center; position:relative; flex:none;
-  width:44px; height:44px; margin-inline-end:-4px; border-radius:10px;
-}
-:where(body[data-app="independent"]) .independent-filter select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; font-size:16px; }
-:where(body[data-app="independent"]) .independent-filter:focus-within { outline:2px solid var(--accent); outline-offset:-4px; }
-:where(body[data-app="independent"]) .independent-filter[data-active=true], :where(body[data-app="independent"]) .independent-filter:hover { color:var(--accent); }
-:where(body[data-app="independent"]) .independent-scope {
-  display:flex; width:fit-content; align-items:center; max-width:100%; box-sizing:border-box;
-  margin-top:8px; padding:0 2px 0 12px; border-radius:12px; font-size:14px; background:var(--fill); color:var(--ink);
-}
-:where(body[data-app="independent"]) .independent-scope > button { display:grid; place-items:center; flex:none; width:40px; height:40px; color:var(--secondary); border-radius:10px; }
-:where(body[data-app="independent"]) .independent-scope > button:hover { background:var(--fill); color:var(--ink); }
-:where(body[data-app="independent"]) :is(.stage-sort,.page-heading) h1 small { font-size:14px; font-weight:500; color:var(--secondary); font-variant-numeric:tabular-nums; }
-:where(body[data-app="independent"]) .discover-room-link .remote-address { font-size:13px; color:var(--secondary); }
 :where(body[data-app="independent"]) .independent-note { color:var(--secondary); font-size:14px; margin:8px 0; }
-:where(body[data-app="independent"]) .independent-thread .host-path .independent-source { max-width:58%; padding-inline:0; overflow:hidden; font-weight:600; color:var(--ink); }
-:where(body[data-app="independent"]) .independent-label { display:block; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; }
-:where(body[data-app="independent"]) .independent-current { min-width:0; display:flex; color:var(--ink); }
 :where(body[data-app="independent"]) .independent-thread .message-body { white-space:pre-wrap; overflow-wrap:anywhere; }
 :where(body[data-app="independent"]) .independent-thread .composer-line { grid-template-columns:minmax(0,1fr) auto; }
 :where(body[data-app="independent"]) .independent-thread .composer-area > [role=alert] { background:var(--surface); }
@@ -33,16 +15,7 @@
 :where(body[data-app="independent"]) .independent-thread .guest-join > small { text-align:center; }
 :where(body[data-app="independent"]) .independent-thread .guest-join-actions { grid-template-columns:1fr; }
 :where(body[data-app="independent"]) .settings-menu .settings-group-title, :where(body[data-app="independent"]) .settings-menu .settings-row-text, :where(body[data-app="independent"]) .modal-header p { overflow-wrap:anywhere; }
-:where(body[data-app="independent"]) .discover-sort { min-width:0; }
-:where(body[data-app="independent"]) .discover-sort .room-select-trigger > span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-:where(body[data-app="independent"]) .independent-select select {
-  min-width:0; font-size:inherit; color:var(--ink); font-weight:600; background:transparent; border:0;
-  text-overflow:ellipsis; padding-inline:4px 24px;
-}
-:where(body[data-app="independent"]) .independent-select::after { inset-inline-end:8px; }
-:where(body[data-app="independent"]) .discover-sort .independent-select { font-size:14px; max-width:min(46vw,220px); }
 :where(body[data-app="independent"]) .settings-menu .settings-list button[data-page="admin"] .settings-row-text { display:grid; gap:2px; }
 :where(body[data-app="independent"]) .settings-menu .settings-list button[data-page="admin"] small { text-align:start; }
-:where(body[data-app="independent"]) .inbox .independent-face { align-items:center; justify-content:center; border-radius:50%; background:var(--fill); }
 :where(body[data-app="independent"]) .modal-header h2 { overflow-wrap:anywhere; }
 :where(body[data-app="independent"]) .modal-form .dialog-actions { flex-wrap:wrap; }

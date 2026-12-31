@@ -57,7 +57,7 @@
 .discover-search .rt-TextFieldInput::placeholder { color:var(--gray-11); opacity:1; }
 .discover-search .rt-TextFieldSlot { gap:4px; color:var(--secondary); }
 .discover-search .rt-TextFieldSlot[data-side=right] { padding-right:4px; }
-.discover-search button:is(.host-filter,.icon-button) { width:34px; height:34px; margin:0; min-height:0; border-radius:var(--radius-4); }
+.discover-search :is(button.host-filter,.system-picker.host-filter,button.icon-button) { width:34px; height:34px; margin:0; min-height:0; border-radius:var(--radius-4); }
 .radix-themes :is(.stage-sort, .inbox .page-heading) { margin:20px 0 4px; min-height:40px; }
 .radix-themes :is(.stage-sort,.inbox .page-heading,.settings-bar) h1 { font-size:18px; font-weight:600; letter-spacing:-.025em; }
 .radix-themes .discover-sort .room-select-trigger { min-height:36px; border:0; padding-inline:8px; color:var(--secondary); font-weight:500; font-size:13px; }
@@ -208,3 +208,8 @@ body:has(.host-filter[data-state=open]) .room-select-popup {
   .explore-room-list li:not(:has(.discover-tags button)) .discover-room-foot { grid-area:2 / 2; }
   .explore-room-list li:not(:has(.discover-tags button)) .discover-description { grid-area:2 / 1; }
 }
+
+/* Native picker for documents that disallow dynamic style injection. */
+.system-picker { position:relative; min-width:0; }
+.system-picker select { position:absolute; inset:0; width:100%; height:100%; font-size:16px; opacity:0; cursor:pointer; }
+.system-picker:focus-within { outline:2px solid var(--accent-9); outline-offset:-2px; }

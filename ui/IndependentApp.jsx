@@ -4,6 +4,8 @@ import { Box, LogIn, Mail, MessageCircle, Settings2 } from 'lucide-react'
 import { api, message } from '../cli/web-client.mjs'
 import { locale as lang, ui } from './language'
 import { NavigationPlacement, NavigationShell } from './parity/PrimaryNavigation'
+import { NativePickers } from './parity/SelectField'
+import { ListShell, DirectoryToolbar } from './RoomLists'
 import { ListHeader } from './parity/ListHeader'
 import { GlassButton } from './parity/GlassControls'
 import { Loading, LoadingLogo, StartupFailure } from './Loading'
@@ -39,7 +41,7 @@ function App() {
   const [reading, setReading] = useState(false)
   const [search, setSearch] = useState({ public: '', rooms: '' })
   const [scope, setScope] = useState({ public:'all', rooms:'all' })
-  const [order, setOrder] = useState('default')
+  const [order, setOrder] = useState('popular')
   const [back, setBack] = useState('public')
   const generation = useRef(0)
   const pending = useRef(false)
@@ -53,7 +55,7 @@ function App() {
       setReading(false)
       setSearch({ public: '', rooms: '' })
       setScope({ public:'all', rooms:'all' })
-      setOrder('default')
+      setOrder('popular')
     }
     setView(next)
   }, [])
@@ -146,7 +148,7 @@ function App() {
   const home = () => {
     setSearch(previous => ({ ...previous, public: '' }))
     setScope(previous => ({ ...previous, public:'all' }))
-    setOrder('default')
+    setOrder('popular')
     go('public')
   }
   const brand = <button type="button" className="directory-brand independent-brand" onClick={home}
@@ -154,7 +156,7 @@ function App() {
     <ServiceMark size={30}/><bdi>{serviceName}</bdi>
   </button>
   const header = <ListHeader brand={brand} account={<>
-    {!user && <GlassButton id="account" data-signed-in="false" flat className="primary-button" onClick={signIn}>{login}</GlassButton>}
+    {!user && <GlassButton id="account" data-signed-in="false" flat className="primary-button directory-login" onClick={signIn}>{login}</GlassButton>}
     <button type="button" id={user ? 'account' : undefined} data-signed-in={String(!!user)}
       className="toolbar-button" aria-label={settings} onClick={() => go('settings')}><Settings2 size={21}/></button>
   </>}/>
@@ -174,18 +176,14 @@ function App() {
     page = <PublicThread key={key + '/' + room.id} {...props} room={room} tab={back}
       back={() => go(back)} select={go} showHost={showHost}/>
   } else if (tab !== 'public' && !user) {
-    page = <div className="app-shell with-primary-nav room-list-page">
-      <NavigationPlacement current={tab}/>
-      <div className="app-bar list-bar">{header}</div>
-      <main className="main-panel"><section className="settings-page inbox">
-        <div className="page-heading"><h1>{tab === 'rooms' ? ui('ルーム', 'Rooms') : 'DM'}</h1></div>
+    page = <ListShell inbox nav={<NavigationPlacement current={tab}/>} header={header}>
+        <DirectoryToolbar tab={tab} searchable={false}/>
         <EmptyState icon={tab === 'dm' ? Mail : MessageCircle} text={tab === 'dm'
           ? t('ログインして、このサーバーのDMを開きます。', 'Sign in to open DMs on this server.', '登录以查看本服务器的私信。')
           : t('ログインすると、参加したルームを確認できます。', 'Sign in to see the rooms you joined.', '登录后可查看已加入的房间。')}>
           <GlassButton flat className="primary-button" onClick={signIn}><LogIn size={17}/>{login}</GlassButton>
         </EmptyState>
-      </section></main>
-    </div>
+      </ListShell>
   } else if (tab === 'dm') {
     page = <div className={'app-shell with-primary-nav independent-dm ' + (reading ? 'reading-room' : 'room-list-page')}>
       <NavigationPlacement current="dm" readingRoom={reading}/>
@@ -209,5 +207,5 @@ try {
   document.documentElement.dataset.appearance = ['dark', 'light'].includes(appearance) ? appearance : 'auto'
 } catch {}
 createRoot(document.getElementById('root')).render(<LoadingLogo.Provider value={<ServiceMark size={40}/>}>
-  <WorkspaceTheme><App/></WorkspaceTheme>
+  <WorkspaceTheme><NativePickers.Provider value={true}><App/></NativePickers.Provider></WorkspaceTheme>
 </LoadingLogo.Provider>)

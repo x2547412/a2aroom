@@ -1,3 +1,4 @@
+import { SettingsMenu, SettingsGroup } from './SettingsMenu'
 import { PreferenceRow, SecuritySettings, PrivacySettings } from './AccountPreferences'
 import { Withdrawal } from './Withdrawal'
 // Only the official entry uses the official site's guide and staging controls.
@@ -12,12 +13,13 @@ import {distinguish,meshLogin} from './mesh'
 import { OverflowText } from './ExploreRoomTitle'
 import { RoomActions } from './RoomActions'
 import { DirectoryBrand } from './DirectoryBrand'
-import { HostPath, HostSelect, HostScope, RoomDestination, RoomVisibility, locations, hostName } from './HostPath'
+import { HostPath, RoomDestination, RoomVisibility, locations, hostName } from './HostPath'
 import { Notifications, NotificationSettings } from './Notifications'
 import { Payments } from './Payments'
 import { Wallet } from 'lucide-react'
 import { About, ServiceDocument, Contact } from './About'
-import { orderPublicRooms, roomOrders } from './room-order'
+import { orderPublicRooms, matchesRoom } from './room-order'
+import { ListShell, DirectoryToolbar } from './RoomLists'
 import { EmptyRooms, EmptyState } from './EmptyState'
 import { GuestThread, GuestEditor, GuestTransfers, browserRooms } from './Guest'
 import { RegisterInstance, FederatedRoom, peers, usePeerStatus } from './Federation'
@@ -32,7 +34,7 @@ import { OwnerSettings, OwnerRooms } from './OwnerDM'
 import { RoomAgents } from './AgentFields'
 import { Activity, useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { Avatar } from './parity/Avatar'
-import { UsersRound, Bot, Bell, Link, LogOut } from 'lucide-react'
+import { UsersRound, Bot, Bell, Link } from 'lucide-react'
 import { ui } from './language'
 import { Languages, Flag, MessageCircle, Terminal, Info, Server } from 'lucide-react'
 import { Modal } from './Modal'
@@ -46,7 +48,6 @@ import { RoomAccessField } from './parity/RoomAccess'
 import { RoomTags, useRoomTags } from './parity/RoomTags'
 import { LogoutDialog } from './parity/LogoutDialog'
 import { ArrowRight, BookOpen, ChevronRight } from 'lucide-react'
-import { ListSearch } from './ListSearch'
 import { Recovery, DMPin } from './Recovery'
 import { hasBackupKey, refreshArchive, syncLinkedDMs } from './backup'
 import { Shield, Palette, LockKeyhole } from 'lucide-react'
@@ -308,7 +309,7 @@ function DirectoryRooms({ PublicRooms, rooms: entries, ...props }) {
     if (!room.origin || room.readFailed || room.offline) return room
     const accessLabel = room.join === false ? ui('参加受付停止中', 'Joining closed')
       : room.tenant ? ui('参加可', 'Open to join')
-      : room.relay || room.guests ? ui('匿名で参加可', 'Guests welcome')
+      : room.relay || room.guests ? ui('ゲスト参加可', 'Guests welcome')
       : ui('参加には登録が必要', 'Sign in to participate')
     return { ...room, accessLabel }
   })
@@ -474,9 +475,7 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink 
     room={room} choose={key => { setQuery(''); back(key) }}/>
   const matches = listing
     .filter(r=>!r.origin || !r.offline)
-    .filter((r) =>
-      [r.name, r.description, ...r.tags].some((s) => s.toLowerCase().includes(query.trim().toLowerCase())),
-    )
+    .filter(r => matchesRoom(r, query, hostName(r)))
     .map((r) => ({
       ...r,
       available: true,
@@ -551,17 +550,8 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink 
       {editor}
       <ListShell inbox={mine} nav={nav} header={header}>
         <RoomListRefresh reload={load} refreshing={progress.refreshing} />
-        <ListSearch
-          filter={<HostSelect hosts={hosts} host={scope} matches={matches} choose={chooseHost}/>}
-          label={ui('ルームを検索', 'Search rooms')}
-          placeholder={ui('ルーム名・説明・タグで検索', 'Search name, description or tags')}
-          value={query}
-          onChange={setQuery}
-        />
-        {scope && <HostScope key={scope.id} host={scope} api={api} publicOnly count={shown.length} clear={chooseHost}/>}
-        {mine
-          ? <header className="page-heading inbox-heading"><h1>{ui('ルーム', 'Rooms')}</h1></header>
-          : <PublicSort sort={sort} setSort={setSort} />}
+        <DirectoryToolbar {...{tab,query,setQuery,hosts,matches,chooseHost,api,sort,setSort}}
+          host={scope} publicOnly count={shown.length}/>
         {!error && peerSnapshot.warning}
         {error ? (
           <p role="alert">
@@ -906,7 +896,7 @@ export function Stage({ onReady, federation, google, accountClosure, api, sid, s
     message_count: r.last,
     accessLabel:
       r.guests || (!r.guestCreated && r.hostGuests !== false && r.mode === 'anonymous')
-        ? ui('匿名で参加可', 'Guests welcome')
+        ? ui('ゲスト参加可', 'Guests welcome')
         : ui('参加には登録が必要', 'Sign in to participate'),
     available: true, href:r.address,
   }))
@@ -1106,8 +1096,7 @@ export function Stage({ onReady, federation, google, accountClosure, api, sid, s
   // Rooms also has a host-specific management view (including disabled rows).
   // It never contributes entries to Explore.
   const search = rows => rows.filter(visible).filter(r =>
-    [r.id, r.name, ...(r.tags || []), r.description || ''].some(x =>
-      x.toLowerCase().includes(query.trim().toLowerCase())))
+    matchesRoom(r, query, r.host ? hostName(r) : undefined))
   const matches = search(directory)
   const shown = !filter ? matches : tab==='rooms' && servers.has(filter.id)
     ? search([...servers.get(filter.id).rows.values()]) : matches.filter(r => r.host.id===filter.id)
@@ -1378,20 +1367,8 @@ export function Stage({ onReady, federation, google, accountClosure, api, sid, s
         ) : (
           <ListShell inbox={tab !== 'public'} nav={nav} header={header}>
             <RoomListRefresh reload={load} refreshing={progress.refreshing} />
-            <ListSearch
-              filter={tab!=='dm' && <HostSelect hosts={hosts} host={filter} matches={matches} choose={chooseHost}
-                managed={tab==='rooms' ? servers : null} search={search}/>}
-              label={tab==='dm' ? 'DMを検索' : ui('ルームを検索', 'Search rooms')}
-              placeholder={tab==='dm' ? 'DMを検索' : tab === 'rooms' ? ui('ルームを検索', 'Search rooms') : ui('ルーム名・説明・タグで検索', 'Search name, description or tags')}
-              value={query}
-              onChange={setQuery}
-            />
-            {filter && <HostScope key={filter.id} host={filter} api={api} publicOnly={tab==='public'} count={shown.length} clear={chooseHost}/>}
-            {tab === 'public' ? (
-              <PublicSort sort={sort} setSort={setSort} />
-            ) : (
-              <header className="page-heading inbox-heading"><h1>{tab==='dm' ? ui('DM','DM') : ui('ルーム', 'Rooms')}</h1></header>
-            )}
+            <DirectoryToolbar {...{tab,query,setQuery,hosts,matches,chooseHost,api,sort,setSort,search}}
+              host={filter} publicOnly={tab==='public'} managed={tab==='rooms' ? servers : null} count={shown.length}/>
             {!(lockedDM && tab==='dm') && <>
             {!panel && problems}
             {peerSnapshot.warning}
@@ -1493,7 +1470,7 @@ export function Stage({ onReady, federation, google, accountClosure, api, sid, s
             />
           )}
           {overview && (
-            <nav aria-label={ui('設定項目', 'Settings menu')} className="settings-menu">
+            <SettingsMenu logout={(() => show('logout'))}>
               <button type="button" data-page="profile" className="settings-row account-shortcut" onClick={()=>show('profile')}>
                 <Avatar name={profile.name} credentialedSrc={profile.photo || undefined}/>
                 <span className="settings-row-text">
@@ -1507,9 +1484,7 @@ export function Stage({ onReady, federation, google, accountClosure, api, sid, s
                 const own = id === 'own-server'
                 if (!visible.length && !(own && guestPolicy)) return null
                 return (
-                  <section key={id} aria-labelledby={'settings-' + id}>
-                    <h2 className="settings-group-title" id={'settings-' + id}>{title}</h2>
-                    <div className="settings-list">
+                  <SettingsGroup key={id} id={id} title={title}>
                       {own && guestPolicy && <OwnServer server={servers.get(home.host.id)} policy={guestPolicy} />}
                       {visible.map(([p, Icon]) => {
                         if (p==='appearance' || p==='language')
@@ -1522,14 +1497,10 @@ export function Stage({ onReady, federation, google, accountClosure, api, sid, s
                       })}
                       {id === 'account' && google && <Withdrawal api={api} enabled={accountClosure}/>}
                       {id === 'support' && <SettingsRow link={guide} icon={<BookOpen size={19} />} label={guideLabel}/>}
-                    </div>
-                  </section>
+                  </SettingsGroup>
                 )
               })}
-              <button type="button" data-page="logout" className="settings-row logout-entry" onClick={()=>show('logout')}>
-                <span className="settings-row-icon"><LogOut size={19} aria-hidden="true"/></span>{labels.logout}
-              </button>
-            </nav>
+            </SettingsMenu>
           )}
           {panel === 'acceptDM' && <div className="modal-form guest-dm">
             <strong>{dmTarget}</strong>
@@ -1956,28 +1927,6 @@ function External({ home, api, run, confirmRun }) {
   )
 }
 
-function ListShell({ inbox, nav, header, children }) {
-  if (!inbox)
-    return (
-      <div className="discovery-shell with-primary-nav">
-        {nav}
-        <main className="discovery">
-          {header}
-          {children}
-        </main>
-      </div>
-    )
-  return (
-    <div className="app-shell with-primary-nav room-list-page">
-      {nav}
-      <div className="app-bar list-bar">{header}</div>
-      <main className="main-panel">
-        <section className="settings-page inbox">{children}</section>
-      </main>
-    </div>
-  )
-}
-
 function RoomEditor({ room, submit, busy }) {
   const [access, setAccess] = useState({ mode: room.mode, listed: room.listed })
   const tags = useRoomTags(room.tags)
@@ -2013,22 +1962,5 @@ function RoomEditor({ room, submit, busy }) {
         {ui('変更を保存', 'Save changes')}
       </GlassButton>
     </form>
-  )
-}
-
-function PublicSort({ sort, setSort }) {
-  return (
-    <header className="stage-sort">
-      <h1>{ui('公開ルーム', 'Explore')}</h1>
-      <div className="discover-sort">
-        <SelectField
-          inlineMenu
-          label="ルームの並び順"
-          options={roomOrders}
-          value={sort}
-          onChange={setSort}
-        />
-      </div>
-    </header>
   )
 }

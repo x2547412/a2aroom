@@ -1,5 +1,6 @@
+import { SettingsMenu, SettingsGroup } from './SettingsMenu'
 import { useRef, useState } from 'react'
-import { Languages, LogIn, LogOut, Monitor, Server, UserRoundMinus } from 'lucide-react'
+import { Languages, LogIn, Monitor, Server, UserRoundMinus } from 'lucide-react'
 import { clearAccount, message } from '../cli/web-client.mjs'
 import { eraseIndependentDM, lockIndependentDM } from '../cli/web-dm-client.mjs'
 import { ui } from './language'
@@ -28,10 +29,8 @@ export function IndependentSettings({ view, show, back, t, api }) {
     } catch (e) { setStatus(message(e)) }
   }
   return <SettingsPage page overview title={ui('設定', 'Settings')} onClose={back}>
-    <nav aria-label={ui('設定項目', 'Settings menu')} className="settings-menu">
-      <section>
-        <h2 className="settings-group-title">{location.host}</h2>
-        <div className="settings-list">
+    <SettingsMenu logout={user && (() => show('logout'))}>
+      <SettingsGroup id="account" title={location.host}>
           {user ? <div className="settings-row">
             <span className="settings-row-text">
               <strong><bdi>{user.email}</bdi></strong>
@@ -39,19 +38,13 @@ export function IndependentSettings({ view, show, back, t, api }) {
             </span>
           </div> : <SettingsRow page="login" label={label.login} icon={<LogIn size={19}/>} onClick={() => show('login')}/>}
           {user?.admin && <SettingsRow page="admin" label={label.admin} note={status} icon={<Server size={19}/>} onClick={operator}/>}
-        </div>
-      </section>
-      <div className="settings-list">
+          {user && <SettingsRow page="withdraw" label={label.withdraw} icon={<UserRoundMinus size={19}/>} onClick={() => show('withdraw')}/>}
+      </SettingsGroup>
+      <SettingsGroup id="preferences" title={ui('表示','Display')}>
         <PreferenceRow page="appearance" Icon={Monitor} label={ui('外観', 'Appearance')}/>
         <PreferenceRow page="language" Icon={Languages} label={ui('言語', 'Language')}/>
-      </div>
-      {user && <>
-        <button type="button" id="logout" data-page="logout" className="settings-row logout-entry" onClick={() => show('logout')}>
-          <span className="settings-row-icon" aria-hidden="true"><LogOut size={19}/></span>{label.logout}
-        </button>
-        <SettingsRow page="withdraw" label={label.withdraw} icon={<UserRoundMinus size={19}/>} onClick={() => show('withdraw')}/>
-      </>}
-    </nav>
+      </SettingsGroup>
+    </SettingsMenu>
   </SettingsPage>
 }
 

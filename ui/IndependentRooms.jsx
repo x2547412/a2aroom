@@ -1,12 +1,16 @@
+import { ChatPanel, ComposerLine } from './Conversation'
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
-import { ChevronRight, Info, ListFilter, MessageCircle, Send, X } from 'lucide-react'
+import { MessageCircle } from 'lucide-react'
 import { message, write } from '../cli/web-client.mjs'
 import { publicDomain } from '../staging/hostname.js'
-import { locale, ui } from './language'
+import { ui } from './language'
 import { ChatBubble } from './ChatBubble'
 import { EmptyRooms, EmptyState } from './EmptyState'
-import { ExploreRoomTitle, ScrollLabel } from './ExploreRoomTitle'
-import { ListSearch } from './ListSearch'
+import { OverflowText } from './ExploreRoomTitle'
+import { HostPath } from './HostPath'
+import { ListShell, DirectoryToolbar, PublicRooms, RoomRows } from './RoomLists'
+import { matchesRoom, orderPublicRooms } from './room-order'
+import { distinguish } from './mesh'
 import { Loading } from './Loading'
 import { Modal } from './Modal'
 import { RoomHeader } from './RoomHeader'
@@ -15,19 +19,7 @@ import { GlassButton } from './parity/GlassControls'
 import { JoinActions } from './parity/Join'
 import { NavigationPlacement } from './parity/PrimaryNavigation'
 
-// A native control uses the shared select styling without injecting inline
-// stylesheets into the independent host's strict same-origin document.
-function RoomSelect({ label, options, value, onChange }) {
-  return <span className="room-select-native independent-select">
-    <select aria-label={label} value={value} onChange={event => onChange(event.currentTarget.value)}>
-      {Object.entries(options).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-    </select>
-  </span>
-}
-
-const normalize = value => value.normalize('NFKC').toLowerCase().trim()
 const fallbackHost = host => host === 'app.a2aroom.com' ? 'a2aroom.com' : 'CLI · ' + host.slice(0, 8)
-const byName = new Intl.Collator(locale, { numeric:true, sensitivity:'base' })
 // The server verifies ownership. A label has no routing or authorization role,
 // and must disappear on expiry even if the next directory request is pending.
 function useHostNames(rows) {
@@ -56,116 +48,50 @@ function useHostNames(rows) {
   }, [expiry])
   return names
 }
-function HostLabel({name}) {
-  return <bdi className="independent-label" dir="ltr">{name}</bdi>
-}
-const participation = (room, t) => room.guests
-  ? ui('ゲスト参加可', 'Guests welcome')
-  : t('閲覧のみ', 'Read only', '仅限阅读')
-
-function HostFilter({hosts, matches, scope, setScope, t, control}) {
-  const counts = new Map()
-  for (const row of matches) counts.set(row.host, (counts.get(row.host) || 0) + 1)
-  return <span className="independent-filter" data-active={scope !== 'all'}>
-    <ListFilter size={19} aria-hidden="true"/>
-    <select ref={control} aria-label={t('ホストで絞り込む', 'Filter by host', '按主机筛选')}
-      value={scope} onChange={event => setScope(event.currentTarget.value)}>
-      <option value="all">{t('すべて', 'All hosts', '全部')} · {matches.length}</option>
-      {Array.from(hosts, ([host, name]) =>
-        <option key={host} value={host}>{name} · {counts.get(host) || 0}</option>)}
-    </select>
-  </span>
-}
-
-function HostScope({host, name, clear, t}) {
-  const [details, setDetails] = useState(false)
-  const place = ui('居場所', 'Location')
-  return <div className="independent-scope">
-    <HostLabel name={name}/>
-    {host !== 'app.a2aroom.com' && <button type="button" aria-haspopup="dialog"
-      aria-label={place + ' · ' + name} onClick={() => setDetails(true)}><Info size={16} aria-hidden="true"/></button>}
-    <button type="button" className="clear-host"
-      aria-label={t('絞り込みを解除', 'Clear filter', '清除筛选') + ' · ' + name} onClick={clear}>
-      <X size={16} aria-hidden="true"/>
-    </button>
-    {details && <Modal title={place} onClose={() => setDetails(false)}>
-      <div className="place-body"><dl>
-        <dt>{ui('ホスト名', 'Host name')}</dt><dd><bdi>{name}</bdi></dd>
-        <dt>{t('ホストID', 'Host ID', '主机 ID')}</dt><dd><bdi>{host}</bdi></dd>
-      </dl></div>
-    </Modal>}
-  </div>
+// Convert only public fields to presentation props. Display labels never route requests.
+function directoryModel(rows, names) {
+  const hosts = new Map()
+  for (const [id,name] of names) {
+    const official = id === 'app.a2aroom.com'
+    hosts.set(id,{id,name,count:0,publisherId:official ? undefined : id,
+      type:official ? ui('公式ホスト','Official host') : ui('他のサーバー','Other server')})
+  }
+  const rooms = rows.map(room => {
+    const host = hosts.get(room.host)
+    host.count++
+    return {...room, host, href:'#'+room.id, kind:'public', available:!room.offline, disabled:room.offline,
+      accessLabel:room.guests ? ui('ゲスト参加可','Guests welcome') : ui('閲覧のみ','Read only')}
+  })
+  return {rooms, hosts}
 }
 
 export function Directory({ view, tab, header, query, setQuery, scope, setScope, order, setOrder, select, t, missing }) {
-  const control = useRef(null)
   const inbox = tab === 'rooms'
   const rows = inbox ? view.joinedRooms ?? view.rooms.filter(r => view.joined?.includes(r.id)) : view.rooms
-  const hosts = useHostNames(rows)
-  // If a peer drops out, don't silently switch a filtered view to unrelated rooms.
-  const filtered = scope !== 'all'
-  if (filtered && !hosts.has(scope)) hosts.set(scope, fallbackHost(scope))
-  const term = normalize(query)
-  const matches = rows.filter(r => normalize([r.name, r.host, hosts.get(r.host)].join(' ')).includes(term))
-  const rooms = filtered ? matches.filter(r => r.host === scope) : matches
-  if (!inbox && order === 'name') rooms.sort((a,b) => byName.compare(a.name,b.name))
-  const search = <>
-    <ListSearch label={ui('ルームを検索', 'Search rooms')} value={query} onChange={setQuery}
-      filter={!!hosts.size && <HostFilter {...{hosts, matches, scope, setScope, t, control}}/>}/>
-    {filtered && <HostScope key={scope} host={scope} name={hosts.get(scope)} t={t}
-      clear={() => { setScope('all'); control.current?.focus({preventScroll:true}) }}/>}
-  </>
-  if (inbox) return <div className="app-shell with-primary-nav room-list-page">
-    <NavigationPlacement current="rooms"/>
-    <div className="app-bar list-bar">{header}</div>
-    <main className="main-panel"><section className="settings-page inbox">
-      {search}
-      <div className="page-heading"><h1>{ui('ルーム', 'Rooms')} <small aria-live="polite">{rooms.length}</small></h1></div>
-      {!rooms.length && <EmptyRooms tab={filtered ? 'host' : 'rooms'} query={query}>
-        {!term && <a href="#public" className="text-button">{ui('公開ルーム', 'Public rooms')}</a>}
-      </EmptyRooms>}
-      <ul id="rooms" className="room-rows">
-        {rooms.map(room => <li key={room.id}>
-          <button type="button" className="room-row" disabled={room.offline} onClick={() => select(room.id)}>
-            <span className="room-faces independent-face" aria-hidden="true"><MessageCircle size={23}/></span>
-            <span className="room-row-copy">
-              <span className="inbox-heading"><strong><ExploreRoomTitle name={room.name}/></strong></span>
-              <span className="room-row-meta"><HostLabel name={hosts.get(room.host)}/>{room.offline && ' · ' + t('オフライン', 'Offline', '离线')}</span>
-            </span>
-          </button>
-        </li>)}
-      </ul>
-    </section></main>
-  </div>
-  return <div className="discovery-shell with-primary-nav">
-    <NavigationPlacement current="public"/>
-    <main className="discovery">
-      {header}
-      {search}
-      <header className="stage-sort">
-        <h1>{ui('公開ルーム', 'Explore')} <small aria-live="polite">{rooms.length}</small></h1>
-        <div className="discover-sort">
-          <RoomSelect label={t('並べ替え', 'Sort by', '排序')}
-            options={{default:t('標準', 'Default', '默认'), name:t('名前順', 'Name', '按名称')}}
-            value={order} onChange={setOrder}/>
-        </div>
-      </header>
-      {missing && <p className="independent-note" role="status">{t('ルームに接続できません。', 'Room unavailable.', '无法连接到房间。')}</p>}
-      {!rooms.length && <EmptyRooms tab={filtered ? 'host' : 'public'} query={query}/>}
-      <ul id="rooms" className="discover-list explore-room-list">
-        {rooms.map(room => <li key={room.id}>
-          <a className="discover-room-link" href={'#' + room.id}>
-            <div className="discover-room-head">
-              <h2><ExploreRoomTitle name={room.name}/></h2>
-              <span>{participation(room, t)}</span>
-            </div>
-            <p className="discover-description remote-address"><HostLabel name={hosts.get(room.host)}/></p>
-            <ChevronRight size={18} aria-hidden="true"/>
-          </a>
-        </li>)}
-      </ul>
-    </main>
-  </div>
+  const names = useHostNames(rows)
+  // Keep the selected filter on peer loss; only the name falls back.
+  if (scope !== 'all' && !names.has(scope)) names.set(scope, fallbackHost(scope))
+  const {rooms,hosts} = directoryModel(rows,names)
+  const host = hosts.get(scope)
+  const matches = rooms.filter(r => matchesRoom(r,query,r.host.name))
+  const shown = matches.filter(r => !host || host.id === r.host.id)
+  // Presentation order does not affect the transport's local/mesh preference.
+  if (!inbox) shown.sort((a,b) => Number(b.source==='official') - Number(a.source==='official'))
+  orderPublicRooms(shown, inbox ? 'latest' : order)
+  const listed = distinguish(shown, r => JSON.stringify([r.name,r.host.name]))
+  return <ListShell inbox={inbox} nav={<NavigationPlacement current={tab}/>} header={header}>
+    <DirectoryToolbar {...{tab,query,setQuery,host,hosts,matches}} sort={order} setSort={setOrder}
+      chooseHost={id => setScope(id || 'all')} count={shown.length} publicOnly={!inbox}/>
+    {missing && <p className="independent-note" role="status">{t('ルームに接続できません。', 'Room unavailable.', '无法连接到房间。')}</p>}
+    {!shown.length && <EmptyRooms tab={host ? 'host' : tab} query={query}>
+      {inbox && !query.trim() && <GlassButton className="primary-button" onClick={()=>select('public')}>
+        {ui('公開ルームを探す','Explore public rooms')}</GlassButton>}
+    </EmptyRooms>}
+    {inbox ? <RoomRows id="rooms" open={select} rooms={listed.map(r => ({
+      ...r, preview:<OverflowText name={r.host.name}/>,
+      label:r.offline ? t('オフライン','Offline','离线') : ui('ゲスト参加中','Joined as guest'),
+    }))}/> : <PublicRooms id="rooms" rooms={listed} open={select} query={query} setQuery={setQuery}/>}
+  </ListShell>
 }
 
 // Poll only this room's public events. Never retry writes, and never append
@@ -247,19 +173,9 @@ export function PublicThread({ room, tab, back, select, showHost, view, api, ref
   const tooLong = new TextEncoder().encode(draft).length > 8192
   const label = view.user ? ui('ルームに参加', 'Join room') : ui('ログインして参加', 'Sign in to join')
   const canWrite = room.guests && joined
-  const host = useHostNames([room]).get(room.host)
-  const place = ui('居場所', 'Location')
-  const path = <nav className="host-path" aria-label={place}>
-    <button type="button" className="host-crumb independent-source" onClick={showHost}>
-      <HostLabel name={host}/>
-    </button>
-    <span aria-hidden="true">/</span>
-    {siblings.length > 1
-      ? <RoomSelect label={t('ルームを選択', 'Choose room', '选择房间')} value={room.id}
-          options={Object.fromEntries(siblings.map(r => [r.id, r.name]))}
-          onChange={select}/>
-      : <strong className="independent-current"><ScrollLabel name={room.name}/></strong>}
-  </nav>
+  const {hosts, rooms} = directoryModel(siblings, useHostNames(siblings))
+  const host = hosts.get(room.host).name
+  const path = <HostPath {...{hosts,rooms}} room={rooms.find(r => r.id === room.id)} choose={showHost} enter={select}/>
 
   useLayoutEffect(() => {
     const el = composer.current
@@ -298,24 +214,21 @@ export function PublicThread({ room, tab, back, select, showHost, view, api, ref
   }
   return <div className="app-shell with-primary-nav reading-room independent-thread">
     <NavigationPlacement current={tab} readingRoom/>
-    <RoomHeader path={path} back={back} messages={rows} scroll={scroll} loading={!rows}/>
-    <main className="main-panel"><section className="chat-panel">
-      <div className="chat-scroll" ref={scroll} tabIndex={-1}>
-        <div className="chat-inner" id="messages">
+    <RoomHeader path={path} summary={room} back={back} messages={rows} scroll={scroll} loading={!rows}/>
+    <ChatPanel scroll={scroll} messagesId="messages" history={<>
           {!rows && !error && <Loading/>}
           {rows?.length === 0 && <EmptyState icon={MessageCircle} text={ui('まだ投稿はありません。', 'No posts yet.')}/>}
           {rows?.map(event => <Post key={event.sequence} event={event} t={t}/>)}
           {error && <p role="alert">{error} <button className="text-button" onClick={reload}>{t('再試行', 'Retry', '重试')}</button></p>}
-        </div>
-      </div>
+        </>}>
       <div id="action" className="composer-area" ref={composer}>
         {!joining && problem && <p role="alert">{problem}</p>}
-        {!room.guests ? <div className="guest-join"><small>{participation(room, t)}</small></div>
+        {!room.guests ? <div className="guest-join"><small>{ui('閲覧のみ','Read only')}</small></div>
           : !canWrite ? <div className="guest-join">
             <JoinActions label={label} disabled={busy || !rows} onJoin={view.user ? () => setJoining(true) : signIn}/>
           </div> : <form className="composer" onSubmit={submit}>
             {tooLong && <small role="alert">{t('投稿は8192バイトまでです。', 'Limit posts to 8192 bytes.', '帖子不能超过 8192 字节。')}</small>}
-            <div className="composer-line">
+            <ComposerLine busy={busy} disabled={busy || !draft.trim() || tooLong}>
               <textarea ref={area} rows="1" aria-label={ui('メッセージ', 'Message')} placeholder={ui('メッセージを入力', 'Message')}
                 value={draft} readOnly={busy} onChange={event => setDraft(event.target.value)}
                 onKeyDown={event => {
@@ -325,11 +238,10 @@ export function PublicThread({ room, tab, back, select, showHost, view, api, ref
                     event.currentTarget.form.requestSubmit()
                   }
                 }}/>
-              <button className="send-button" aria-label={ui('送信', 'Send')} disabled={busy || !draft.trim() || tooLong}><Send size={20}/></button>
-            </div>
+            </ComposerLine>
           </form>}
       </div>
-    </section></main>
+    </ChatPanel>
     {joining && <Modal title={room.name} subtitle={host} closeDisabled={busy}
       onClose={() => { setJoining(false); setProblem('') }}>
       <form className="modal-form stage-form" onSubmit={submit}>

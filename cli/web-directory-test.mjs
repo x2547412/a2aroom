@@ -57,6 +57,15 @@ try {
   assert.deepEqual(first.map(r=>r.source),['local','mesh','official'])
   assert.equal(first[1].name,'Pinned')
   assert.equal(first[2].id,id)
+  const stats = {human_count:5,agent_count:2,message_count:10,lastPostAt:100}
+  const extra = {tags:['topic'],description:'Description'}
+  Object.assign(native,stats,extra,{members:['hidden'],privateKey:'forbidden',session:'secret'})
+  const listing = await directory({...opts,official:true},()=>[{...local,...stats}],()=>[{...mesh,...stats}]).catalog()
+  assert.deepEqual(listing[0],{...first[0],...stats})
+  assert.deepEqual(listing[1],first[1])
+  assert.deepEqual(listing[2],{...first[2],...stats,...extra})
+  Object.assign(native,{human_count:-1, tags:['in\u0000valid'],description:'x'.repeat(501)})
+  assert.deepEqual((await on().catalog())[2],{...first[2],lastPostAt:100})
   const result=await live.invoke(first[2],'messages',{after:0})
   assert.deepEqual(result.events,[{sequence:1,text:'あ'.repeat(8192)}])
   for (const text of ['声'.repeat(8192),'[添付]'+'c'.repeat(77996)]) {

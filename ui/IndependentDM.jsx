@@ -1,12 +1,14 @@
+import { ChatPanel, ComposerLine } from './Conversation'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUp, Ban, Copy, LockKeyhole, MailPlus, UserRound } from 'lucide-react'
+import { Ban, Copy, LockKeyhole, MailPlus, UserRound } from 'lucide-react'
 import { independentDM, localHandle, watchLock } from '../cli/web-dm-client.mjs'
 import { Avatar } from './parity/Avatar'
 import { GlassButton } from './parity/GlassControls'
 import { ChatBubble } from './ChatBubble'
 import { DMPreview } from './DMPreview'
 import { EmptyRooms, EmptyState } from './EmptyState'
-import { ListSearch } from './ListSearch'
+import { ui } from './language'
+import { DirectoryToolbar, RoomRows } from './RoomLists'
 import { Loading } from './Loading'
 import { Modal } from './Modal'
 import { RoomHeader } from './RoomHeader'
@@ -135,13 +137,11 @@ function Inbox({ client, t, lang, setReading }) {
   if (room) return <Conversation key={id} {...{client,room,t,lang,run,busy,block,alert}}
     back={() => {setId('');show('')}} onBlock={() => blockUser(room.partner)}/>
   return <main className="main-panel"><section className="settings-page inbox" translate="no">
-    {home.enabled && <ListSearch label={t('DM IDで検索','Search by DM ID','搜索私信 ID')} value={query} onChange={setQuery}/>}
-    <div className="page-heading inbox-heading"><h1>DM</h1>
-      {home.enabled && <>
+    <DirectoryToolbar tab="dm" query={query} setQuery={setQuery} searchable={home.enabled}
+      actions={home.enabled && <>
         <button type="button" className="toolbar-button" aria-label={contact} onClick={() => show('contact')}><UserRound size={20}/></button>
         <GlassButton flat className="primary-button" onClick={() => show('compose')}><MailPlus size={17}/>{compose}</GlassButton>
-      </>}
-    </div>
+      </>}/>
     {!modal && alert}
     {!home.enabled ? <EmptyState icon={LockKeyhole} text={t(
       'このサーバー内の暗号化DMを、このブラウザだけで使えます。ブラウザのデータを消すと鍵と履歴は復元できません。',
@@ -152,20 +152,11 @@ function Inbox({ client, t, lang, setReading }) {
       </GlassButton>
     </EmptyState> : rows.length === 0 ? <EmptyRooms tab="dm" query={query}>
       {!query && <button type="button" className="outline-button" onClick={() => show('contact')}>{contact}</button>}
-    </EmptyRooms> : <ul className="room-rows">
-      {rows.map(r => <li key={r.id}>
-        <button className="room-row" type="button" onClick={() => {show('');setId(r.id)}}>
-          <Avatar name={r.partner}/>
-          <span className="room-row-copy"><strong dir="ltr">{r.partner}</strong>
-            <span className="room-row-preview">
-              <DMPreview api={client.call} room={r} me={home.me} storage={client.storage}/>
-              {r.intro.waiting && <span className="dm-row-status">{r.owner
-                ? t('承認待ち','Pending','待确认') : t('リクエスト','Request','请求')}</span>}
-            </span>
-          </span>
-        </button>
-      </li>)}
-    </ul>}
+    </EmptyRooms> : <RoomRows open={id => {show(''); setId(id)}} rooms={rows.map(r => ({
+      id:r.id, kind:'dm', name:ui('DM · ','DM · ')+r.partner, faces:[{name:r.partner}],
+      preview:<DMPreview api={client.call} room={r} me={home.me} storage={client.storage}/>,
+      label:r.intro.waiting ? (r.owner ? t('承認待ち','Pending','待确认') : t('リクエスト','Request','请求')) : ui('DM · E2EE','DM · E2EE'),
+    }))}/>}
     {modal === 'contact' && <Modal title={contact} onClose={() => show('')} closeDisabled={busy}>
       <div className="modal-form stage-form">
         <Address {...{home,t,contact}}/>
@@ -218,12 +209,12 @@ function Write({t,busy,alert,run,client,mine,enter,room}) {
       enter?.(id)
     })
   }
-  const field = <textarea rows={room ? 1 : 3} aria-label={message} placeholder={message} required
+  const field = <textarea rows={room ? 1 : 3} aria-label={message} placeholder={room ? ui("メッセージを入力","Message") : message} required
     maxLength={2000} autoCorrect="off" autoComplete="off" readOnly={busy} spellCheck={false} value={text}
     onChange={e => {op.current = null;setText(e.target.value)}}/>
-  if (room) return <form className="composer" onSubmit={submit}><div className="composer-line">
-    {field}<button className="send-button" type="submit" aria-label={send} disabled={disabled}><ArrowUp size={20}/></button>
-  </div></form>
+  if (room) return <form className="composer" onSubmit={submit}><ComposerLine busy={busy} disabled={disabled}>
+    {field}
+  </ComposerLine></form>
   return <form className="modal-form stage-form" onSubmit={submit}>
     <label>{t('相手のDM ID','Recipient DM ID','对方的私信 ID')}
       <input autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} required dir="ltr"
@@ -268,18 +259,16 @@ function Conversation({client,room,t,lang,back,run,busy,block,alert,onBlock}) {
     <RoomHeader path={<strong className="dm-title" dir="ltr">{room.partner}</strong>} back={busy ? undefined : back}
       messages={log} scroll={scroll} actions={<button type="button" className="toolbar-button" aria-label={block}
         disabled={busy} onClick={() => setConfirm(true)}><Ban size={19}/></button>}/>
-    <main className="main-panel"><section className="chat-panel" translate="no">
-      <div ref={scroll} className="chat-scroll" tabIndex={-1} aria-label={t('DM履歴','DM history','私信记录')}
-        onScroll={({currentTarget:p}) => {follow.current = p.scrollHeight - p.scrollTop - p.clientHeight < 44}}>
-        <div className="chat-inner">
+    <ChatPanel scroll={scroll} label={t('DM履歴','DM history','私信记录')} translate="no"
+      onScroll={({currentTarget:p}) => {follow.current = p.scrollHeight - p.scrollTop - p.clientHeight < 44}}
+      history={<>
           {log === null ? <Loading/> : !log ? <p role="alert">{failure(t,{})}</p> :
             log.map(m => <ChatBubble key={m.sequence} sequence={m.sequence} own={m.author === room.self}
               avatar={<Avatar name={room.partner}/>}
               meta={m.postedAt && <time>{new Date(m.postedAt).toLocaleTimeString(lang,{hour:'2-digit',minute:'2-digit'})}</time>}>
               <span className="message-body" dir="auto">{m.text}</span>
             </ChatBubble>)}
-        </div>
-      </div>
+        </>}>
       <div className="composer-area" ref={composer}>
         {!confirm && alert}
         {waiting && owner && <p className="dm-limit" role="status">{remaining > 0
@@ -291,7 +280,7 @@ function Conversation({client,room,t,lang,back,run,busy,block,alert,onBlock}) {
             onClick={() => run(() => client.accept(id))}>{t('承認する','Accept','接受')}</GlassButton>
         </div> : (!waiting || remaining > 0) && <Write {...{room,client,t,run,busy}}/>)}
       </div>
-    </section></main>
+    </ChatPanel>
     {confirm && <Modal title={block} closeDisabled={busy} onClose={() => setConfirm(false)}>
       <div className="modal-form stage-form">
         <strong dir="ltr" className="message-body">{room.partner}</strong>

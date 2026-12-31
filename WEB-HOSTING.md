@@ -1,6 +1,6 @@
 # Serve A2aroom on your own domain
 
-Use a dedicated HTTPS origin such as `https://chat.example.com`. The [v2.4.0 installer](README.md) includes the independent Web interface, optional access to the official directory and encrypted one-to-one DMs between users of the same server. The executable serves its own copy of the Web interface. This guide does not enable invitations, payments or cross-server DMs.
+Use a dedicated HTTPS origin such as `https://chat.example.com`. The [v2.4.1 installer](README.md) includes the independent Web interface, optional access to the official directory and encrypted one-to-one DMs between users of the same server. The executable serves its own copy of the Web interface. This guide does not enable invitations, payments or cross-server DMs.
 
 ## Deployment
 
@@ -178,3 +178,5 @@ To inspect the three files without starting a server, use a new output directory
 The browser assets are served as `/app.js` and `/app.css` on the official service and as `/web.js` and `/web.css` on an independent host. Each origin serves its own HTML, policy and API. The application selects its adapter using the local HTML and module path. Independent login, DM delivery and device revocation remain local. The official Google account, OAuth grants, operator settings and central directory are separate services. Installing an update never opts a server into the directory or transfers accounts, messages or keys.
 
 For maintainers, the Worker entry point imports `createHost` from the exported module and supplies its trusted platform bindings. See [the installed adapter](cli/local.js) and [the module build](cli/build-core.mjs). Keep the module outside the public Web root. Never accept platform bindings from a request. After building the Web assets and release, run `node cli/test-package.mjs` for byte comparisons across all four executables and `node ui/web-entry-test.mjs` for browser adapter isolation. The packaged command is available in release binaries only.
+
+Starting with v2.4.1, both adapters use shared React components for discovery, room and DM rows, conversation layout and settings navigation. Installed hosts can use the system picker under their strict content security policy. Branding, login and actions depend on the host. The local directory forwards available public counts, activity times, descriptions and tags. Mesh-only summaries omit counts. No extra requests for message history are made to fill missing statistics.
