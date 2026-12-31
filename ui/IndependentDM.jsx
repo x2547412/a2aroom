@@ -72,11 +72,11 @@ function Inbox({ client, t, Thread, request, setCanDM, setReading, onComposed })
   const generation = useRef(0)
   const opened=useRef(request)
   useLayoutEffect(()=>{
-    setCanDM(!!home?.enabled)
+    setCanDM(!!home?.enabled && !home.device)
     return ()=>setCanDM(false)
   },[home?.enabled,setCanDM])
   useEffect(()=>{
-    if(request===-1 && home?.enabled) {
+    if(request===-1 && home?.enabled && !home.device) {
       show('compose')
       opened.current=0
       onComposed()
@@ -84,7 +84,7 @@ function Inbox({ client, t, Thread, request, setCanDM, setReading, onComposed })
     }
     if (opened.current === request) return
     opened.current=request
-    if (home?.enabled) show('compose')
+    if (home?.enabled && !home.device) show('compose')
   },[request,home?.enabled])
   const room = home?.rows.find(row => row.id === id)
   useLayoutEffect(() => {
@@ -158,9 +158,9 @@ function Inbox({ client, t, Thread, request, setCanDM, setReading, onComposed })
       </>}/>
     {!modal && alert}
     {!home.enabled ? <EmptyState icon={LockKeyhole} text={t(
-      'このサーバー内の暗号化DMを、このブラウザだけで使えます。ブラウザのデータを消すと鍵と履歴は復元できません。',
-      'Encrypted DMs on this server work in this browser only. Clearing browser data permanently removes your keys and history.',
-      '本服务器的加密私信仅限此浏览器使用。清除浏览器数据后，密钥和记录将无法恢复。')}>
+      'このブラウザで暗号化DMを有効にします。別の端末への引き継ぎはセキュリティ設定から行えます。',
+      'Enable encrypted DMs here. Use Security settings to back up conversations for another browser.',
+      '在此浏览器上启用加密私信。可在安全设置中备份会话以在其他设备恢复。')}>
       <GlassButton flat className="primary-button" disabled={busy} onClick={() => run(client.enable)}>
         {t('この端末でDMを使う','Enable DMs on this device','在此设备上启用私信')}
       </GlassButton>
@@ -168,7 +168,7 @@ function Inbox({ client, t, Thread, request, setCanDM, setReading, onComposed })
       {!query && <button type="button" className="outline-button" onClick={() => show('contact')}>{contact}</button>}
     </EmptyRooms> : <RoomRows open={id => {show(''); setId(id)}} rooms={rows.map(r => ({
       id:r.id,kind:r.kind,lastPostAt:r.lastPostAt,faces:[{name:r.partner}],
-      ...dmRow(r,{api:client.call, me:home.me, storage:client.storage,partner:r.partner}),
+      ...dmRow(r,{api:client.call, me:home.device || home.me, storage:client.storage,partner:r.partner}),
     }))}/>}
     {modal === 'contact' && <Modal title={contact} onClose={() => show('')} closeDisabled={busy}>
       <div className="modal-form stage-form">

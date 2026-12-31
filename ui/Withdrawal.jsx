@@ -1,3 +1,4 @@
+import {t} from './SignInMethods'
 import { useEffect, useRef, useState } from 'react'
 import { openDB } from 'idb'
 import { UserRoundMinus } from 'lucide-react'
@@ -48,6 +49,13 @@ export function Withdrawal({ api, enabled }) {
 }
 
 function VerifiedWithdrawal({ api }) {
+  const [emailMode,setMode]=useState(null)
+  const [sent,setSent]=useState(false)
+  const address=useRef(null), code=useRef(null)
+  useEffect(()=>{let live=true
+    api('auth/profile').then(value=>{if(live)setMode(value.email===true)}).catch(()=>{if(live)fail(true)})
+    return ()=>{live=false}
+  },[api])
   const [open, show] = useState(false)
   const [busy, wait] = useState(false)
   const [review, setReview] = useState(null)
@@ -58,6 +66,7 @@ function VerifiedWithdrawal({ api }) {
   const title = ui('アカウントを削除', 'Delete account')
   function close() {
     setReview(null)
+    setSent(false)
     show(false)
     fail(false)
     type('')
@@ -78,7 +87,23 @@ function VerifiedWithdrawal({ api }) {
     fail(false)
     try {
       if (!review) {
-        location.assign(await api('withdrawal/start'))
+        if(emailMode) {
+          if(!address.current.reportValidity()){wait(false);return}
+          const email=address.current.value.trim()
+          if(!sent){
+            await api('withdrawal/start',{email})
+            setSent(true)
+            wait(false)
+          }else{
+            if(!code.current.reportValidity()){wait(false);return}
+            await api('auth/access',{action:'delete-code',email,code:code.current.value.trim()})
+            location.assign('/withdrawal/step-up')
+          }
+          return
+        }
+        const url=await api('withdrawal/start')
+        if(typeof url!=='string')throw Error()
+        location.assign(url)
         return
       }
       if (!agreed || text !== 'DELETE') throw Error()
@@ -116,8 +141,13 @@ function VerifiedWithdrawal({ api }) {
     <SettingsRow label={ui('退会', 'Delete account')} icon={<UserRoundMinus size={19}/>} onClick={() => show(true)}/>
     {open && <Modal title={title} initialFocus={cancel} onClose={close} closeDisabled={busy}>
       <div className="modal-form stage-form withdrawal">
-        {!review && <p>{ui('退会すると元に戻せません。現在のGoogleアカウントで本人確認した後、削除対象を確認できます。', 'Deletion is permanent. Verify your current Google account to review what will be deleted.')}</p>}
-        {error && <p role="alert">{ui('本人確認または削除対象の照合が完了しませんでした。Googleの再認証時刻を確認できない場合は退会できません。', 'Verification failed. Deletion requires a recent authentication time from Google and an unchanged list of items.')}</p>}
+        {!review && emailMode && <>
+          <p>{t('退会は取り消せません。登録メールと退会用パスキーで本人確認します。','Deletion is permanent. Verify your email and deletion passkey.','注销无法撤销。请验证邮箱和注销专用通行密钥。')}</p>
+          <label>{t('メールアドレス','Email address','电子邮箱')}<input type="email" ref={address} required maxLength={254} readOnly={sent}/></label>
+          {sent && <label>{t('確認コード','Verification code','验证码')}<input ref={code} inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{8}"/></label>}
+        </>}
+        {!review && !emailMode && <p>{ui('退会すると元に戻せません。現在のGoogleアカウントで本人確認した後、削除対象を確認できます。', 'Deletion is permanent. Verify your current Google account to review what will be deleted.')}</p>}
+        {error && <p role="alert">{emailMode?t('確認に失敗しました。','Verification failed.','验证失败。'):ui('本人確認または削除対象の照合が完了しませんでした。Googleの再認証時刻を確認できない場合は退会できません。', 'Verification failed. Deletion requires a recent authentication time from Google and an unchanged list of items.')}</p>}
         {review && <>
           <strong>{review.profile.name} <small>@{review.owner.slice(0,12)}…</small></strong>
           {review.operator && <p>{ui('運営者権限も失効します。再登録しても自動で戻りません。','Operator access will also be revoked. Registering again does not restore it.')}</p>}
@@ -136,8 +166,8 @@ function VerifiedWithdrawal({ api }) {
         </>}
         <div className="dialog-actions">
           <GlassButton ref={cancel} className="outline-button" disabled={busy} onClick={close}>{ui('キャンセル','Cancel')}</GlassButton>
-          <GlassButton className={'primary-button'+(review?' agent-delete-submit':'')} disabled={busy || (!!review && (!agreed || text!=='DELETE'))} onClick={submit}>
-            {review ? ui('退会する','Delete account') : ui('Googleで本人確認','Verify with Google')}
+          <GlassButton className={'primary-button'+(review?' agent-delete-submit':'')} disabled={busy || emailMode===null || (!!review && (!agreed || text!=='DELETE'))} onClick={submit}>
+            {review ? ui('退会する','Delete account') : emailMode?(sent?t('確認する','Verify','验证'):t('確認コードを送る','Send verification code','发送验证码')):ui('Googleで本人確認','Verify with Google')}
           </GlassButton>
         </div>
       </div>

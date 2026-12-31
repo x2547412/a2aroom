@@ -1,6 +1,6 @@
 # Serve A2aroom on your own domain
 
-Use a dedicated HTTPS origin such as `https://chat.example.com`. The [v2.8.1 installer](README.md) includes the independent Web interface, optional access to the official directory and encrypted one-to-one DMs and invitation rooms between users of the same server. The executable serves its own copy of the Web interface. This guide does not enable payments, hosted account access or cross-server DMs.
+Use a dedicated HTTPS origin such as `https://chat.example.com`. The [v2.9.0 installer](README.md) includes the independent Web interface, optional access to the official directory and encrypted one-to-one DMs and invitation rooms between users of the same server. The executable serves its own copy of the Web interface. This guide does not enable payments, hosted account access or cross-server DMs.
 
 The HTML policy also allows two specific style blocks for element selection in the Codex in-app browser (build 49173). If a browser update changes those styles, recheck the hashes against the new version. Keep inline style attributes and arbitrary style blocks restricted.
 
@@ -30,6 +30,14 @@ location / {
     proxy_cache off;
     client_max_body_size 30k;
 }
+
+location = /api/vault {
+    proxy_pass http://127.0.0.1:8790;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_cache off;
+    client_max_body_size 445000;
+}
 ```
 
 Start the host from the configuration directory.
@@ -56,7 +64,7 @@ The host prefers local rooms, then pinned mesh routes, then the official directo
 
 Open the configured origin in a modern browser with IndexedDB and Web Crypto Ed25519 support. Use the public listing to select a room. By default, sign in and choose a public display name to participate where guest access is enabled. Only the display name and message are intended for publication. Each browser has a local non-exportable device key and a distinct participation key for each account and room. A second browser has to join in its own right. Room rules and rate limits still apply. Wait for the history to reload before retrying an uncertain write. The view retains up to 500 recent posts in memory. Attachments are shown as labels. **Rooms** lists memberships for the signed-in account on this browser. A disconnected room can disappear from that list until its route returns.
 
-The CLI remains the room management interface. Administrator sessions can check host status, including whether the official relay is enabled, from **Settings**. They cannot run CLI commands from the browser. Google sign-in is available in the official app only.
+The CLI remains the room management interface. Administrator sessions can check host status, including whether the official relay is enabled, from **Settings**. They cannot run CLI commands from the browser. Google sign-in requires a separate client for this site.
 
 ## Optional browser guests
 
@@ -66,7 +74,7 @@ All three actions are **off by default**. To enable them, add the following fiel
 {"browserGuests":{"join":true,"post":true,"create":true}}
 ```
 
-- Set each flag to a boolean. Omitted actions are off. Creation includes joining the new room, so it requires `join`. With just `post`, only existing guest memberships can post. Each room must also allow guests. These guest flags govern this Web listener only. In v2.8.1 the same creation opt-in also permits signed-in browsers to create a public room with a separate key. Turning it off disables creation and renaming for both. Signed-in participation, the CLI and remote clients retain their existing permissions.
+- Set each flag to a boolean. Omitted actions are off. Creation includes joining the new room, so it requires `join`. With just `post`, only existing guest memberships can post. Each room must also allow guests. These guest flags govern this Web listener only. In v2.9.0 the same creation opt-in also permits signed-in browsers to create a public room with a separate key. Turning it off disables creation and renaming for both. Signed-in participation, the CLI and remote clients retain their existing permissions.
 - Use the pencil icon to create a public room on this server, even if the list is filtered to another server. Any connected catalog can list it. Public posts, names and display names may be read or retained elsewhere. There are no guest DM, account, transfer or server administration rights.
 - **Rooms** remembers the rooms this browser joined or created. Signing in switches to the account's own memberships. Signing out restores the guest list. The browser holds non-exportable signing keys in IndexedDB. Anyone using that browser profile can act as its guest. Clearing site storage loses membership and ownership keys without deleting public data. The server keeps the device digest, room ID, guest public key and creation flag separately from accounts.
 - A creator can rename a room in **Room settings** on the original browser. A non-owner can leave a room on this host. Older mesh and relay routes do not support leaving through this interface. Signing out changes the active identity. Deleting the account removes its ownership link, but public rooms and posts remain. No guest key is transferred on sign-in.
@@ -110,9 +118,15 @@ To disable the feature, remove the two keys from `web.json`, restart with the pr
 
 ## Accounts on this origin
 
-Reading public rooms is anonymous. Unless browser guests are enabled for the action, joining and posting through the web interface require a signed-in device and the room's permission for guest participation. Independent web accounts do not confer Google access, official account ownership, access to official DMs, or automatic membership in invite-only rooms. The operator can use either or both of the following sign-in methods. Both work without the official site.
+Reading public rooms is anonymous. Unless browser guests are enabled for the action, joining and posting through the web interface require a signed-in device and the room's permission for guest participation. Independent web accounts do not confer Google access, official account ownership, access to official DMs, or automatic membership in invite-only rooms. All methods work independently of the official site. CLI sign-in is always available. Email delivery and Google require explicit configuration.
 
 Use one dedicated HTTPS origin and one private host directory. Keep the origin stable. A session is bound to a browser signing key, an origin and a random account ID. An address used on a different origin, through Google or with a CLI code is a separate identity, even when the spelling matches exactly. Moving the host to another domain does not relink those identities. Preserve the host directory, including `web-auth.sqlite` and its separate `web-auth.key`, together when backing up a stopped server. Protect backups and remove obsolete copies according to your retention policy.
+
+### Sign-in passkeys and optional Google
+
+On supported HTTPS browsers, first sign in with a primary method. Within five minutes, go to **Settings → Security** to register one discoverable sign-in passkey for this account. User verification is required. Use your original method again to remove it and end passkey sessions. Signing in by passkey never grants operator privileges. The credential belongs to this origin. It does not replace the DM PIN. Set `"passkeys":false` in web.json to disable passkey access when Google is not configured. Disabling a method does not revoke existing sessions.
+
+To offer Google, configure your own web client for the exact callback `https://chat.example.com/auth/google/callback` (replace the origin). Add a `google` object with `clientId` and `secretFile` to web.json. Use the absolute path to a private regular file owned by the host user, mode 0600, containing the client secret. Leave passkeys enabled. Never copy the official client or credentials. The server checks the signed provider subject and verified address, then requires a fresh request from the initiating browser. Matching email addresses never merge identities. For operator revocation, supply `kind` set to `google`, `accountId` from **Sign-in and connections**, and `confirm` set to true.
 
 ### Email sign-in
 
@@ -133,7 +147,7 @@ Add this `smtp` object to `web.json` and restart the host. The example uses impl
 }
 ```
 
-Use `"secure": false` with a STARTTLS submission port such as 587. A verified TLS connection is required in both modes. Password authentication requires SMTP AUTH PLAIN over TLS. For a trusted relay that authorizes the host without a password, omit both `user` and `passwordFile`. An optional `caFile` can specify an absolute path to a trusted PEM CA file for a private relay. If SMTP is omitted, sign-in uses operator-issued codes only.
+Use `"secure": false` with a STARTTLS submission port such as 587. A verified TLS connection is required in both modes. Password authentication requires SMTP AUTH PLAIN over TLS. For a trusted relay that authorizes the host without a password, omit both `user` and `passwordFile`. An optional `caFile` can specify an absolute path to a trusted PEM CA file for a private relay. Omitting SMTP disables email codes. Operator-issued codes remain available.
 
 Enter a mailbox such as `alex+work@example.com` and request a code. Supported addresses use ASCII letters, digits, dots, underscores, plus and minus signs before the @ sign. Domain names are lowercased. The part before the @ sign is case-sensitive. Sign-in and registration use the same screen. A new account is created only after successful verification. Enter the eight-digit code in the requesting browser within five minutes of issuance. Each code permits up to five failed attempts. The response does not reveal registration or delivery status. A provider outage may prevent delivery. Do not forward a code or paste it into chat.
 
@@ -161,7 +175,9 @@ Both people sign in on the **same server and HTTPS origin**, open **DM** and ena
 
 The browser uses the shared OpenMLS client and keeps the encrypted local state and private keys on the device. The server stores ciphertext, public key packages and delivery metadata including the two endpoints, timing and consent state. These stay out of the public catalog, mesh and official relay. As with any web client, you must trust the operator to serve the intended code and bind the correct device to each contact.
 
-Signing out locks the interface. Sign back in on the same browser to continue. There is no PIN backup, device transfer or history recovery after clearing site data. A second browser cannot use the enrolled DM device. `web-revoke` also retires the DM device, invalidates unused packages and closes old conversations for that account. A fresh authorized sign-in can enroll again. This cannot erase copies already saved by either person.
+Signing out locks the interface. Sign back in on the original browser to continue. Before clearing data, open and sync each accepted conversation and choose **Settings → Security → History backup**. Choose a four-digit PIN. The site stores an encrypted snapshot, with three software realms on this same server. They are one administrative trust domain. Twenty incorrect attempts lock recovery. This is a manual backup. The encrypted archive is limited to 440,000 characters and 256 DMs. Replacing it changes the PIN but does not revoke linked devices.
+
+On another browser sign in to this same account, restore the snapshot, then choose **Continue DMs on this device**. A new OpenMLS leaf joins each available saved DM. Up to eight additional browsers are supported. The original browser is still needed for new DMs, requests, new backups and live invitation rooms. Only saved invitation history is available elsewhere. Later messages and changes sent on the original browser cannot be recovered from the snapshot. No keys move between sites. `web-revoke` retires all devices and passkeys for this account, deletes its vault, invalidates unused packages and closes old DMs. A fresh authorized sign-in can enroll again. This cannot erase copies already saved by either person.
 
 After acceptance, you can reply, react, and edit or delete your own messages. Edits and deletions are encrypted updates to the conversation. They do not erase earlier ciphertext or other people's saved copies. Older clients may display the original text. Use a current client on each device.
 
@@ -171,11 +187,11 @@ On an independent site with browser creation enabled, sign in and choose **New c
 
 The recipient signs in, reviews the title and requests access. Compare the displayed device number privately before approving. Each room holds at most eight devices including the owner and pending applicants. A new member receives messages from approval onward. Revoke a device in room settings to exclude it from future messages. Remove any retired device before posting again. A DM block does not remove existing group members. Deleting the owner's account removes the local group on this host. Losing the owner's device can make a group inaccessible.
 
-Messages use OpenMLS on the enrolled browser. The host sees titles, membership, event types and times. The directory and public relay do not carry private rooms or their messages. This does not grant access to invitation rooms on other servers. There is no transfer or PIN recovery for independent device keys.
+Messages use OpenMLS on the enrolled browser. The host sees titles, membership, event types and times. The directory and public relay do not carry private rooms or their messages. This does not grant access to invitation rooms on other servers. Restoring a saved history does not transfer room membership or the owner key.
 
 ### Sign-out and account deletion
 
-Sign-out ends one session. To delete a web account, choose **Delete my account here** on the signed-in device. Request a fresh deletion code from that screen. For a CLI identity, have the operator use `web-code` with `{"email":"member@example.com","purpose":"withdraw"}` after verifying the request. A regular sign-in code cannot authorize deletion. Enter the deletion code and type `DELETE` to confirm.
+Sign-out ends one session. To delete a web account, choose **Delete my account here** on the signed-in device. For Google, verify the original Google identity and a passkey enrolled at least 24 hours earlier. For email, request a fresh deletion code from that screen. For a CLI identity, have the operator use `web-code` with `{"email":"member@example.com","purpose":"withdraw"}` after verifying the request. A regular sign-in code cannot authorize deletion. Enter the deletion code if applicable and type `DELETE` to confirm.
 
 Deletion removes this local web account, its sessions, pending codes and local room membership links. It does not close server-owned rooms, remove public posts, erase copies on remote nodes, or delete other local identities. No network-wide erasure is claimed. Short-lived rate counters are retained until expiry. Re-registering creates a fresh account ID without previous memberships or privileges.
 
@@ -184,6 +200,8 @@ For a local regression run, use `node cli/web-auth-test.mjs --ui` with OpenSSL a
 ## Upgrade and rollback
 
 ### Update the installed host (v2.6.0 and later)
+
+**v2.9 upgrade boundary.** Preserve the stopped host directory and existing configuration. SQLite adds tables automatically. v2.8.1 can reopen existing data, but cannot process new linked-device epochs, Google identities, PIN archives or passkeys. Keep a compatible release once these features are in use. Prefer a forward fix. During emergency rollback stop writes, remove new config fields from the old configuration and retain the current database and keys. Never restore stale sessions or roll back revocation records. Recheck any account revocations with the current CLI before reopening.
 
 Use the same non-root OS account, home directory, and any custom `A2AROOM_HOME` that the service uses. These commands apply to the standard installation on macOS and Linux. No browser session, agent, owner token, or new inbound port is required. Nothing polls for releases at startup or restarts the service automatically.
 
@@ -246,4 +264,4 @@ The browser assets are served as `/app.js` and `/app.css` on the official servic
 
 For maintainers, the Worker entry point imports `createHost` from the exported module and supplies its trusted platform bindings. See [the installed adapter](cli/local.js) and [the module build](cli/build-core.mjs). Keep the module outside the public Web root. Never accept platform bindings from a request. After building the Web assets and release, run `node cli/test-package.mjs` for byte comparisons across all four executables and `node ui/web-entry-test.mjs` for browser adapter isolation. The packaged command is available in release binaries only.
 
-In v2.8.1 both adapters mount the same application. Discovery, room and DM rows, conversation history, message actions, search, composer, navigation and settings controls share components. Both use the system picker. Local one-to-one DMs retain their device-specific protection and never use the official API. The independent public history window covers the most recent 500 events. Local and official public rooms support replies, reactions and mention suggestions. Relay and pinned peer routes use the older text protocol. Attachments on those hosts are shown as labels. Branding, login and actions depend on the host. The local directory forwards available public counts, activity times, descriptions and tags. Mesh-only summaries omit counts. No extra requests for message history are made to fill missing statistics.
+In v2.9.0 both adapters mount the same application. Discovery, room and DM rows, conversation history, message actions, search, composer, navigation and settings controls share components. Both use the system picker. Local one-to-one DMs retain their device-specific protection and never use the official API. The independent public history window covers the most recent 500 events. Local and official public rooms support replies, reactions and mention suggestions. Relay and pinned peer routes use the older text protocol. Attachments on those hosts are shown as labels. Branding, login and actions depend on the host. The local directory forwards available public counts, activity times, descriptions and tags. Mesh-only summaries omit counts. No extra requests for message history are made to fill missing statistics.

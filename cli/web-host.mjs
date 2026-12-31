@@ -1,3 +1,4 @@
+import {localVault} from './web-vault.mjs'
 // Public, same-origin *only* UI for a CLI host. This listener does not proxy
 // arbitrary addresses, accept CLI credentials or expose the local portal.
 import {createServer} from 'node:http'
@@ -40,7 +41,7 @@ function webSettings(file) {
   const st=lstatSync(file)
   check(st.isFile() && st.uid===process.getuid() && !(st.mode&0o077) && st.size<=8192)
   const cfg=JSON.parse(readFileSync(file,'utf8'))
-  check(isObject(cfg) && Object.keys(cfg).every(k=>['origin','port','smtp','publishDomain','verifyPeerDomains','brandName','brandLogo','browserGuests','hiddenGuestRooms'].includes(k)),400)
+  check(isObject(cfg) && Object.keys(cfg).every(k=>['origin','port','smtp','google','passkeys','publishDomain','verifyPeerDomains','brandName','brandLogo','browserGuests','hiddenGuestRooms'].includes(k)),400)
   if(cfg.hiddenGuestRooms!==undefined)
     check(Array.isArray(cfg.hiddenGuestRooms) && cfg.hiddenGuestRooms.length<=8 &&
       cfg.hiddenGuestRooms.every(id=>typeof id==='string' && /^fed-cli-[a-f0-9]{32}-w-[a-f0-9]{30}$/.test(id)),400)
@@ -58,6 +59,8 @@ function webSettings(file) {
     (cfg.publishDomain===undefined || typeof cfg.publishDomain==='boolean') &&
     (cfg.verifyPeerDomains===undefined || typeof cfg.verifyPeerDomains==='boolean') &&
     (!cfg.publishDomain || (!url.port && publicDomain(url.hostname)===url.hostname)) &&
+    (cfg.google===undefined || (isObject(cfg.google) && cfg.passkeys!==false)) &&
+    (cfg.passkeys===undefined || typeof cfg.passkeys==='boolean') &&
     (cfg.smtp===undefined || isObject(cfg.smtp)),400)
   return cfg
 }
@@ -76,8 +79,8 @@ export function controlWeb(root,file,command,input) {
       check(Object.keys(input).every(k=>['email','admin','purpose'].includes(k)),400)
       return auth.issue(input)
     }
-    check(command==='web-revoke' && input.confirm===true && ['cli','email'].includes(input.kind),400)
-    return auth.revoke({email:input.email,kind:input.kind})
+    check(command==='web-revoke' && input.confirm===true && ['cli','email','google'].includes(input.kind),400)
+    return auth.revoke({email:input.email,accountId:input.accountId,kind:input.kind})
   } finally {auth.close()}
 }
 
@@ -146,6 +149,7 @@ export async function startWeb({root,h,cfg,domains}) {
     ['/web.css','text/css; charset=utf-8','dist/web.css'],
     ['/room-title.woff2','font/woff2','../staging/fonts/room-title.woff2'],
     ['/OFL.txt','text/plain; charset=utf-8','../staging/fonts/OFL.txt'],
+    ['/juicebox.wasm','application/wasm','dist/juicebox.wasm'],
     ['/mls.wasm','application/wasm','../ui/official/mls.wasm'],
     ...['stickers/calico.webp','default-avatar.webp','icons/brand-motion.webp','icons/brand-mark.png','icons/favicon-32.png','icons/apple-touch-icon.png']
       .map(name=>['/'+name,name.endsWith('.png')?'image/png':'image/webp','../ui/official/'+name]),
@@ -153,7 +157,8 @@ export async function startWeb({root,h,cfg,domains}) {
   const {html,logo}=brandPage(files.get('/')[1].toString('utf8'),cfg)
   files.get('/')[1]=Buffer.from(html)
   if(logo)files.set('/brand.png',['image/png',logo])
-  const auth=openWebAuth({root,origin,smtp})
+  const methods={vault:true,google:!!cfg.google,email:!!smtp,cli:true,passkey:cfg.passkeys!==false}
+  const auth=openWebAuth({root,origin,smtp,google:cfg.google,passkeys:methods.passkey})
   const db=new DatabaseSync(root+'/web-auth.sqlite')
   db.exec('PRAGMA secure_delete=ON; PRAGMA busy_timeout=4000; PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS nonces(id TEXT PRIMARY KEY,expiry INTEGER)')
   const policy=cfg.browserGuests
@@ -168,6 +173,7 @@ export async function startWeb({root,h,cfg,domains}) {
   const hasGuests=!!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='browser_joined'").get()
   const inFlight=new Set()
   const dm=openWebDM(db,origin,policy?.create===true)
+  const vault=localVault(db,origin,auth)
   const mesh=(action,room,data)=>request(h.mesh,{action,room,data},{'X-Local-Key':h.key})
   const {catalog,invoke}=directory(h,()=>local(h,'catalog'),()=>mesh('catalog',undefined,{labels:true}),domains)
   function dispatch(row,action,data) {
@@ -178,6 +184,22 @@ export async function startWeb({root,h,cfg,domains}) {
   let requests=0,period=0
   async function serve(req,res) {
     check(req.headers.host===authority && req.headers['x-forwarded-proto']==='https')
+    const getCookie=name=>{
+      const values=(req.headers.cookie || '').split(/;\s*/).filter(v=>v.startsWith(name+'='))
+      if(values.length===1)return values[0].slice(name.length+1)
+    }
+    const pending='__Host-web-oidc'
+    const proofCookie=(id,age)=>pending+'='+id+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+age
+    if(methods.google && req.method==='GET' && req.url.startsWith('/auth/google/callback?')){
+      let next='#sign-in-error',value=''
+      try {
+        const completed=await auth.callbackGoogle(new URL(origin+req.url).searchParams,getCookie(pending))
+        next=completed.deletion?'#verify-deletion':'#sign-in'
+        value=completed.proof
+      } catch { /* End the attempt without exposing OAuth values or SDK errors. */ }
+      res.writeHead(303,{'Location':'/'+next,'Set-Cookie':proofCookie(value,value?60:0)})
+      return res.end()
+    }
     if(req.headers.origin)check(req.headers.origin===origin)
     if(req.headers['sec-fetch-site'])check(['same-origin','none'].includes(req.headers['sec-fetch-site']) ||
        (req.method==='GET' && req.url==='/' && req.headers['sec-fetch-mode']==='navigate'))
@@ -188,9 +210,22 @@ export async function startWeb({root,h,cfg,domains}) {
       res.writeHead(200,{'Content-Type':type})
       return res.end(bytes)
     }
-    check(req.method==='POST' && /^\/api\/(list|read|request|login|logout|withdraw|join|post|create|rename|leave|react|mentions|receipts|admin|dm)$/.test(path),404)
+    const realm=/^\/realm\/([a-f0-9-]{36})\/([123])\/req$/.exec(path)
+    if(req.method==='POST' && realm) {
+      const grant=/^Bearer ([a-f0-9-]{72})$/.exec(req.headers.authorization || '')?.[1]
+      check(grant && req.headers.origin===origin && !req.headers['transfer-encoding'] &&
+        Number(req.headers['content-length'])<=2048)
+      if(Date.now()-period>=60000){period=Date.now();requests=0}
+      check(++requests<=1800,429)
+      const chunks=[]
+      for await(const chunk of req)chunks.push(chunk)
+      const data=vault.handle({token:getCookie(cookie),grant,generation:realm[1],index:Number(realm[2]),input:Buffer.concat(chunks)})
+      res.writeHead(200,{'Content-Type':'application/cbor'})
+      return res.end(data)
+    }
+    check(req.method==='POST' && /^\/api\/(list|read|vault|access|request|login|logout|withdraw|join|post|create|rename|leave|react|mentions|receipts|admin|dm)$/.test(path),404)
     check(req.headers.origin===origin && req.headers['content-type']==='application/json' && req.headers['x-room-ui']==='1')
-    check(Number(req.headers['content-length'])<=30000 && !req.headers['transfer-encoding'],413)
+    check(Number(req.headers['content-length'])<=(path==='/api/vault'?445000:30000) && !req.headers['transfer-encoding'],413)
     if(Date.now()-period>=60000) {period=Date.now();requests=0}
     check(++requests<=1800,429)
     const chunks=[]
@@ -211,22 +246,34 @@ export async function startWeb({root,h,cfg,domains}) {
       })})
     }
     if(path==='/api/list' && packet.anonymous===true)
-      return send({host:h.host,smtp:!!smtp,rooms:await catalog()})
+      return send({host:h.host,smtp:!!smtp,methods,rooms:await catalog()})
     const {device,body,session}=proof(db,origin,path,packet)
     const token=req.headers.cookie?.split(/;\s*/).find(c=>c.startsWith(cookie+'='))?.slice(cookie.length+1)
     const user=()=>auth.session({token,device})
     const ip=req.socket.remoteAddress // proxy headers are not trusted for rate limiting
     const sessionID=token?sha(token):''
     const end=()=>res.setHeader('Set-Cookie',cookie+'=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict')
-    if(path==='/api/login'){
-      const login=auth.verify({email:body.email,code:body.code,device,ip})
+    function signedIn(login){
       res.setHeader('Set-Cookie',cookie+'='+login.token+'; Path=/; Max-Age='+Math.floor((login.expires-Date.now())/1000)+'; HttpOnly; Secure; SameSite=Strict')
       return send({user:login.user})
+    }
+    if(path==='/api/login')return signedIn(auth.verify({email:body.email,code:body.code,device,ip}))
+    if(path==='/api/access') {
+      const anonymous=['login','sign','complete'].includes(body.action) || (body.action==='google' && body.purpose!=='withdraw')
+      if(!anonymous)check(session && session===sessionID)
+      const output=await auth.access({body,device,ip,token,proof:getCookie(pending)})
+      if(output.login)return signedIn(output.login)
+      if(output.redirect) {
+        res.setHeader('Set-Cookie',proofCookie(output.handle,300))
+        return send({redirect:output.redirect})
+      }
+      if(body.action==='complete')res.setHeader('Set-Cookie',proofCookie('',0))
+      return send(output)
     }
     if(path==='/api/request' && body.purpose==='login')
       return send(await auth.request({email:body.email,ip,device}))
     if(path==='/api/list' && token===undefined) {
-      const result={host:h.host,smtp:!!smtp,rooms:await catalog()}
+      const result={host:h.host,smtp:!!smtp,methods,rooms:await catalog()}
       if(guestsEnabled && session==='') {
         result.browserGuests=policy
         const memberships=db.prepare('SELECT room,created FROM browser_joined WHERE device=?').all(device)
@@ -264,10 +311,11 @@ export async function startWeb({root,h,cfg,domains}) {
       const owned=db.prepare('SELECT room FROM web_owners WHERE account=? AND device=?').all(account.id,device).map(r=>r.room)
       const placement=policy?.create ? await local(h,'placement') : undefined
       user()
-      return send({host:h.host,smtp:!!smtp,rooms,user:account,session:sessionID,joined,owned,
+      return send({host:h.host,smtp:!!smtp,methods,rooms,linkedDM:vault.linked(account.id,device),user:account,session:sessionID,joined,owned,
         ...(placement && {placement,accountCreate:true})})
     }
     if(!guest)check(session===sessionID && session)
+    if(path==='/api/vault')return send(vault.request({token,device,body}))
     if(path==='/api/dm')return send(dm({account,device,packet:body,user}))
     if(path==='/api/admin'){
       check(account.admin===true)

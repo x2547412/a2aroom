@@ -28,3 +28,4 @@ await mkdir('cli/dist', {recursive:true})
 for (const ext of ['js', 'css']) {
   await copyFile('staging/ui-dist/app.' + ext, 'cli/dist/web.' + ext)
 }
+await copyFile('node_modules/juicebox-sdk/juicebox-sdk_bg.wasm','cli/dist/juicebox.wasm')

@@ -170,7 +170,7 @@ try {
     const catalog=await ask('/api/list',headers,'{"anonymous":true}')
     assert.equal(catalog.status,200)
     assert.equal(catalog.headers['content-security-policy'],basePolicy)
-    assert.deepEqual(JSON.parse(catalog.body),{host,smtp:false,rooms:[{...room,host,source:'local'}]})
+    assert.deepEqual(JSON.parse(catalog.body),{host,smtp:false,methods:{cli:true,email:false,google:false,passkey:true,vault:true},rooms:[{...room,host,source:'local'}]})
     web.close()
     web=null
   }

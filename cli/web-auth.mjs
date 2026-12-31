@@ -1,4 +1,4 @@
-// Private to one independent web host. No Google identifiers, mesh credentials,
+// Private to one independent web host. No remote sessions, mesh credentials,
 // application profiles or official sessions are accepted here. The HTTP layer
 // verifies a fresh signature by the browser key before passing its thumbprint.
 import {createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual} from 'node:crypto'
@@ -6,6 +6,7 @@ import {closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, writ
 import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 import {mailbox, smtpSender} from './web-smtp.mjs'
+import {webAccess,googleConfig} from './web-access.mjs'
 import {retireWebDM} from './web-dm.mjs'
 
 const minute = 60000
@@ -33,7 +34,8 @@ function privateFile(file, create) {
   } finally { closeSync(fd) }
 }
 
-export function openWebAuth({root, origin, smtp}) {
+export function openWebAuth({root, origin, smtp,google:settings,passkeys=true}) {
+  const google=googleConfig(settings)
   const dir = lstatSync(root)
   enforce(dir.isDirectory() && dir.uid === process.getuid() && !(dir.mode & 0o077),403)
   const url = new URL(origin)
@@ -61,9 +63,11 @@ export function openWebAuth({root, origin, smtp}) {
   }
   function clean() {
     const now = Date.now()
+    run('DELETE FROM login_pending WHERE expires<=?',now)
     for (const table of ['sessions','challenges','limits'])
       run('DELETE FROM '+table+' WHERE expires<=?',now)
   }
+  let provider
   try {
     db.exec('PRAGMA busy_timeout=4000; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON')
     transaction(() => {
@@ -96,6 +100,7 @@ export function openWebAuth({root, origin, smtp}) {
         writeFileSync(secretFile,randomBytes(32),{mode:0o600,flag:'wx',flush:true})
       }
       secret = privateFile(secretFile,false)
+      provider=webAccess({db,one,run,transaction,mac,allowed,session,newSession,origin,google,passkeys})
       clean()
     })
   } catch (e) {
@@ -181,13 +186,18 @@ export function openWebAuth({root, origin, smtp}) {
       return {code,expires}
     })
   }
-  function revoke({email,kind='cli'}) {
-    enforce(kind === 'cli' || kind === 'email')
-    const owner=ownerKey(kind,checkedAddress(email))
+  function revoke({email,accountId,kind='cli'}) {
+    enforce(['cli','email','google'].includes(kind))
+    const owner=kind==='google' ? one("SELECT owner FROM accounts WHERE kind='google' AND id=?",accountId)?.owner : ownerKey(kind,checkedAddress(email))
+    enforce(owner)
     return transaction(() => {
       run('DELETE FROM challenges WHERE owner=?',owner)
       const account=one('SELECT id FROM accounts WHERE owner=?',owner)
-      if(account)retireWebDM(db,account.id)
+      if(account){
+        retireWebDM(db,account.id)
+        run('DELETE FROM login_credentials WHERE account=?',account.id)
+        run("DELETE FROM login_pending WHERE json_extract(value,'$.account')=? OR json_extract(value,'$.owner')=?",account.id,owner)
+      }
       run('DELETE FROM sessions WHERE user_id IN (SELECT id FROM accounts WHERE owner=?)',owner)
       return {ok:true}
     })
@@ -226,6 +236,26 @@ export function openWebAuth({root, origin, smtp}) {
     }
     return {ok:true}
   }
+  function newSession(owner,kind,address,admin,method,device) {
+      let id=one('SELECT id FROM accounts WHERE owner=?',owner)?.id
+      if (!id) {
+        id=randomUUID()
+        run('INSERT INTO accounts VALUES(?,?,?,?)',id,owner,kind,address)
+      }
+      if(kind==='google' && method==='google')
+        run("UPDATE accounts SET address=? WHERE id=? AND owner=? AND kind='google'",address,id,owner)
+      // Authority belongs solely to the specifically approved CLI login.
+      enforce(!admin || (kind==='cli' && method==='cli'))
+      const token=randomBytes(32).toString('base64url')
+      const expires=Date.now()+(admin ? 8 : 24)*60*minute
+      const browser=mac('device',device)
+      run('DELETE FROM sessions WHERE user_id=? AND (browser=? OR expires<=?)',id,browser,Date.now())
+      run(`DELETE FROM sessions WHERE user_id=? AND digest IN (
+        SELECT digest FROM sessions WHERE user_id=? ORDER BY expires DESC LIMIT -1 OFFSET 15)`,id,id)
+      run('INSERT INTO sessions VALUES(?,?,?,?,?)',mac('session',token),id,browser,Number(admin),expires)
+      run('INSERT INTO login_issued VALUES(?,?,?)',mac('session',token),method,Date.now())
+      return {token,expires,user:{id,kind,email:address,admin}}
+  }
   function verify({email,code,device,ip}) {
     const address=checkedAddress(email)
     enforce(typeof code==='string' && code.length<=64,401)
@@ -236,21 +266,7 @@ export function openWebAuth({root, origin, smtp}) {
       if (kind==='email' && !mail) return null
       const challenge=consume(owner,'login',kind==='cli'?'':mac('browser',device),code)
       if (!challenge) return null
-      let id=one('SELECT id FROM accounts WHERE owner=?',owner)?.id
-      if (!id) {
-        id=randomUUID()
-        run('INSERT INTO accounts VALUES(?,?,?,?)',id,owner,kind,address)
-      }
-      // Authority belongs solely to the specifically approved CLI login.
-      const admin=kind==='cli' && !!challenge.admin
-      const token=randomBytes(32).toString('base64url')
-      const expires=Date.now()+(admin ? 8 : 24)*60*minute
-      const browser=mac('device',device)
-      run('DELETE FROM sessions WHERE user_id=? AND (browser=? OR expires<=?)',id,browser,Date.now())
-      run(`DELETE FROM sessions WHERE user_id=? AND digest IN (
-        SELECT digest FROM sessions WHERE user_id=? ORDER BY expires DESC LIMIT -1 OFFSET 15)`,id,id)
-      run('INSERT INTO sessions VALUES(?,?,?,?,?)',mac('session',token),id,browser,Number(admin),expires)
-      return {token,expires,user:{id,kind,email:address,admin}}
+      return newSession(owner,kind,address,kind==='cli' && !!challenge.admin,kind,device)
     })
     enforce(result!==false,429)
     enforce(result,401)
@@ -261,9 +277,12 @@ export function openWebAuth({root, origin, smtp}) {
     const result=transaction(() => {
       const user=session({token,device})
       if (!allowed(ip,device,'verify')) return false
-      const owner=ownerKey(user.kind,user.email)
+      const owner=one('SELECT owner FROM accounts WHERE id=?',user.id).owner
       if (user.kind==='email' && !mail) return null
-      if (!consume(owner,'withdraw',user.kind==='cli'?'':mac('withdraw',token,device),code)) return null
+      if(user.kind==='google') {
+        if(!provider.googleRemoval({token,device,code,id:user.id}))return null
+      } else if (!consume(owner,'withdraw',user.kind==='cli'?'':mac('withdraw',token,device),code)) return null
+      run("DELETE FROM login_pending WHERE json_extract(value,'$.account')=? OR json_extract(value,'$.owner')=?",user.id,owner)
       run('DELETE FROM challenges WHERE owner=?',owner)
       run('DELETE FROM accounts WHERE id=?',user.id)
       return {ok:true,id:user.id}
@@ -280,5 +299,5 @@ export function openWebAuth({root, origin, smtp}) {
     secret.fill(0)
     db.close()
   }
-  return {request,verify,session,activeToken,logout,withdraw,issue,revoke,allowGuest,close}
+  return {access:provider.access,callbackGoogle:provider.callbackGoogle,request,verify,session,activeToken,logout,withdraw,issue,revoke,allowGuest,close}
 }

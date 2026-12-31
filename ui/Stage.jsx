@@ -1,4 +1,4 @@
-import {AccessForm} from './AccessForm'
+import {SignInMethods,t as authText} from './SignInMethods'
 import { InvitationDialog, PrivateThread, CreatePrivate } from './IndependentGroups'
 import { RoomKind, InvitationFields } from './ConversationFields'
 import { BrowserSettings } from './IndependentAccount'
@@ -216,15 +216,14 @@ const hostingGuide = { ...guide, href:landingOrigin+'/guide.html#hosting', 'aria
 const guideLabel = ui('A2aroomの仕組みを見る', 'How A2aroom works')
 
 function GoogleLogin({ api, inviteLink, dm, cancel, preferences }) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(
-    new URLSearchParams(location.search).get('auth') === 'failed'
-      ? ui('ログインできませんでした。もう一度お試しください。', 'Sign-in failed. Please try again.')
-      : '',
-  )
-  async function login() {
-    setBusy(true)
-    try {
+  const [methods,update]=useState({google:true})
+  useEffect(()=>{
+    let active=true
+    api('auth/access',{action:'methods'}).then(result=>{if(active && typeof result?.google==='boolean')update(result)})
+      .catch(()=>{/* An older gateway supports only Google. */})
+    return ()=>{active=false}
+  },[api])
+  function remember() {
       if (dm) sessionStorage.setItem('pending-dm', dm)
       else sessionStorage.removeItem('pending-dm')
       if (history.state?.participant) sessionStorage.setItem('pending-profile',JSON.stringify(history.state.participant))
@@ -234,22 +233,13 @@ function GoogleLogin({ api, inviteLink, dm, cancel, preferences }) {
       else sessionStorage.removeItem('pending-join')
       if(atRoom() && !history.state?.transfer) sessionStorage.setItem('pending-peer',location.pathname)
       else sessionStorage.removeItem('pending-peer')
-      location.assign(await api('auth/google'))
-    } catch (e) {
-      setError(
-        e.message === '503'
-          ? ui('Google ログインは現在準備中です。', 'Google sign-in is not configured yet.')
-          : ui('接続に失敗しました。もう一度お試しください。', 'Connection failed. Try again.'),
-      )
-      setBusy(false)
-    }
   }
-  return <AccessForm {...{dm,busy,error,preferences}} submit={login} close={cancel} buttonClass="google-login"
-    button={busy ? '接続中…' : ui('Google でログイン', 'Sign in with Google')}>
-      <p>{dm ? 'ログイン後、初めてDMを使うときに4桁のPINを設定します。' :
-        ui('初回は Google の名前と画像で登録します。',
-           'On first sign-in we create your account using your Google name and photo.')}</p>
-  </AccessForm>
+  const credentials=(op,data)=>api('auth/access',op==='access'?data:{...data,action:op})
+  return <SignInMethods {...{dm,methods,preferences}} api={credentials} close={cancel}
+    initialError={new URLSearchParams(location.search).get('auth')==='failed'
+      ?ui('ログインできませんでした。もう一度お試しください。','Sign-in failed. Please try again.') : ''}
+    google={async()=>{remember();location.assign(await api('auth/google'))}}
+    done={()=>{remember();location.replace('/')}}/>
 }
 
 // Other accounts and public visitors do not share the posting host's live socket.
@@ -360,7 +350,7 @@ function DirectoryPage({nav,header,tab,load,refreshing,toolbar,children}) {
 }
 
 function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink, service }) {
-  const [accountAction,showAccount]=useState('')
+  const [accountAction,showAccount]=useState(service?.props?.view.deletion?'withdraw':'')
   const [returnTab,setReturnTab]=useState(page)
   const [reading,setReading]=useState(false)
   const [drafts]=useState(()=>service?.drafts ?? new Map())
@@ -478,7 +468,7 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink,
   const accountDialog = joining && service.account ?
     <InvitationDialog {...groupProps} initial={hash.startsWith('#join=')?hash.slice(6):''} close={()=>back('','rooms')}/>
     : Credentials ? (accountAction || joining) && <Credentials {...service.props} mode={accountAction || 'login'} dm={loginDM}
-    onSuccess={()=>showAccount('')} close={()=>joining?back('','public'):showAccount('')} preferences={hash!=='#settings' && preferences}/>
+    onSuccess={()=>showAccount('')} close={()=>{service.props.cancelReview?.();return joining?back('','public'):showAccount('')}} preferences={hash!=='#settings' && preferences}/>
     : login && <GoogleLogin api={api} inviteLink={inviteLink} dm={loginDM ? 'inbox' : undefined}
       preferences={hash!=='#settings' && preferences}
       cancel={()=>history.state?.login ? history.back() : back('','public')}/>
@@ -1929,15 +1919,19 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
 }
 
 function External({ home, api, run, confirmRun }) {
+  const [method,setMethod]=useState(null)
+  useEffect(()=>{
+    let current=true
+    api('auth/profile').then(info=>{if(current)setMethod(info)}).catch(()=>{if(current)setMethod({unknown:true})})
+    return ()=>{current=false}
+  },[api])
   return (
     <>
       <div className="stage-line">
-        <strong>Google</strong>
+        <strong>{!method || method.unknown?'—':method.passkey?authText('パスキー','Passkey','通行密钥')
+          :method.email?authText('メール','Email','邮箱'):'Google'}</strong>
         <small>{ui('ログイン方法', 'Sign-in method')}</small>
       </div>
-      <small>
-        {ui('ログインには Google アカウントが必要です。', 'A Google account is required to sign in.')}
-      </small>
       {['TikTok', 'ChatGPT'].map((provider) => {
         const p = provider.toLowerCase()
         const linked = home.links?.includes(p)

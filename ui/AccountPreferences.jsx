@@ -1,3 +1,4 @@
+import {PasskeySettings} from './SignInMethods'
 import { useState } from 'react'
 import { ChevronDown, KeyRound, MessageCircle, Monitor, Plus, UserX } from 'lucide-react'
 import { Modal } from './Modal'
@@ -69,7 +70,8 @@ export function SecuritySettings({ home, google, busy, run, api, confirmRun, sho
           </button>}
         </div>)}
     </section>
-    <SettingsRow page="recovery" label={backupLabel} icon={<KeyRound size={19}/>} onClick={()=>show('recovery')}/>
+    {google && <PasskeySettings api={api} device={me.id}/>}
+    <SettingsRow page="recovery"  label={backupLabel} icon={<KeyRound size={19}/>} onClick={()=>show('recovery')}/>
     {adding && <Modal title={add} onClose={()=>setAdding(false)}>
       <div className="detail-section">
         <p>{ui('新しい端末のブラウザで次のURLを開き、同じアカウントでログインしてください。', 'Open this URL in a browser on your new device and sign in with the same account.')}</p>

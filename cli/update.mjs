@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { compareVersions, downloadRelease, isVersion, latestRelease } from './update-source.mjs'
 
-const current = 'v2.8.1'
+const current = 'v2.9.0'
 const home = homedir()
 const bin = join(home, '.local/bin')
 const target = join(bin, 'a2aroom-next')

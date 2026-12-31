@@ -12,7 +12,7 @@ const local = () =>
     upgrade: (db) => db.createObjectStore('keys'),
   })
 let ready
-async function operation(api, owner, pin, secret, code) {
+export async function operation(api, owner, pin, secret, code) {
   ready ??= WebAssembly.instantiateStreaming(fetch('/juicebox.wasm'), { './juicebox-sdk_bg.js': sdk })
     .then(({ instance }) => sdk.__wbg_set_wasm(instance.exports))
     .catch((e) => {
@@ -57,7 +57,7 @@ async function operation(api, owner, pin, secret, code) {
     client.free()
   }
 }
-async function importKey(data) {
+export async function importKey(data) {
   try {
     return await crypto.subtle.importKey('raw', data, 'AES-GCM', false, ['encrypt', 'decrypt'])
   } finally {
@@ -101,7 +101,7 @@ async function snapshots(owner, rows, partial = false) {
   }
   return records
 }
-async function pack({ owner, generation, key, code, root }, records) {
+export async function pack({ owner, generation, key, code, root }, records) {
   const stream = new Blob([JSON.stringify({ owner, generation, code, records, root })])
     .stream()
     .pipeThrough(new CompressionStream('gzip'))
@@ -112,7 +112,7 @@ async function pack({ owner, generation, key, code, root }, records) {
     throw Error('バックアップの容量上限を超えました。端末のデータを消さないでください。')
   return blob
 }
-async function unpack(key, owner, { generation, blob }) {
+export async function unpack(key, owner, { generation, blob }) {
   const { plaintext } = await compactDecrypt(blob, key, {
     keyManagementAlgorithms: ['dir'],
     contentEncryptionAlgorithms: ['A256GCM'],

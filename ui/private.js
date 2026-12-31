@@ -34,7 +34,7 @@ async function sealState(key, slot, state) {
   const data = await crypto.subtle.encrypt(paramsFor(slot, iv), key, encoder.encode(JSON.stringify(state)))
   return { iv, key, data }
 }
-async function openState(record, slot) {
+export async function openState(record, slot) {
   return JSON.parse(
     decoder.decode(await crypto.subtle.decrypt(paramsFor(slot, record.iv), record.key, record.data)),
   )
@@ -55,7 +55,7 @@ export async function wrapDMKey(api, me, key) {
 
 // The archive is an input to external join only. Write the fresh leaf before
 // publishing its commit, so a lost response can be retried with the exact op.
-export async function resumeDM(api, me, archive, record) {
+export async function resumeDM(api, me, archive, record, storage = {}) {
   const { id } = record
   const slot = me + ':' + id
   const source = record.source || archive.owner
@@ -63,7 +63,7 @@ export async function resumeDM(api, me, archive, record) {
   return navigator.locks.request('mls:' + slot, async () => {
     ready ??= init({ module_or_path: '/mls.wasm' })
     await ready
-    const db = await openStates(typeof CHECK_ID === 'undefined' ? undefined : 'check-mls-' + CHECK_ID)
+    const db = await openStates(storage.dbName || (typeof CHECK_ID === 'undefined' ? undefined : 'check-mls-' + CHECK_ID))
     const pending = 'link:' + slot
     try {
       if (await db.get('states', slot)) return true
@@ -111,6 +111,7 @@ export async function resumeDM(api, me, archive, record) {
             }
           } while (state.after < data.last)
           if (!state.joined) return false
+          storage.checkSponsor?.(state, data)
           const [proof, snapshot] = JSON.parse(
             mls(state.name, data.group, state.snapshot, JSON.stringify({ op: 'link', device: me })),
           )
@@ -239,8 +240,8 @@ export async function privateRoom(api, me, room, action = 'sync', args = {}, sto
       }
       // The independent one-to-one adapter checks the actual OpenMLS roster
       // before trusting cached history, accepting a Welcome or sending a commit.
-      function verifyGroup() {
-        storage.verifyDMGroup?.(room, JSON.parse(mls(state.name, groupId, state.snapshot, '{"op":"status"}'))[0])
+      function verifyGroup(sequence=state.after) {
+        storage.verifyDMGroup?.(room, JSON.parse(mls(state.name, groupId, state.snapshot, '{"op":"status"}'))[0],sequence)
       }
       if (record && state.joined && !(action === 'approve' && !state.after && !state.pending)) verifyGroup()
       if (action === 'stock') {
@@ -352,6 +353,7 @@ export async function privateRoom(api, me, room, action = 'sync', args = {}, sto
           } else {
             storage.verifyInbound?.(room,e)
             receiveEvent(state, groupId, e)
+            if(e.action==='link')verifyGroup(e.sequence)
           }
           state.after = e.sequence
         }

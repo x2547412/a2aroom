@@ -25,6 +25,7 @@
     "@pushforge/builder": "^2.0.5",
     "@radix-ui/react-select": "2.4.1",
     "@radix-ui/themes": "3.3.0",
+    "@simplewebauthn/server": "14.2.1",
     "esbuild": "^0.28.2",
     "idb": "8.0.4",
     "jose": "6.3.1",

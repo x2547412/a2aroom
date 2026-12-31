@@ -1,3 +1,4 @@
+import {isAccount} from './account-kind.js'
 // For the account's device list only. Do not persist raw client headers, include
 // them in public room names, or use a display label as a credential.
 export function platformName(headers) {
@@ -34,7 +35,7 @@ export function verifyDevice(host, device, headers) {
 }
 
 export async function revokeDevice(host, principal, owner, current, target, sid) {
-  if(!principal?.startsWith('google:') || !current.verified || current.disabled ||
+  if(!isAccount(principal) || !current.verified || current.disabled ||
     !owner || typeof target!=='string' || !/^[a-f0-9-]{36}$/.test(target) || current.id===target)
     return 403
   return host.ctx.blockConcurrencyWhile(async()=>{

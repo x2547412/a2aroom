@@ -1,6 +1,7 @@
 // Local transport for ui/private.js. The browser uses the existing OpenMLS
 // client, single-use KeyPackages and Welcome handshake from staging/direct.js.
 // This module has no network client, public-directory adapter or decryption key.
+import {externalJoin} from '../staging/device-link.js'
 import {privateGroups} from './web-groups.mjs'
 import {createHash,randomBytes,randomUUID} from 'node:crypto'
 
@@ -24,11 +25,11 @@ function wire(s,max,type) {
   return b
 }
 // Shape checks only. OpenMLS authenticates every encrypted frame on the
-// receiving device. This two-member transport never accepts rekey or add RPCs.
-function privateFrame(s,group,commit) {
+// receiving device. Only signed external joins can advance an established epoch.
+function privateFrame(s,group,commit,epoch=1) {
   const b=wire(s,16000,2)
   check(b[4]===36 && b.subarray(5,41).equals(Buffer.from(group)) &&
-    b.readBigUInt64BE(41)===(commit?0n:1n) && b[49]===(commit?3:1),400)
+    b.readBigUInt64BE(41)===(commit?0n:BigInt(epoch)) && b[49]===(commit?3:1),400)
 }
 
 // Called in the same transaction as the operator's account-wide revocation.
@@ -87,6 +88,11 @@ export function openWebDM(db,origin,allowCreate=false) {
       seq INTEGER NOT NULL, op TEXT NOT NULL, event TEXT NOT NULL,
       digest TEXT NOT NULL, PRIMARY KEY(room,seq), UNIQUE(room,op), UNIQUE(room,digest)
     );
+    CREATE TABLE IF NOT EXISTS web_dm_restore(
+      leaf TEXT NOT NULL REFERENCES web_dm_devices(leaf) ON DELETE CASCADE, browser TEXT NOT NULL,
+      device TEXT NOT NULL UNIQUE,PRIMARY KEY(leaf,browser));
+    CREATE TRIGGER IF NOT EXISTS retire_dm_restore AFTER UPDATE OF state ON web_dm_devices
+      WHEN NEW.state='retired' BEGIN DELETE FROM web_dm_restore WHERE leaf=NEW.leaf; END;
     CREATE INDEX IF NOT EXISTS web_dm_controls ON web_dm_events(room) WHERE json_extract(event,'$.reaction')=1;`)
   const run=(q,...p)=>db.prepare(q).run(...p)
   const one=(q,...p)=>db.prepare(q).get(...p)
@@ -103,7 +109,53 @@ export function openWebDM(db,origin,allowCreate=false) {
       run('UPDATE limits SET n=n+1 WHERE id=?',key)
     }
   }
-  function deviceFor(account,browser,reserve) {
+  function links(id) {
+    return all("SELECT event FROM web_dm_events WHERE room=? AND json_extract(event,'$.action')='link' ORDER BY seq",id)
+      .map(r=>JSON.parse(r.event))
+  }
+  function history(room,after){
+    check(Number.isSafeInteger(after) && after>=0 && after<=room.seq,400)
+    const events=all('SELECT event FROM web_dm_events WHERE room=? AND seq>? ORDER BY seq LIMIT 50',room.id,after)
+    return {events:events.map(row=>JSON.parse(row.event)),last:room.seq,kind:'dm',
+      members:room.seq?[room.owner,room.target]:[room.owner]}
+  }
+  // Use the same external-commit admission and sponsor rules as hosted DMs.
+  // The archive capability gives no access to a different account or to a
+  // pending, ended, blocked, or newly created conversation.
+  function restore(profile,action,room,body,roster){
+    const {leaf,linked}=profile
+    check(linked && !room.waiting && room.seq && body.source===leaf && typeof body.code==='string' &&
+      typeof body.generation==='string' && /^[a-f0-9-]{72}$/.test(body.code))
+    check(one(`SELECT 1 FROM local_vault v JOIN local_resume r USING(generation)
+      JOIN local_rooms m USING(generation)
+      WHERE v.active=1 AND v.leaf=? AND v.generation=? AND r.digest=? AND m.room=? AND m.group_id=?`,
+      leaf,body.generation,digest(body.code),room.id,room.group_id))
+    limit('restore:'+leaf,60)
+    const descriptor={kind:'dm',id:room.id,members:[room.owner,room.target],owner:room.owner,
+      intro:{id:room.group_id},last:room.seq,links:Object.fromEntries(roster.map(e=>[e.device,e.author]))}
+    if(action==='link-log')return {...history(room,body.after),self:leaf,group:room.group_id,
+      linked:!!descriptor.links[linked],sponsor:room.owner===leaf?'owner':leaf}
+    const bytes=wire(body.commit,22000,1)
+    check(bytes[4]===36 && bytes.subarray(5,41).equals(Buffer.from(room.group_id)) &&
+      typeof body.signature==='string' && /^[a-zA-Z0-9+/]{86}==$/.test(body.signature),400)
+    check(uuid(body.ID),400)
+    const prior=one('SELECT event FROM web_dm_events WHERE room=? AND op=?',room.id,body.ID)
+    if(!prior)check(bytes.readBigUInt64BE(41)===BigInt(1+roster.length),409)
+    const result=externalJoin(descriptor,linked,leaf,room.owner===leaf?'owner':leaf,body,
+      prior && JSON.parse(prior.event),check)
+    if(result.event){
+      check(run('INSERT OR IGNORE INTO web_dm_events VALUES(?,?,?,?,?)',room.id,result.data,body.ID,
+        JSON.stringify(result.event),digest(body.commit)).changes,409)
+      run('UPDATE web_dm_rooms SET seq=?,updated=? WHERE id=?',result.data,Date.now(),room.id)
+    }
+    if(profile.pendingBrowser){
+      check(result.event)
+      run('INSERT INTO web_dm_restore VALUES(?,?,?)',leaf,profile.pendingBrowser,linked)
+      run('DELETE FROM local_prepared WHERE device=?',linked)
+    }
+    return result.data
+  }
+  function deviceFor(account,browser,reserve,joining) {
     let contact=one('SELECT * FROM web_dm_contacts WHERE account=?',account)
     if(!contact && reserve){
       const handle='@dm_'+randomBytes(18).toString('base64url')
@@ -112,7 +164,18 @@ export function openWebDM(db,origin,allowCreate=false) {
     }
     check(contact?.origin===origin)
     const active=one("SELECT * FROM web_dm_devices WHERE account=? AND state='ready'",account)
-    if(active)check(active.browser===browser)
+    if(active && active.browser!==browser) {
+      const linked=one('SELECT device FROM web_dm_restore WHERE leaf=? AND browser=?',active.leaf,browser)
+      // An uncommitted reservation cannot authorize home, read, post or block.
+      if(!linked && joining){
+        const ticket=one(`SELECT p.device FROM local_prepared p JOIN local_vault v USING(generation)
+          WHERE v.leaf=? AND v.active=1 AND p.browser=? AND p.expires>?`,active.leaf,browser,Date.now())
+        check(ticket)
+        return {...active,linked:ticket.device,pendingBrowser:browser}
+      }
+      check(linked)
+      return {...active,handle:contact.handle,linked:linked.device}
+    }
     let current=active||one('SELECT * FROM web_dm_devices WHERE account=? AND browser=?',account,browser)
     if(!current && reserve) {
       current={leaf:'w_'+randomBytes(32).toString('base64url'),version:randomUUID(),state:'reserved'}
@@ -127,8 +190,10 @@ export function openWebDM(db,origin,allowCreate=false) {
     const {path,body}=packet
     check(typeof path==='string' && path.length<=60,400)
     if(path==='group/list' && !one("SELECT 1 FROM web_dm_devices WHERE account=? AND browser=? AND state='ready'",account,browser))return null
-    const profile=deviceFor(account,browser,path==='home')
-    const {leaf,version}=profile
+    const profile=deviceFor(account,browser,path==='home',path.startsWith('link-log/') || path.startsWith('link/'))
+    const {leaf,version,linked}=profile
+    if(linked)check(path==='home' || path.startsWith('link-log/') || path.startsWith('link/') ||
+      path.startsWith('read/') || path.startsWith('post/') || path==='block' || path==='unblock')
     const enabled=profile.state==='ready'
     // A sender that never uploaded a Welcome cannot permanently reserve a
     // conversation. Its one-time package is burned, never returned to stock.
@@ -144,15 +209,17 @@ export function openWebDM(db,origin,allowCreate=false) {
           FROM web_dm_rooms r JOIN web_dm_contacts c
           ON c.account=CASE WHEN r.owner=? THEN r.recipient ELSE r.initiator END
           WHERE r.closed=0 AND (r.owner=? OR (r.target=? AND r.seq>0))
-          ORDER BY r.updated DESC`,leaf,leaf,leaf).map(r=>({
+          ORDER BY r.updated DESC`,leaf,leaf,leaf).map(r=>({...r,linked:links(r.id)}))
+          .filter(r=>!linked || r.linked.some(e=>e.device===linked && e.author===leaf)).map(r=>({
+            ...(r.linked.length && {links:r.linked.map(({device,author,sequence})=>({device,author,sequence}))}),
             id:r.id,kind:'dm',guestDM:false,connected:true,owner:r.owner===leaf,self:leaf,
             partner:r.handle,members:r.seq?[r.owner,r.target]:[r.owner],target:r.target,
             pending:!r.seq?[r.target]:[],intro:{id:r.group_id,waiting:!!r.waiting},
-            last:Math.max(0,r.seq-1),messageCount:Math.max(0,r.seq-1-r.controls),timelineVersion:r.seq,lastPostAt:r.seq>1?r.updated:null,
+            last:Math.max(0,r.seq-1),messageCount:Math.max(0,r.seq-1-r.controls-r.linked.length),timelineVersion:r.seq,lastPostAt:r.seq>1?r.updated:null,
           }))
         const denied=all('SELECT c.handle FROM web_dm_blocks b JOIN web_dm_contacts c ON c.account=b.other WHERE b.account=?',account)
-        return {me:leaf,enabled,dmHandle:profile.handle,rows,invites:[],blocked:denied.map(r=>r.handle),
-          dmStock:remaining?{remaining,version}:null}
+        return {me:leaf,enabled,...(linked && {device:linked}),dmHandle:profile.handle,rows,invites:[],blocked:denied.map(r=>r.handle),
+          dmStock:!linked && remaining?{remaining,version}:null}
       }
       fields(body,'keys,version')
       if(body.version!==version)return false
@@ -214,11 +281,14 @@ export function openWebDM(db,origin,allowCreate=false) {
       return id
     }
     const [action,id]=path.split('/')
-    check(path===action+'/'+id && uuid(id) && ['consent','read','package','approve','post'].includes(action),400)
+    check(path===action+'/'+id && uuid(id) && ['consent','read','package','approve','post','link-log','link'].includes(action),400)
     const room=one('SELECT * FROM web_dm_rooms WHERE id=? AND closed=0 AND (owner=? OR target=?)',id,leaf,leaf)
     check(room,404)
     const owner=room.owner===leaf
     check((owner?room.initiator:room.recipient)===account && !blocked(room.initiator,room.recipient))
+    const roster=links(id)
+    if(action==='link' || action==='link-log')return restore(profile,action,room,body,roster)
+    if(linked)check(roster.some(e=>e.device===linked && e.author===leaf))
     if(action==='consent') {
       fields(body,'')
       check(!owner && room.seq>0)
@@ -234,10 +304,7 @@ export function openWebDM(db,origin,allowCreate=false) {
     if(action==='read'){
       fields(body,'after')
       check(owner || room.seq>0)
-      check(Number.isSafeInteger(body.after) && body.after>=0 && body.after<=room.seq,400)
-      const events=all('SELECT event FROM web_dm_events WHERE room=? AND seq>? ORDER BY seq LIMIT 50',id,body.after)
-      return {events:events.map(row=>JSON.parse(row.event)),last:room.seq,kind:'dm',
-        members:room.seq?[room.owner,room.target]:[room.owner]}
+      return history(room,body.after)
     }
     const approve=action==='approve'
     const control=body?.reaction===true
@@ -251,13 +318,13 @@ export function openWebDM(db,origin,allowCreate=false) {
       wire(body.welcome,16000,3)
     } else {
       check(body.timedReceipt===undefined||body.timedReceipt===true,400)
-      privateFrame(body.cipher,room.group_id,false)
+      privateFrame(body.cipher,room.group_id,false,1+roster.filter(e=>e.sequence<=body.after).length)
     }
     const receipt=e=>body.timedReceipt?{sequence:e.sequence,postedAt:e.postedAt}:e.sequence
     const prior=one('SELECT event FROM web_dm_events WHERE room=? AND op=?',id,body.ID)
     if(prior) {
       const old=JSON.parse(prior.event)
-      check(old.sequence===body.after+1 && old.author===leaf && old.action===action &&
+      check(old.sequence===body.after+1 && old.author===leaf && old.leaf===linked && old.action===action &&
         !!old.reaction===control && old.cipher===body.cipher && old.commit===body.commit && old.welcome===body.welcome,409)
       return receipt(old)
     }
@@ -269,6 +336,7 @@ export function openWebDM(db,origin,allowCreate=false) {
       Object.assign(event,{device:room.target,commit:body.commit,welcome:body.welcome})
     }else{
       check(room.seq>0 && (!room.waiting||(owner && room.seq<=5)))
+      if(linked)event.leaf=linked
       limit('post:'+account,30)
       if(room.waiting && room.seq===1) {
         run('DELETE FROM web_dm_unanswered WHERE sender=? AND recipient=?',room.recipient,room.initiator)

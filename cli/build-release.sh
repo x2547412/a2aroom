@@ -14,7 +14,7 @@ mkdir -p "$rt/cli/dist" "$rt/staging/fonts" "$rt/ui/official/icons"
 node cli/build-core.mjs
 cp staging/host-core.mjs "$rt/staging/"
 cp cli/web.html "$rt/cli/"
-cp cli/dist/web.js cli/dist/web.css "$rt/cli/dist/"
+cp cli/dist/web.js cli/dist/web.css cli/dist/juicebox.wasm "$rt/cli/dist/"
 cp staging/fonts/room-title.woff2 staging/fonts/OFL.txt "$rt/staging/fonts/"
 mkdir -p "$rt/ui/official/stickers"
 cp ui/official/stickers/calico.webp "$rt/ui/official/stickers/"

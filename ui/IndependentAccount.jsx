@@ -1,3 +1,5 @@
+import {IndependentRecovery} from './IndependentRecovery'
+import {PasskeySettings,SignInMethods,useCredential,t as translate} from './SignInMethods'
 import { SettingsMenu, SettingsGroup } from './SettingsMenu'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Languages, LogIn, Palette, Server, UserRoundMinus, Link, LockKeyhole, Shield } from 'lucide-react'
@@ -19,7 +21,7 @@ const labels = t => ({
   admin: t('運営情報', 'Operator status', '运营信息'),
 })
 
-export function BrowserSettings({ view = {}, show, back, t, api }) {
+export function BrowserSettings({ view = {}, show, back, t = translate, api }) {
   const { user } = view
   const label = user && labels(t)
   const [panel,setPanel]=useState('')
@@ -35,11 +37,12 @@ export function BrowserSettings({ view = {}, show, back, t, api }) {
     } catch (e) { setStatus(message(e)) }
   }
   const pages={
+    recovery:t('履歴のバックアップ','History backup','历史记录备份'),
     external:ui('ログインと連携','Sign-in and connections'),
     security:ui('セキュリティ','Security'),
     safety:ui('プライバシー','Privacy'),
   }
-  const registered=Array.isArray(view.groups)
+  const registered=Array.isArray(view.groups) || view.linkedDM===true
   const serial=useRef(0)
   const run=useCallback(async action=>{
     const request=++serial.current
@@ -65,21 +68,25 @@ export function BrowserSettings({ view = {}, show, back, t, api }) {
     return ()=>{serial.current++}
   },[panel,registered,run])
   const resolved=view.groups!==undefined
-  if(user && panel) return <SettingsPage page title={pages[panel]} onClose={()=>setPanel('')} closeDisabled={busy}>
+  if(user && panel) return <SettingsPage page title={pages[panel]} onClose={()=>setPanel(panel==='recovery'?'security':'')} closeDisabled={busy}>
     {view.groupsUnavailable ? <p role="alert">{t('一覧を取得できません。','Unable to load the list.','无法获取列表。')}</p>
       : !resolved && <p role="status">{t('読み込み中…','Loading…','加载中…')}</p>}
     {panel==='external' && <>
       <strong><bdi>{user.email}</bdi></strong>
-      <small>{location.host} · {user.kind==='cli'?'CLI':t('メール','Email','邮箱')}</small>
+      {user.kind==='google' && <small>{user.id}</small>}
+      <small>{location.host} · {user.kind==='cli'?'CLI':user.kind==='google'?'Google':t('メール','Email','邮箱')}</small>
       {registered && home && <Address {...{home,t}} contact={t('自分のDM ID','Your DM ID','我的私信 ID')}/>}
     </>}
+    {panel==='recovery' && <IndependentRecovery key={view.session} api={api} user={user} back={()=>setPanel('security')}/>}
     {panel==='security' && <>
       <h2>{ui('この端末','This device')}</h2>
       <bdi>{location.host}</bdi>
-      {resolved && <p>{registered ? t('このブラウザにDMと招待制ルームの鍵が保存されています。ブラウザのデータを消すと復元できません。',
-        'DM and invite-only room keys are stored in this browser. Clearing browser data permanently removes them.',
-        '私信和邀请制房间的密钥保存在此浏览器。清除浏览器数据后无法恢复。')
+      {resolved && <p>{view.linkedDM ? t('追加したDM用の鍵はこのブラウザに保存されています。','This browser stores a linked DM key.','此浏览器保存了关联的私信密钥。') : registered ? t('このブラウザにDMと招待制ルームの鍵が保存されています。データを消す前に履歴を保存してください。',
+        'DM and invite-only room keys are stored in this browser. Back up history before clearing the browser.',
+        '私信和邀请制房间的密钥保存在此浏览器。清除浏览器数据前请备份历史记录。')
         :t('この端末に登録済みのDM鍵はありません。','No DM key is registered on this device.','此设备尚未注册私信密钥。')}</p>}
+      {view.methods?.vault && <SettingsRow page="recovery" label={pages.recovery} icon={<LockKeyhole size={19}/>} onClick={()=>setPanel('recovery')}/>}
+      <PasskeySettings api={api} enabled={!!view.methods?.passkey}/>
       <button type="button" className="outline-button" onClick={()=>show('logout')}>{ui('ログアウト','Sign out')}</button>
     </>}
     {panel==='safety' && registered && home && <PrivacySettings busy={busy} run={run}
@@ -106,7 +113,7 @@ export function BrowserSettings({ view = {}, show, back, t, api }) {
   </SettingsPage>
 }
 
-export function AccountDialog({ mode, view, t, api, close, reset, preferences, onSuccess, dm }) {
+export function AccountDialog({ mode, view, t, api, close, reset, preferences, onSuccess, dm, cancelReview }) {
   const { user } = view
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -122,7 +129,7 @@ export function AccountDialog({ mode, view, t, api, close, reset, preferences, o
     if (busy) return
     setError('')
     setBusy(true)
-    try { await action() } catch (e) { setError(message(e)) }
+    try { await action() } catch (e) { if(view.deletion)cancelReview?.();setError(message(e)) }
     finally { setBusy(false) }
   }
   function requestCode() {
@@ -133,6 +140,25 @@ export function AccountDialog({ mode, view, t, api, close, reset, preferences, o
       code.current?.focus()
     })
   }
+  async function google(purpose) {
+    const result=await api('access',{action:'google',purpose})
+    if(new URL(result.redirect).origin!=='https://accounts.google.com')throw Error()
+    sessionStorage.setItem('independent-return',location.hash)
+    location.assign(result.redirect)
+  }
+  if(!removing && !logout)return <SignInMethods methods={view.methods || {email:view.smtp,cli:true}}
+    {...{dm,api,close,preferences}} google={()=>google('login')} done={async()=>{
+      if(typeof BroadcastChannel!=='undefined'){
+        const changes=new BroadcastChannel('independent-session-changed')
+        changes.postMessage('reset')
+        changes.close()
+      }
+      if(onSuccess)onSuccess()
+      else close()
+      await reset()
+    }}/>
+  const oidc=user.kind==='google'
+  const approved=oidc && view.deletion
   function submit(event) {
     event.preventDefault()
     perform(async () => {
@@ -140,13 +166,15 @@ export function AccountDialog({ mode, view, t, api, close, reset, preferences, o
         await api('logout')
         lockIndependentDM(user.id)
       } else if (removing) {
-        await api('withdraw', { confirm: true, code: code.current.value.trim() })
+        if(oidc && !approved)return google('withdraw')
+        const value=oidc?(await useCredential(data=>api('access',data),'delete')).code:code.current.value.trim()
+        await api('withdraw', { confirm: true, code: value })
         const results = await Promise.allSettled([clearAccount(user.id), eraseIndependentDM(user.id)])
         if (results.some(result => result.status === 'rejected')) {
           window.alert(t('退会しました。端末内のデータはブラウザの設定から削除してください。',
             'Account deleted. Clear this site’s data in your browser settings.', '账号已注销。请在浏览器设置中清除此网站的数据。'))
         }
-      } else await api('login', { email: email.current.value.trim(), code: code.current.value.trim() })
+      }
       if (typeof BroadcastChannel !== 'undefined') {
         const changes = new BroadcastChannel('independent-session-changed')
         changes.postMessage('reset')
@@ -158,33 +186,24 @@ export function AccountDialog({ mode, view, t, api, close, reset, preferences, o
       await reset()
     })
   }
-  return <AccessForm {...{busy,dm,close,submit,error}} button={label} title={user ? label : undefined}
+  return <AccessForm {...{busy,dm,close,submit,error}} button={removing && oidc && !approved?ui('Googleで本人確認','Verify with Google'):label} title={user ? label : undefined}
     buttonClass={removing?'agent-delete-submit':''} buttonId={logout?'confirm-logout':undefined} subtitle={user?.email}
     preferences={!user && preferences} cancel={logout || removing ? cancel : undefined}>
       {logout ? <p>{t('この端末からログアウトしますか？', 'Sign out of this device?', '要退出此设备吗？')}</p> : <>
-        <p>{removing ? t(
-          'このサーバーの登録情報、セッション、参加との紐付けを削除します。作成した公開ルームは残り、管理権限は失われます。所有する招待制ルームは終了します。公開投稿や他のホストの記録、相手が保存したDMは残ります。退会専用の新しいコードが必要です。',
-          'This removes your account, sessions and local membership links. Public rooms you created remain, and you lose management access. Private rooms you own will close. Public posts, other hosts’ records and copies of DMs saved by others remain. Use a fresh deletion code.',
-          '删除本服务器的注册信息、会话和成员关联。你创建的公开房间将保留，你会失去管理权限。你拥有的邀请制房间将关闭。公开帖子、其他服务器的记录和对方保存的私信仍将保留。请使用新的注销验证码。'
-        ) : !mail ? t('運営者から確認コードを受け取り、発行時のメールアドレスと一緒に入力してください。',
-          'Ask the server operator for a code and enter it with the email used to issue it.',
-          '请向服务器运营者获取验证码，并填写申领时使用的邮箱。') : t(
-          '初回の確認でこのサーバー専用のアカウントが作成されます。運営者のCLIコードも使えます。',
-          'Your first verification creates an account on this server only. You can also use a CLI code from its operator.',
-          '首次验证将创建本服务器专用的账号。也可使用运营者提供的 CLI 验证码。'
-        )}</p>
-        {!removing && <label>{t('メールアドレス', 'Email address', '电子邮箱')}
-          <input name="email" ref={email} type="email" maxLength={254} autoComplete="email" required
-            readOnly={busy} onChange={() => setSent(false)} spellCheck={false}/>
-        </label>}
+        <p>{t(
+          '登録情報と参加の紐付けを削除し、所有する招待制ルームを終了します。公開ルームは残り、管理権限は失われます。公開投稿や他のホスト・相手が保存した履歴は残ります。',
+          'Your account and memberships will be deleted. Your private rooms will close. Public rooms remain without your management access. Public posts and other people’s copies remain.',
+          '将删除账号和成员关联，关闭你拥有的邀请制房间。公开房间和帖子保留，你将失去管理权限。其他服务器和对方的副本仍会保留。')}</p>
+        {oidc && <p>{t('Googleでの本人確認と、登録後24時間以上経過したパスキーが必要です。',
+          'Verify with Google and a passkey registered at least 24 hours ago.','请使用 Google 以及注册满 24 小时的通行密钥验证身份。')}</p>}
         {mail && <button id="request-code" type="button" className="outline-button" disabled={busy} onClick={requestCode}>
           {t('確認コードをメールで受け取る', 'Email me a code', '发送邮箱验证码')}
         </button>}
         {sent && <small role="status">{t('コードの発行から5分以内に入力してください。', 'Enter the code within five minutes of issue.', '请在验证码签发后五分钟内输入。')}</small>}
-        <label>{t('確認コード', 'Verification code', '验证码')}
+        {!oidc && <label>{t('確認コード', 'Verification code', '验证码')}
           <input ref={code} name="code" type="password" maxLength={64} autoComplete="one-time-code" required/>
-        </label>
-        {removing && <label>{t('確認のため DELETE と入力', 'Type DELETE to confirm', '输入 DELETE 以确认')}
+        </label>}
+        {(!oidc || approved) && <label>{t('確認のため DELETE と入力', 'Type DELETE to confirm', '输入 DELETE 以确认')}
           <input name="confirm" pattern="DELETE" autoComplete="off" spellCheck={false} required/>
         </label>}
       </>}

@@ -21,7 +21,7 @@ export function DMPreview({ api, room, me, storage, blocked }) {
   useEffect(() => {
     if (!active || !visible) return
     let live = true
-    privateRoom(api, me, { id, last, timelineVersion, owner, intro }, 'preview', {}, storage).then(
+    privateRoom(api, me, { id, last, timelineVersion, owner, intro, self }, 'preview', {}, storage).then(
       (log) => {
         if (!live) return
         const latest = privateHistory(log, self).at(-1)

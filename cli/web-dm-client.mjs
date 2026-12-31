@@ -50,6 +50,7 @@ function validate(home) {
   check(leaf.test(home.me) && typeof home.enabled === 'boolean' && localHandle.test(home.dmHandle) &&
     Array.isArray(home.rows) && (home.enabled || home.rows.length === 0) &&
     Array.isArray(home.blocked) && home.blocked.every(handle => localHandle.test(handle)))
+  if(home.device)check(UUID.test(home.device) && !home.dmStock)
   const partners = new Set()
   for (const row of home.rows) {
     check(UUID.test(row.id) && UUID.test(row.intro?.id) && row.kind === 'dm' &&
@@ -60,6 +61,12 @@ function validate(home) {
       row.timelineVersion >= 0 && row.last === Math.max(0, row.timelineVersion - 1) &&
       row.members.every(id => leaf.test(id)) && row.members[0] !== row.target &&
       (row.owner ? row.members[0] === home.me : row.target === home.me))
+    const links=row.links || []
+    check(Array.isArray(links) && links.length<=16 &&
+      links.every((l,i)=>UUID.test(l.device) && row.members.includes(l.author) &&
+        Number.isSafeInteger(l.sequence) && l.sequence>(links[i-1]?.sequence || 1) && l.sequence<=row.timelineVersion) &&
+      new Set(links.map(l=>l.device)).size===links.length)
+    if(home.device)check(links.some(l=>l.device===home.device && l.author===home.me))
     if (row.messageCount !== undefined) {
       check(Number.isSafeInteger(row.messageCount) && row.messageCount>=0 && row.messageCount<=row.last &&
         (!row.intro.waiting || row.messageCount===row.last))
@@ -75,31 +82,38 @@ function validate(home) {
 
 export function independentDM(api, userId, session, onLock) {
   check(UUID.test(userId) && session)
-  let me, stopped = false, rooms = new Map()
+  let me, self, stopped = false, rooms = new Map()
   const assertActive = () => { if (stopped) throw Error('401') }
   const storage = {
     dbName: accountStore(userId),
-    verifyDMGroup(room, status) {
+    verifyDMGroup(room, status, sequence) {
       assertActive()
-      const expected = rooms.get(room.id)
-      check(expected && expected.intro.id === room.intro?.id && expected.owner === room.owner)
-      // The shared OpenMLS implementation names the initiator's credential
-      // "owner". Count actual leaves as well as distinct credential names.
-      check(status.active && status.memberCount === 2 && Object.keys(status.members).length === 2 &&
-        Object.hasOwn(status.members, 'owner') && Object.hasOwn(status.members, expected.target) &&
-        status.members.owner.public !== status.members[expected.target].public)
+      const expected=rooms.get(room.id)
+      check(expected && expected.intro.id===room.intro?.id && expected.owner===room.owner)
+      const enrolled=(expected.links || []).filter(l=>l.sequence<=sequence)
+      const members=['owner',expected.target,...enrolled.map(l=>l.device)]
+      check(status.active && status.memberCount===members.length &&
+        Object.keys(status.members).length===members.length &&
+        members.every(id=>Object.hasOwn(status.members,id)) &&
+        new Set(members.map(id=>status.members[id].public)).size===members.length)
     },
-    // This adapter permits exactly two leaves and one browser per party.
-    // My frames are recorded only by flush after matching their receipt.
     verifyInbound(room,event) {
-      check(event.action==='post' && event.author!==me)
+      const row=rooms.get(room.id)
+      const links=row.links || []
+      if(event.action==='link') {
+        check(links.some(l=>l.sequence===event.sequence && l.device===event.device && l.author===event.author) &&
+          event.sponsor===(event.author===row.members[0]?'owner':row.target))
+      } else {
+        check(event.action==='post' && (event.leaf || event.author)!==me && row.members.includes(event.author) &&
+          (!event.leaf || links.some(l=>l.sequence<event.sequence && l.device===event.leaf && l.author===event.author)))
+      }
     },
     async readDMReceipt(id, body) {
       // Lost HTTP response, possibly to the fifth pre-consent message. Only
       // a byte-identical accepted frame can complete it. Never retransmit.
       const {events} = await call('read/' + id, {after:body.after})
       const event = events[0]
-      if (event?.action === 'post' && event.sequence === body.after + 1 && event.author === me &&
+      if (event?.action === 'post' && event.sequence === body.after + 1 && event.author === self && (event.leaf || event.author)===me &&
           event.op === body.ID && event.cipher === body.cipher && !!event.reaction === !!body.reaction)
         return {sequence:event.sequence, postedAt:event.postedAt}
       return null
@@ -112,8 +126,9 @@ export function independentDM(api, userId, session, onLock) {
       assertActive()
       if (path === 'home') {
         validate(result)
-        me ??= result.me
-        check(me === result.me)
+        me ??= result.device || result.me
+        self ??= result.me
+        check(me === (result.device || result.me) && self===result.me)
         rooms = new Map(result.rows.map(r => [r.id, r]))
       } else if (path.startsWith('read/')) {
         const row = rooms.get(path.slice(5))
@@ -124,6 +139,7 @@ export function independentDM(api, userId, session, onLock) {
         for (const event of result.events) {
           check(event.sequence === 1
             ? event.action === 'approve' && event.device === row.target && event.author === row.members[0]
+            : event.action==='link' ? UUID.test(event.device) && typeof event.commit==='string' && typeof event.signature==='string'
             : event.action === 'post' && row.members.includes(event.author) && (event.reaction===undefined || event.reaction===true) && typeof event.cipher === 'string')
         }
       }
@@ -161,7 +177,7 @@ export function independentDM(api, userId, session, onLock) {
     if (!text.trim() || new TextEncoder().encode(text).length > maxBytes || !UUID.test(op)) throw Error('400')
     if (!id) {
       const current = await home()
-      check(current.enabled && localHandle.test(partner) && current.dmHandle !== partner)
+      check(!current.device && current.enabled && localHandle.test(partner) && current.dmHandle !== partner)
       const existing = current.rows.find(r => r.partner === partner)
       // Check the destination before beginDM can emit a Welcome, even when
       // the same pair has just been created in a second tab.
@@ -190,7 +206,7 @@ export function independentDM(api, userId, session, onLock) {
     } catch (error) {
       if (['400','401','403','404','409','429'].includes(error.message)) throw error
       log = await privateRoom(call, me, await active(id), 'preview', {}, storage)
-      if (!log.some(m => m.author === me && m.op === op)) throw error
+      if (!log.some(m => m.author === self && m.op === op)) throw error
     }
     assertActive()
     return {id, log}

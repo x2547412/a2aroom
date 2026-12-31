@@ -101,6 +101,8 @@ function useDeviceService() {
   }
   const generation = useRef(0)
   const pending = useRef(false)
+  const review=useRef('')
+  const callback=useRef(null)
   const active = useRef('anonymous')
   const previous = useRef(null)
 
@@ -133,7 +135,25 @@ function useDeviceService() {
     try {
       let next
       try {
+        if(!callback.current && ['#sign-in','#verify-deletion','#sign-in-error'].includes(location.hash)){
+          const failed=location.hash==='#sign-in-error'
+          const previous=sessionStorage.getItem('independent-return')
+          sessionStorage.removeItem('independent-return')
+          history.replaceState(null,'',previous?.startsWith('#')?previous:'#public')
+          callback.current=failed?Promise.reject(Error()):api('access',{action:'complete'})
+        }
+        if(callback.current){
+          let result
+          try{result=await callback.current}
+          catch(err){if(n===generation.current){callback.current=null;setError(message(err))}return}
+          if(n!==generation.current)return
+          callback.current=null
+          if(result.review)review.current={until:result.until}
+        }
         next = await api('list')
+        if(review.current && !review.current.session)review.current.session=next.session
+        if(next.session && review.current.session===next.session && review.current.until>Date.now())next.deletion=true
+        else review.current=''
       } catch (failure) {
         if (n !== generation.current) return
         // A failed verification may not leave a DM visible. Preserve only
@@ -223,7 +243,7 @@ function useDeviceService() {
   const privateRooms=(view.groups || []).map(r=>({...r,host:hosts.get(view.host) || {id:view.host,name:fallbackHost(view.host)},
     address:'#private/'+r.id,savedGuest:true,people:r.members.length,human_count:r.members.length,
     agent_count:0,message_count:r.last,available:true,faces:r.members.map(name=>({name:name.slice(2)}))}))
-  const props={t,lang,view,api:sessionApi,reset,refresh}
+  const props={t,lang,view,api:sessionApi,reset,refresh,cancelReview:()=>{review.current='';refresh(true)}}
   const canCreate=!!view.placement && (view.user ? view.accountCreate : view.browserGuests?.create)
   return {status:{staging:true},directory:{
     key, rooms, hosts, brand:deviceBrand, account:view.user, drafts:drafts.current, refresh,

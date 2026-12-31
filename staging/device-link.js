@@ -27,16 +27,29 @@ export function linkDevice(store, room, device, action, b, blocked) {
     }
   }
   check(action === 'link' && typeof b.ID === 'string' && /^[a-f0-9-]{36}$/.test(b.ID), 400)
-  const previous = store.sql.exec('SELECT body FROM events WHERE room=? AND op=?', id, b.ID).toArray()[0]
-  if (previous) {
-    const e = JSON.parse(previous.body)
+  const previous=store.sql.exec('SELECT body FROM events WHERE room=? AND op=?',id,b.ID).toArray()[0]
+  const result=externalJoin(room,device.id,self,sponsor,b,previous && JSON.parse(previous.body),check)
+  if(!result.event)return result
+  const {event}=result
+  store.sql.exec('INSERT INTO events VALUES(?,?,?,?)', id, room.last, b.ID, JSON.stringify(event))
+  store.put('mesh-room:' + id, room)
+  return {change:true,data:room.last}
+}
+
+// Both transports persist the same event atomically in their own room store.
+// The receiving OpenMLS client authenticates the sponsor and commit.
+export function externalJoin(room,deviceID,self,sponsor,b,prior,check) {
+  const action="link"
+  check(typeof b.ID==='string' && /^[a-f0-9-]{36}$/.test(b.ID),400)
+  if (prior) {
+    const e = prior
     check(
-      e.action === action && e.device === device.id && e.commit === b.commit && e.signature === b.signature,
+      e.action === action && e.device === deviceID && e.commit === b.commit && e.signature === b.signature,
       409,
     )
     return { data: e.sequence }
   }
-  check(!room.links?.[device.id] && b.after === room.last, 409)
+  check(!room.links?.[deviceID] && b.after === room.last, 409)
   check(Object.keys(room.links || {}).length < 32, 429)
   check(
     typeof b.commit === 'string' &&
@@ -51,14 +64,12 @@ export function linkDevice(store, room, device, action, b, blocked) {
     sequence: ++room.last,
     action,
     author: self,
-    device: device.id,
+    device: deviceID,
     sponsor,
     op: b.ID,
     commit: b.commit,
     signature: b.signature,
   }
-  room.links = { ...room.links, [device.id]: self }
-  store.sql.exec('INSERT INTO events VALUES(?,?,?,?)', id, room.last, b.ID, JSON.stringify(event))
-  store.put('mesh-room:' + id, room)
-  return { change: true, data: room.last }
+  room.links = { ...room.links, [deviceID]: self }
+  return {event,data:room.last}
 }

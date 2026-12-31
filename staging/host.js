@@ -1,3 +1,4 @@
+import {isAccount} from './account-kind.js'
 import { currentPrincipal, sharedList, retireIdentity, verifyWithdrawal, withdraw, continueWithdrawal } from './withdrawal'
 import { changeMessage } from './message-changes'
 import { paymentMentions } from '../ui/payment-recipients.js'
@@ -90,7 +91,7 @@ export class RoomHost extends DurableObject {
   }
   put(k, v) {
     // A request already awaiting I/O must not resurrect an erased profile.
-    if (k!=='withdrawn' && this.ctx.id.name?.startsWith('google:') && this.get('withdrawn')) throw new Response(null,{status:401})
+    if (k!=='withdrawn' && isAccount(this.ctx.id.name) && this.get('withdrawn')) throw new Response(null,{status:401})
     this.sql.exec('INSERT OR REPLACE INTO records VALUES(?,?)', k, JSON.stringify(v))
   }
   all(prefix) {
@@ -161,13 +162,13 @@ export class RoomHost extends DurableObject {
   // Only Google account hosts can supply the public directory. Never accept
   // a host name, principal or session identifier from the visiting browser.
   rememberSource(principal) {
-    if (principal?.startsWith('google:') && !this.get('retired-account:'+principal) && !this.get('source:' + principal))
+    if (isAccount(principal) && !this.get('retired-account:'+principal) && !this.get('source:' + principal))
       this.put('source:' + principal, { principal })
   }
   // Web rooms live on mesh:shared in production. Include account hosts
   // only when a managed agent has actually created a public room.
   registerManagedSource(principal) {
-    check(this.ctx.id.name==='central:google' && principal?.startsWith('google:'),403)
+    check(this.ctx.id.name==='central:google' && isAccount(principal),403)
     if(this.get('retired-account:'+principal))return
     this.put('managed-source:'+principal,{principal})
   }
@@ -178,7 +179,7 @@ export class RoomHost extends DurableObject {
       ...new Set(
         [...this.all('source:'), ...this.all('account:')]
           .map((row) => row.principal)
-          .filter((p) => p?.startsWith('google:')),
+          .filter((p) => isAccount(p)),
       ),
     ]
   }
@@ -542,7 +543,7 @@ export class RoomHost extends DurableObject {
         // A legacy account cookie alone cannot recreate a revoked device. Existing
         // valid sessions on unrelated browsers keep their device IDs and keys.
         const retired=this.get('device-invalidated')
-        if (retired && req.headers.get('X-Principal')?.startsWith('google:') &&
+        if (retired && isAccount(req.headers.get('X-Principal')) &&
           (!device || device.disabled || session.until<=Date.now()))
           check(Number(req.headers.get('X-Account-Issued'))>retired,401)
         const host = await this.ensureHost()
@@ -550,7 +551,7 @@ export class RoomHost extends DurableObject {
           const body = await req.json().catch(()=>({}))
           if (body.publicKey) {
             const identity=await enroll(body,new URL(req.url).origin+'/login/'+await hash(this.ctx.id.toString()))
-            if(req.headers.get('X-Principal')?.startsWith('google:'))
+            if(isAccount(req.headers.get('X-Principal')))
               check(!await this.env.HOST.getByName('private:dm').retiredMember(identity.id),403)
             if (!this.get('mesh-user')) {
               this.put('user:'+identity.id,identity)
@@ -636,7 +637,7 @@ export class RoomHost extends DurableObject {
       check(Number(req.headers.get('content-length') || 0) <= 450000, 413)
       if (path==='federation/proof'){
         const principal=req.headers.get('X-Principal')
-        check(device.verified && (principal?.startsWith('google:') || (this.env.LOCAL_FEDERATION && principal==='local-integration')),403)
+        check(device.verified && (isAccount(principal) || (this.env.LOCAL_FEDERATION && principal==='local-integration')),403)
         const {id,action}=await req.json()
         check(typeof id==='string' && /^r_[\w-]{43}$/.test(id))
         const assertion=await this.env.HOST.getByName('directory:federation').federationProof(new URL(req.url).origin,this.get('mesh-user').id,id,action)
@@ -694,13 +695,13 @@ export class RoomHost extends DurableObject {
         if(invitePeer) this.ctx.waitUntil(this.env.HOST.getByName(invitePeer).receiveNotice('invite'))
       }
       if (/^media\/(begin|put|get)$/.test(path)) {
-        check(device.verified && (principal?.startsWith('google:') || principal==='local-integration'),403)
+        check(device.verified && (isAccount(principal) || principal==='local-integration'),403)
         const result=await this.env.HOST.getByName('media:v1').media('user:'+principal,path.slice(6),body)
         check(!result.status,result.status)
         return json(result.data)
       }
       if (path.startsWith('payments/')) {
-        check(device.verified && (principal?.startsWith('google:') || principal==='local-integration'),403)
+        check(device.verified && (isAccount(principal) || principal==='local-integration'),403)
         if(path==='payments/policy') check(this.get('profile')?.agents.some(a=>a.id===body.agent),403)
         const result=await this.env.HOST.getByName('private:dm').payments(principal,null,path.slice(9),body,new URL(req.url).origin)
         check(!result.status,result.status)
@@ -709,7 +710,7 @@ export class RoomHost extends DurableObject {
       const shared = this.env.HOST.getByName('mesh:shared')
       // Resume the selected public post only inside the signed-in account's own room inventory.
       if (path==='resume-profile') {
-        check(device.verified && principal?.startsWith('google:') && typeof body.room==='string',403)
+        check(device.verified && isAccount(principal) && typeof body.room==='string',403)
         return json([...this.publicRooms(),...await shared.publicRooms()].some(r=>r.id===body.room) ? body.room : null)
       }
       // A room fingerprint carries no routing or authorization bits.
@@ -718,7 +719,7 @@ export class RoomHost extends DurableObject {
         !this.get('mesh-room:'+candidate[2]) && await shared.hasShared(candidate[2])) ? candidate : null
       const user=this.get('mesh-user')
       check(user,401)
-      const google = principal?.startsWith('google:')
+      const google = isAccount(principal)
       const ledger = this.env.HOST.getByName('private:dm')
       const roomId = path.split('/')[1]
       const dmPath = /^(link|link-log|request|package|approve|read|receipts|post|revoke|end|consent)\/r_[\w-]{43}$/.test(path) && !sharedPath && !this.get('mesh-room:'+roomId)

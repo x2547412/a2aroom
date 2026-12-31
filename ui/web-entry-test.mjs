@@ -19,6 +19,7 @@ const origin = 'https://shell.example.test'
 const cases = [
   [local,'independent'],
   [official,'official'],
+  [official,'visitor'],
   [local.replace('data-app="independent"', ''), 'reject'],
   [local.replace('/web.js','/app.js'), 'reject'],
   [official.replace('/app.js','/web.js'), 'reject'],
@@ -44,6 +45,10 @@ async function check(browser, html, expected) {
       return open(name, ...args)
     }
   })
+  if (expected === 'visitor') await page.addInitScript(() => {
+    sessionStorage.removeItem('room.session')
+    sessionStorage.setItem('a2aroom.intro.dismissed','1')
+  })
   await page.route('**/*', route => {
     const request = route.request()
     const url = new URL(request.url())
@@ -57,6 +62,15 @@ async function check(browser, html, expected) {
     if (path === '/') return route.fulfill({body:html,contentType:'text/html'})
     if (path === '/app.css' || path === '/web.css') return route.fulfill({body:css,contentType:'text/css'})
     if (request.method() === 'GET' && path.startsWith('/icons/')) return route.fulfill({status:204})
+    if (expected === 'visitor') {
+      if (request.method() === 'GET') return route.fulfill({status:204})
+      if (path === '/status') return route.fulfill({json:{staging:true,google:true}})
+      if (path === '/identity') return route.fulfill({status:401})
+      if (path === '/browse' || path === '/federation/list') return route.fulfill({json:[]})
+      if (path === '/guest-rooms') return route.fulfill({json:{enabled:false}})
+      if (path === '/auth/access' && request.postData() === '{"action":"methods"}')
+        return route.fulfill({json:{google:true,passkey:true,email:false}})
+    }
     entries.push(path)
     if (path === '/api/list') {
       if ('x-room-session' in request.headers()) failures.push('wrong session')
@@ -67,7 +81,13 @@ async function check(browser, html, expected) {
     return route.abort()
   })
   await page.goto(origin+'/?app=independent&mode=official#public')
-  if (expected === 'reject') {
+  if (expected === 'visitor') {
+    // Public visitors use settings without an independent account adapter.
+    await page.locator('.directory-login').click()
+    await page.locator('dialog[open] .link-button').click()
+    for (const field of ['appearance','language']) await page.locator('[data-page='+field+'] select').waitFor()
+    assert.deepEqual(entries,[])
+  } else if (expected === 'reject') {
     await page.locator('html.boot-error, #root > button').first().waitFor({state:'attached'})
     assert.deepEqual(entries,[])
     assert.deepEqual(await page.evaluate(() => window.databasesOpened),[])
