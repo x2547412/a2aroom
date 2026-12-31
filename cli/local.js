@@ -73,8 +73,11 @@ export default {
 const Host = createHost({DurableObject, access, realm, withdrawal, operators})
 export class StageHost extends Host {
   // Keep relay transport names distinct from the room IDs used by the mesh.
+  guestHidden(route) {
+    return route?.browserCreated === true && this.env.CLI_HIDDEN_GUESTS?.split(',').includes(route.id)
+  }
   cliRooms() {
-    const aliases = new Map(this.all('cli-route:').map(({room, id}) => [room, id]))
+    const aliases = new Map(this.all('cli-route:').filter(route => !this.guestHidden(route)).map(({room, id}) => [room, id]))
     return this.publicRooms().filter(row => aliases.has(row.id))
       .map(row => ({...row, id: aliases.get(row.id)}))
   }
@@ -82,13 +85,14 @@ export class StageHost extends Host {
     return this.ctx.blockConcurrencyWhile(async () => {
       const key = 'cli-route:' + id
       const prior = this.get(key)
+      if (this.guestHidden(prior)) return 404
       if (action === 'create') {
         if (!prior && this.all('cli-route:').length >= (this.env.CLI_CENTRAL==='https://app.a2aroom.com' ? 16 : 64)) return 429
         const room = data.room
         if (!/^r_[\w-]{43}$/.test(room)) return 400
-        if (prior && prior.room !== room) return 409
+        if (prior ? prior.room !== room : this.all('cli-route:').some(route => route.room === room)) return 409
         const status = await this.participate(room, audience, action, data)
-        if (status === 200 && !prior) this.put(key, {id, room})
+        if (status === 200 && !prior) this.put(key, {id, room, ...(data.browserCreated === true && {browserCreated:true})})
         return status
       }
       if (!prior || !this.publicRooms().some(row => row.id === prior.room)) return 404

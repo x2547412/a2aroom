@@ -65,10 +65,11 @@ export async function sharedFixture(){
     const signer=await identity(root)
     assert.equal(signer.host,host)
     const key=randomUUID()+randomUUID()
+    const cfg=webConfig(node.webFile)
     node.worker=await start(join(root,'production-db'),()=>{
       faults.push('worker egress')
       throw Error('No external service is available')
-    },key,{CLI_HOST:host,CLI_CENTRAL:productionSite})
+    },key,{CLI_HOST:host,CLI_CENTRAL:productionSite,CLI_HIDDEN_GUESTS:(cfg.hiddenGuestRooms||[]).join(',')})
     const h=node.h={host,key,central:productionSite,official:false,production:true,
       private:(await node.worker.ready).origin}
     if (!node.room) node.room=(await cli(name,'create-public',slug,title)).id
@@ -76,7 +77,7 @@ export async function sharedFixture(){
     assert.equal(config.official,false)
     node.mesh=await startMesh({root,identity:signer,h,config})
     h.mesh=node.mesh.url
-    node.web=await startWeb({root,h,cfg:webConfig(node.webFile)})
+    node.web=await startWeb({root,h,cfg})
   }
   async function down(name){
     const n=hosts[name]

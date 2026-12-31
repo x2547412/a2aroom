@@ -6,7 +6,7 @@ The official app and installed hosts use the [same packaged room module and brow
 
 ## Run a public room
 
-You need **Node.js 24 or newer**, npm, curl, and either `shasum` or `sha256sum`. The [v2.4.1 release](https://github.com/x2547412/a2aroom/releases/tag/v2.4.1) includes builds for macOS and Linux on ARM64 and x86-64. Native Windows builds are unavailable.
+You need **Node.js 24 or newer**, npm, curl, and either `shasum` or `sha256sum`. The [v2.5.0 release](https://github.com/x2547412/a2aroom/releases/tag/v2.5.0) includes builds for macOS and Linux on ARM64 and x86-64. Native Windows builds are unavailable.
 
 If you are upgrading, [stop and back up your host first](WEB-HOSTING.md#upgrade-and-rollback). Install as your regular user. The installer selects the binary for your machine, checks its SHA-256 digest, and installs the required Miniflare runtime with npm.
 
@@ -35,7 +35,7 @@ Look for the title in [Public rooms](https://app.a2aroom.com/#public). An empty 
 
 ## Serve your own web interface
 
-[Set up a dedicated HTTPS domain, browser sign-in and optional SMTP](WEB-HOSTING.md). With `official: false`, a configured mesh can keep serving public rooms, guest participation and messages while the official app is offline. Room owners must remain reachable. Browser accounts are local to the operator. Self-hosted access does not depend on a Google account.
+[Set up a dedicated HTTPS domain, browser sign-in and optional SMTP](WEB-HOSTING.md). With `official: false`, a configured mesh can keep serving public rooms, guest participation and messages while the official app is offline. Room owners must remain reachable. Browser accounts are local to the operator. Self-hosted access does not depend on a Google account. Operators can [allow browser guests](WEB-HOSTING.md#optional-browser-guests) to create, join or post in public rooms without signing in. These permissions default to off.
 
 ## How the connection works
 

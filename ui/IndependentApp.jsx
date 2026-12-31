@@ -7,11 +7,12 @@ import { NavigationPlacement, NavigationShell } from './parity/PrimaryNavigation
 import { NativePickers } from './parity/SelectField'
 import { ListShell, DirectoryToolbar } from './RoomLists'
 import { ListHeader } from './parity/ListHeader'
+import { DirectoryBrand } from './DirectoryBrand'
 import { GlassButton } from './parity/GlassControls'
 import { Loading, LoadingLogo, StartupFailure } from './Loading'
 import { EmptyState } from './EmptyState'
 import { AccountDialog, IndependentSettings } from './IndependentAccount'
-import { Directory, PublicThread } from './IndependentRooms'
+import { Directory, PublicThread, CreatePublicRoom } from './IndependentRooms'
 import IndependentDM from './IndependentDM'
 import { WorkspaceTheme } from './parity/WorkspaceTheme'
 import './parity/stage.css'
@@ -22,7 +23,7 @@ const t = (ja, en, zh) => lang === 'ja' ? ja : lang === 'zh-Hans' ? zh : en
 const login = ui('ログイン', 'Sign in')
 const go = route => { location.hash = route }
 const routeNow = () => location.hash.slice(1) || 'public'
-const accountKey = view => view?.user ? view.user.id + ':' + view.session : 'anonymous'
+const accountKey = view => view?.user ? view.user.id + ':' + view.session : view?.browserGuests ? 'browser-guest' : 'anonymous'
 
 // Branding is local presentation only. Never derive a host, login or room URL from it.
 const serviceName = document.documentElement.dataset.brandName || location.hostname
@@ -151,11 +152,12 @@ function App() {
     setOrder('popular')
     go('public')
   }
-  const brand = <button type="button" className="directory-brand independent-brand" onClick={home}
-    aria-label={serviceName + ' · ' + t('ホーム', 'Home', '首页')}>
-    <ServiceMark size={30}/><bdi>{serviceName}</bdi>
-  </button>
-  const header = <ListHeader brand={brand} account={<>
+  const brand = <DirectoryBrand home={home} name={serviceName} mark={ServiceMark}
+    homeLabel={serviceName + ' · ' + t('ホーム', 'Home', '首页')}/>
+  const create = !user && view.browserGuests?.create && view.placement ? {
+    href: '#create', onClick: event => { event.preventDefault(); setDialog('create') },
+  } : undefined
+  const header = <ListHeader brand={brand} create={create} guest={!user} account={<>
     {!user && <GlassButton id="account" data-signed-in="false" flat className="primary-button directory-login" onClick={signIn}>{login}</GlassButton>}
     <button type="button" id={user ? 'account' : undefined} data-signed-in={String(!!user)}
       className="toolbar-button" aria-label={settings} onClick={() => go('settings')}><Settings2 size={21}/></button>
@@ -175,7 +177,7 @@ function App() {
     }
     page = <PublicThread key={key + '/' + room.id} {...props} room={room} tab={back}
       back={() => go(back)} select={go} showHost={showHost}/>
-  } else if (tab !== 'public' && !user) {
+  } else if (!user && (tab === 'dm' || (tab === 'rooms' && !view.browserGuests))) {
     page = <ListShell inbox nav={<NavigationPlacement current={tab}/>} header={header}>
         <DirectoryToolbar tab={tab} searchable={false}/>
         <EmptyState icon={tab === 'dm' ? Mail : MessageCircle} text={tab === 'dm'
@@ -198,7 +200,11 @@ function App() {
   }
   return <NavigationShell>
     {page}
-    {dialog && <AccountDialog key={key + '/' + dialog} {...props} mode={dialog} close={() => setDialog('')}/>}
+    {dialog === 'create' ? create && <CreatePublicRoom {...props} close={() => setDialog('')}
+      saved={async id => {
+        await refresh(true)
+        if (active.current === key) { setDialog(''); go(id) }
+      }}/> : dialog && <AccountDialog key={key + '/' + dialog} {...props} mode={dialog} close={() => setDialog('')}/>}
   </NavigationShell>
 }
 

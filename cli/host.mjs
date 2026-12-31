@@ -53,7 +53,9 @@ export async function host(root, save, output, staging, production, meshFile, we
     // The local room worker has no network role in peer-only mode.
     const peerOnly=config ? !config.official : !!cfg
     const offline=peerOnly ? () => {throw Error('Peer-only host forbids worker egress')} : undefined
-    mf = await start(root + (production ? '/production-db' : '/host-db'), offline, key, site ? { CLI_HOST: host, CLI_CENTRAL: site } : {})
+    const hidden=cfg?.hiddenGuestRooms || []
+    if(hidden.some(id=>!id.startsWith('fed-cli-'+host+'-')))throw Error('400')
+    mf = await start(root + (production ? '/production-db' : '/host-db'), offline, key, site ? { CLI_HOST: host, CLI_CENTRAL: site, CLI_HIDDEN_GUESTS: hidden.join(',') } : {})
     const h = {
       production: !!production,
       host,

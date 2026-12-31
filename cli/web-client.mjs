@@ -1,4 +1,6 @@
 // Retain the v2.2.0 non-exportable browser device and per-account, per-room guest keys.
+import {binding,browserRoom} from './web-guest.mjs'
+import {descriptor} from '../staging/mesh.js'
 import {locale as lang} from '../ui/language'
 const t=(ja,en,zh)=>lang==='ja'?ja:lang==='zh-Hans'?zh:en
 const enc=new TextEncoder()
@@ -54,13 +56,38 @@ export async function api(op,body={},anonymous=false,session='') {
   if(!r.ok)throw Object.assign(Error(),{status:r.status})
   return r.json()
 }
-export async function write(action,room,fields,uid,session) {
-  if(!uid || !session)throw Error()
-  const pair=await keys([uid,room])
+const audience=room=>'https://app.a2aroom.com/'+(room.startsWith('stage-')?'browse/'+room.slice(6):'relay/'+room)
+const identity=(type,pair)=>descriptor(type,{kty:'OKP',crv:'Ed25519',x:pair.key})
+const guestSlot='browser-guest' // Account IDs are UUIDs and never enter this namespace.
+
+export async function createBrowserRoom(view,draft,{name,title}) {
+  if(view.user || view.session || !view.placement || !view.browserGuests?.create)throw Error()
+  // Keep the same signing keys if a response is lost and the user retries this form.
+  const owner=await keys(['browser-room',draft])
+  const room=await browserRoom(view.host,owner.key)
+  const pair=await keys([guestSlot,room])
+  const roomKey=(await identity('r',owner)).key
+  const sub=(await identity('u',pair)).id
+  const iat=Math.floor(Date.now()/1000)
+  const proof=encode({alg:'EdDSA'})+'.'+encode({sub,aud:audience(room),iat,exp:iat+60})
+  const roomProof=proof+'.'+await sign(owner,proof)
+  await write('create',room,{name,title,host:view.placement,kind:'public',roomKey,roomProof},view)
+  return room
+}
+
+export async function write(action,room,fields,view) {
+  const guest=!view.user && !view.session && view.browserGuests?.[action]===true
+  if(!guest && (!view.user?.id || !view.session))throw Error()
+  const pair=await keys([guest ? guestSlot : view.user.id,room])
   // Existing peer protocol uses this fixed audience even on disconnected hosts.
   const iat=Math.floor(Date.now()/1000)
   const token=encode({typ:'room-guest+jwt',alg:'EdDSA'})+'.'+encode({action,...fields,
-    aud:'https://app.a2aroom.com/'+(room.startsWith('stage-')?'browse/'+room.slice(6):'relay/'+room),iat,exp:iat+60,jti:crypto.randomUUID()})
-  const signature=await sign(pair,token)
-  await api(action,{room,proof:{key:pair.key,token:token+'.'+signature}},false,session)
+    aud:audience(room),iat,exp:iat+60,jti:crypto.randomUUID()})
+  const proof={key:pair.key,token:token+'.'+await sign(pair,token)}
+  const body={room,proof}
+  if(guest){
+    body.guest=true
+    body.binding=await sign(pair,binding(location.origin,(await keys('device')).key,proof.token))
+  }
+  await api(action,body,false,view.session)
 }

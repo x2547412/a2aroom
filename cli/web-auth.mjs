@@ -124,6 +124,13 @@ export function openWebAuth({root, origin, smtp}) {
       take(scope+'-ip',ip,send?20:100,10*minute) &&
       take(scope+'-key',device,send?10:50,10*minute)
   }
+  // Persistent limits apply even across restarts. Do not trust proxy IP headers.
+  function allowGuest(action, device) {
+    const limits = {create:[2,4,60*minute],join:[12,120,minute],post:[30,300,minute]}
+    const [perDevice,total,window] = limits[action]
+    return transaction(() => take('public-'+action, device, perDevice, window) &&
+      take('public-'+action, 'global', total, window))
+  }
   function challenge(owner, purpose, binding, admin, cli) {
     const code = cli ? 'cli-'+randomBytes(24).toString('base64url') :
       String(randomInt(100000000)).padStart(8,'0')
@@ -145,6 +152,9 @@ export function openWebAuth({root, origin, smtp}) {
       run('UPDATE challenges SET failures=failures+1 WHERE owner=? AND purpose=? AND binding=?',...match)
     else run('DELETE FROM challenges WHERE owner=? AND purpose=? AND binding=?',...match)
     return equal ? record : null
+  }
+  function activeToken(token) {
+    return proof(token) && !!one('SELECT 1 FROM sessions WHERE digest=? AND expires>?',mac('session',token),Date.now())
   }
   function session({token,device}) {
     enforce(proof(token) && proof(device),401)
@@ -270,5 +280,5 @@ export function openWebAuth({root, origin, smtp}) {
     secret.fill(0)
     db.close()
   }
-  return {request,verify,session,logout,withdraw,issue,revoke,close}
+  return {request,verify,session,activeToken,logout,withdraw,issue,revoke,allowGuest,close}
 }

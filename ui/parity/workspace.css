@@ -42,8 +42,7 @@
 .directory-actions .toolbar-button { margin:0; width:40px; height:40px; }
 .directory-actions .toolbar-button svg { width:19px; height:19px; }
 .radix-themes .directory-actions { gap:8px; }
-.radix-themes .directory-brand { letter-spacing:-.035em; font-size:19px; }
-.radix-themes .brand-root { font-weight:650; }
+.radix-themes .directory-brand { min-width:0; letter-spacing:-.035em; font-size:19px; font-weight:700; }
 .radix-themes .discovery-head { min-height:48px; margin-bottom:16px; }
 .radix-themes .list-bar .discovery-head { margin-bottom:0; }
 .radix-themes .discover-search:has(> .rt-TextFieldRoot) { display:block; padding:0; background:none; outline:0; }
@@ -145,8 +144,11 @@
   .radix-themes .workspace-menu .rt-DropdownMenuItem { min-height:44px; }
 }
 .directory-brand .brand-root {
-  min-height:44px; padding:0; font:inherit; letter-spacing:inherit; color:var(--ink);
+  display:flex; align-items:center; gap:inherit; min-width:0; min-height:44px;
+  padding:0; font:inherit; letter-spacing:inherit; color:var(--ink);
 }
+.directory-brand .brand-play, .brand-root > :is(svg,img) { flex:none; }
+.brand-root > bdi { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .discover-search .host-filter.active { color:var(--accent-11); background:var(--accent-a3); }
 /* Keep typical domain names and result counts on one line in the portaled filter. */
 body:has(.host-filter[data-state=open]) .room-select-popup {

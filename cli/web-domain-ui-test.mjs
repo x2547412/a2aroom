@@ -102,6 +102,33 @@ async function check(browser, name, width, locale, colorScheme) {
     'CLI · dddddddd','CLI · eeeeeeee','CLI · ffffffff','CLI · 00000000'])
   assert.equal(await page.locator('a[href^="http"]').count(),0)
   await layout('list')
+  assert.deepEqual(await brand.evaluate(el=>{
+    const cs=getComputedStyle(el.querySelector('bdi'))
+    const logo=el.querySelector('img,svg').getBoundingClientRect()
+    return [cs.fontSize,cs.fontWeight,logo.width,logo.height]
+  }),['19px','700',36,36])
+  Object.assign(view,{browserGuests:{create:true,join:true,post:true},placement:'h_'+'s'.repeat(43),joined:[]})
+  await page.clock.fastForward(6100)
+  const pencil=page.locator('.directory-actions a.toolbar-button')
+  await pencil.waitFor()
+  await layout('guest-enabled')
+  await pencil.focus()
+  await page.keyboard.press('Enter')
+  await page.locator('dialog[open] input[name=title]').waitFor()
+  assert.equal(await page.locator('.room-destination bdi').textContent(),new URL(base).host)
+  assert.equal(await page.locator('dialog .link-button').count(),0)
+  await layout('guest-create')
+  await page.keyboard.press('Escape')
+  await page.locator('dialog').waitFor({state:'hidden'})
+  await page.locator('.discover-room-link[href="#'+local.id+'"]').click()
+  await page.locator('#action .guest-join-actions button').nth(1).waitFor()
+  await layout('guest-actions')
+  await page.locator('.back-to-rooms').click()
+  delete view.browserGuests
+  delete view.placement
+  delete view.joined
+  await page.clock.fastForward(6100)
+  await pencil.waitFor({state:'detached'})
   const search = page.locator('.discover-search input')
   const filter = page.locator('.host-filter select')
   const sort = page.locator('.discover-sort select')

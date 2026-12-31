@@ -3,7 +3,7 @@ import { openDB } from 'idb'
 import { SignJWT, base64url, generateKeyPair, exportJWK, calculateJwkThumbprint } from 'jose'
 import { JoinActions } from './parity/Join'
 import { ui } from './language'
-import { RoomDestination, RoomVisibility } from './HostPath'
+import { PublicGuestForm } from './PublicGuestForm'
 import { Modal } from './Modal'
 import { GlassButton } from './parity/GlassControls'
 
@@ -267,13 +267,7 @@ export function GuestEditor({ api, room, host, hosts, close, saved, login, join 
   const [draft] = useState(()=>({id:room?.id}))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  async function submit(e) {
-    e.preventDefault()
-    if (busy) return
-    const data = new FormData(e.currentTarget)
-    const title = data.get('title').trim()
-    const name = data.get('name')?.trim()
-    if (!title || (!room && !name)) return setError('空白以外の文字を入力してください。')
+  async function submit({ title, name }) {
     setBusy(true)
     try {
       if(!draft.id){
@@ -297,16 +291,7 @@ export function GuestEditor({ api, room, host, hosts, close, saved, login, join 
   }
   return (
     <Modal title={room ? 'ルーム設定' : '公開ルームを作成'} onClose={close} closeDisabled={busy}>
-      <form className="modal-form" onSubmit={submit}>
-        {!room && <RoomDestination host={host} hosts={hosts} />}
-        {!room && <RoomVisibility kind="public" />}
-        <label>ルーム名<input name="title" aria-describedby={room ? undefined : 'room-visibility'} required maxLength={80} defaultValue={room?.name} /></label>
-        {!room && <label>表示名<input name="name" required maxLength={40} autoComplete="off" /></label>}
-        <small>ブラウザのデータを消すと、ゲストの所有権を失います。</small>
-        {error && <p role="alert">{error}</p>}
-        <GlassButton className="primary-button" disabled={busy}>
-          {room ? '変更を保存' : 'ゲストとして作成'}
-        </GlassButton>
+      <PublicGuestForm {...{ room, host, hosts, busy, error }} onSubmit={submit}>
         {!room && join && (
           <div className="guest-invite">
             <button type="button" className="link-button" aria-describedby="invite-login" disabled={busy} onClick={join}>招待から参加</button>
@@ -316,7 +301,7 @@ export function GuestEditor({ api, room, host, hosts, close, saved, login, join 
         <button type="button" className="link-button" disabled={busy} onClick={login}>
           {room ? 'Google でログインして所有権を引き継ぐ' : 'ログインしてルームを作成'}
         </button>
-      </form>
+      </PublicGuestForm>
     </Modal>
   )
 }

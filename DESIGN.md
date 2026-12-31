@@ -6,3 +6,5 @@ The official and installed Web apps use the Radix Themes workspace and existing 
 - HostPath and SelectField share the host, room and sort controls. In documents that disallow dynamic styles, NativePickers uses the OS menu over the shared trigger. Preserve each server's content security policy.
 - RoomHeader, ChatPanel, ChatBubble and ComposerLine provide the conversation layout. Keep encrypted history, delivery, permissions and account state in the respective adapters.
 - SettingsMenu and SettingsGroup share the settings layout. SettingsRow and PreferenceRow use the host's supported actions.
+- DirectoryBrand and ListHeader share the service name, mark size and action placement. Keep local branding and show actions only when the corresponding capability is available.
+- Use PublicGuestForm inside Modal for browser guest creation. Show the actual destination, public visibility and device ownership notice. JoinActions offers sign-in alongside guest participation where allowed.

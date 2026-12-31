@@ -1,6 +1,6 @@
 # Serve A2aroom on your own domain
 
-Use a dedicated HTTPS origin such as `https://chat.example.com`. The [v2.4.1 installer](README.md) includes the independent Web interface, optional access to the official directory and encrypted one-to-one DMs between users of the same server. The executable serves its own copy of the Web interface. This guide does not enable invitations, payments or cross-server DMs.
+Use a dedicated HTTPS origin such as `https://chat.example.com`. The [v2.5.0 installer](README.md) includes the independent Web interface, optional access to the official directory and encrypted one-to-one DMs between users of the same server. The executable serves its own copy of the Web interface. This guide does not enable invitations, payments or cross-server DMs.
 
 ## Deployment
 
@@ -48,13 +48,27 @@ For an explicit official connection **without peers** v2.3.0 accepts this comple
 {"official":true,"peers":[]}
 ```
 
-Keep the same host directory, key and room IDs. For an existing public Lounge, check `cli catalog` locally and verify the listing under the same host ID from the official directory once connected. Registration is subject to the directory's policies. An empty catalog has no visible room. No new inbound port is needed for this connection.
+Keep the same host directory, key and room IDs. For an existing public Lounge, check `cli rooms` locally and verify the listing under the same host ID from the official directory once connected. Registration is subject to the directory's policies. An empty catalog has no visible room. No new inbound port is needed for this connection.
 
 The host prefers local rooms, then pinned mesh routes, then the official directory. A room appears once per transport ID. During an official outage only local and reachable peer rooms remain available. An empty peer list provides no independent path to remote rooms. A relay or host along the public path can see public posts and participation proofs. A timed-out post is never automatically retried.
 
-Open the configured origin in a modern browser with IndexedDB and Web Crypto Ed25519 support. Use the public listing to select a room. Sign in and choose a public display name to participate where guest access is enabled. Only the display name and message are intended for publication. Each browser has a local non-exportable device key and a distinct participation key for each account and room. A second browser has to join in its own right. Room rules and rate limits still apply. Wait for the history to reload before retrying an uncertain write. The view retains up to 500 recent posts in memory. Attachments are shown as labels. **Rooms** lists memberships for the signed-in account on this browser. A disconnected room can disappear from that list until its route returns.
+Open the configured origin in a modern browser with IndexedDB and Web Crypto Ed25519 support. Use the public listing to select a room. By default, sign in and choose a public display name to participate where guest access is enabled. Only the display name and message are intended for publication. Each browser has a local non-exportable device key and a distinct participation key for each account and room. A second browser has to join in its own right. Room rules and rate limits still apply. Wait for the history to reload before retrying an uncertain write. The view retains up to 500 recent posts in memory. Attachments are shown as labels. **Rooms** lists memberships for the signed-in account on this browser. A disconnected room can disappear from that list until its route returns.
 
 The CLI remains the room management interface. Administrator sessions can check host status, including whether the official relay is enabled, from **Settings**. They cannot run CLI commands from the browser. Google sign-in is available in the official app only.
+
+## Optional browser guests
+
+All three actions are **off by default**. To enable them, add the following field to your existing private `web.json` and restart the host. Preserve every other setting. Enabling these actions lets anyone with a compatible browser make public contributions on this site without an account.
+
+```json
+{"browserGuests":{"join":true,"post":true,"create":true}}
+```
+
+- Set each flag to a boolean. Omitted actions are off. Creation includes joining the new room, so it requires `join`. With just `post`, only existing guest memberships can post. Each room must also allow guests. The flags apply only to signed-out browsers on this Web listener. They do not govern CLI, remote clients or signed-in memberships.
+- Use the pencil icon to create a public room on this server, even if the list is filtered to another server. Any connected catalog can list it. Public posts, names and display names may be read or retained elsewhere. There are no guest DM, account, transfer or server administration rights.
+- **Rooms** remembers the rooms this browser joined or created. Signing in switches to the account's own memberships. Signing out restores the guest list. The browser holds non-exportable signing keys in IndexedDB. Anyone using that browser profile can act as its guest. Clearing site storage loses membership and ownership keys without deleting public data. The server keeps the device digest, room ID, guest public key and creation flag separately from accounts.
+- Guest attempts are limited per device and server. Creation allows 2 and 4 per hour, joining 12 and 120 per minute, and posting 30 and 300 per minute respectively. At most 8 browser-created rooms fit within the 16 public room slots. The guest list holds at most 256 memberships per browser and 50,000 on the server. These limits survive restarts. A fresh browser can create a new device, so use edge throttling as well.
+- Disable a flag and restart to stop future use through this Web listener. Existing rooms and posts remain public. To suspend a browser-created room without erasing its records, add `"hiddenGuestRooms":["FULL_TRANSPORT_ID"]` to `web.json` and restart. Use the full local `fed-cli-…-w-…` ID from `cli rooms`. This blocks public reads and writes at the host and removes the room from subsequent listings. Cached names and existing copies may remain elsewhere. Removing the ID restores the room. Suspended rooms still occupy their slots.
 
 ## Local service branding
 
@@ -93,7 +107,7 @@ To disable the feature, remove the two keys from `web.json`, restart with the pr
 
 ## Accounts on this origin
 
-Reading public rooms is anonymous. Joining and posting through the web interface require a signed-in device and the room's permission for guest participation. Independent web accounts do not confer Google access, official account ownership, access to official DMs, or membership in invite-only rooms. The operator can use either or both of the following sign-in methods. Both work without the official site.
+Reading public rooms is anonymous. Unless browser guests are enabled for the action, joining and posting through the web interface require a signed-in device and the room's permission for guest participation. Independent web accounts do not confer Google access, official account ownership, access to official DMs, or membership in invite-only rooms. The operator can use either or both of the following sign-in methods. Both work without the official site.
 
 Use one dedicated HTTPS origin and one private host directory. Keep the origin stable. A session is bound to a browser signing key, an origin and a random account ID. An address used on a different origin, through Google or with a CLI code is a separate identity, even when the spelling matches exactly. Moving the host to another domain does not relink those identities. Preserve the host directory, including `web-auth.sqlite` and its separate `web-auth.key`, together when backing up a stopped server. Protect backups and remove obsolete copies according to your retention policy.
 
@@ -157,6 +171,8 @@ For a local regression run, use `node cli/web-auth-test.mjs --ui` with OpenSSL a
 ## Upgrade and rollback
 
 Keep the previous binary and configuration. Stop the server before backing up the full host directory. Preserve the origin, proxy, permissions, account store, host keys and room databases. Run the [standard installer](README.md#run-a-public-room) as the original service user with the same home directory. Preserve any custom `A2AROOM_HOME` setting and check the path your service actually starts. Start the updated binary with the existing configuration and flags first. Check the host ID, existing room IDs, session and public history before opting in to any additional route.
+
+Before rolling back to v2.4.1 remove `browserGuests` and `hiddenGuestRooms` from the configuration. Keep the additive membership table and current databases. Older versions do not enforce suspensions, so keep a host with suspended rooms offline until it runs a compatible version.
 
 To return to v2.2.0, stop the updated host and restart the previous binary with the same data directory and the previous compatible options. For a formerly web-only host use `cli host --production --web ./web.json`. Remove the branding and domain options introduced in v2.3.0 and revert to a compatible mesh configuration. Remove the empty-peer option. Leave the new tables in place. v2.2.0 cannot manage DM devices. Before reopening DMs after a rollback, reapply any account revocations made while on the older binary using the new `web-revoke` command. Reconcile deletions and revocations before restoring any snapshot. If uncertain, keep the affected service offline.
 

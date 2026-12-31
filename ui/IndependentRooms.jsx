@@ -1,7 +1,7 @@
 import { ChatPanel, ComposerLine } from './Conversation'
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { MessageCircle } from 'lucide-react'
-import { message, write } from '../cli/web-client.mjs'
+import { createBrowserRoom, message, write } from '../cli/web-client.mjs'
 import { publicDomain } from '../staging/hostname.js'
 import { ui } from './language'
 import { ChatBubble } from './ChatBubble'
@@ -13,6 +13,7 @@ import { matchesRoom, orderPublicRooms } from './room-order'
 import { distinguish } from './mesh'
 import { Loading } from './Loading'
 import { Modal } from './Modal'
+import { PublicGuestForm } from './PublicGuestForm'
 import { RoomHeader } from './RoomHeader'
 import { Avatar } from './parity/Avatar'
 import { GlassButton } from './parity/GlassControls'
@@ -159,6 +160,28 @@ function Post({ event, t }) {
   </ChatBubble>
 }
 
+export function CreatePublicRoom({ view, close, saved, t }) {
+  const [draft] = useState(() => crypto.randomUUID())
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  async function submit(fields) {
+    if (busy) return
+    setBusy(true)
+    setProblem('')
+    try {
+      await saved(await createBrowserRoom(view, draft, fields))
+    } catch (e) {
+      setProblem(message(e))
+    } finally { setBusy(false) }
+  }
+  return <Modal title="公開ルームを作成" onClose={close} closeDisabled={busy}>
+    <PublicGuestForm host={location.host} busy={busy} error={problem} onSubmit={submit}
+      ownerNotice={t('所有権の鍵はこのブラウザに保存されます。ブラウザのデータを消すと所有権を失います。',
+        'Your ownership key stays in this browser. Clearing browser data removes your ownership.',
+        '所有权密钥保存在此浏览器中。清除浏览器数据后将失去所有权。')}/>
+  </Modal>
+}
+
 export function PublicThread({ room, tab, back, select, showHost, view, api, refresh, reset, signIn, t }) {
   const scroll = useRef(null)
   const composer = useRef(null)
@@ -168,11 +191,13 @@ export function PublicThread({ room, tab, back, select, showHost, view, api, ref
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const [draft, setDraft] = useState('')
-  const joined = !!view.user && view.joined?.includes(room.id)
+  const joined = view.joined?.includes(room.id)
+  const guestJoin = !view.user && view.browserGuests?.join && !joined
   const siblings = view.rooms.filter(r => r.host === room.host)
   const tooLong = new TextEncoder().encode(draft).length > 8192
-  const label = view.user ? ui('ルームに参加', 'Join room') : ui('ログインして参加', 'Sign in to join')
-  const canWrite = room.guests && joined
+  const label = view.user ? ui('ルームに参加', 'Join room') : guestJoin
+    ? ui('ゲストとして参加', 'Join as guest') : ui('ログインして参加', 'Sign in to join')
+  const canWrite = room.guests && joined && (view.user || view.browserGuests?.post)
   const {hosts, rooms} = directoryModel(siblings, useHostNames(siblings))
   const host = hosts.get(room.host).name
   const path = <HostPath {...{hosts,rooms}} room={rooms.find(r => r.id === room.id)} choose={showHost} enter={select}/>
@@ -192,18 +217,18 @@ export function PublicThread({ room, tab, back, select, showHost, view, api, ref
   }, [draft, canWrite])
   async function submit(event) {
     event.preventDefault()
-    if (busy || !room.guests || !view.user) return
+    if (busy || !room.guests || (joining ? !view.user && !guestJoin : !canWrite)) return
     const name = joining ? new FormData(event.currentTarget).get('name').trim() : ''
     if (joining ? !name : !joined || !draft.trim() || tooLong) return
     setBusy(true)
     setProblem('')
     try {
       if (joining) {
-        await write('join', room.id, { name }, view.user.id, view.session)
+        await write('join', room.id, { name }, view)
         setJoining(false)
         await refresh(true)
       } else {
-        await write('post', room.id, { text: draft }, view.user.id, view.session)
+        await write('post', room.id, { text: draft }, view)
         setDraft('')
         reload()
       }
@@ -225,7 +250,9 @@ export function PublicThread({ room, tab, back, select, showHost, view, api, ref
         {!joining && problem && <p role="alert">{problem}</p>}
         {!room.guests ? <div className="guest-join"><small>{ui('閲覧のみ','Read only')}</small></div>
           : !canWrite ? <div className="guest-join">
-            <JoinActions label={label} disabled={busy || !rows} onJoin={view.user ? () => setJoining(true) : signIn}/>
+            {joined && <small>{ui('閲覧のみ','Read only')}</small>}
+            <JoinActions label={label} disabled={busy || !rows} onJoin={view.user || guestJoin ? () => setJoining(true) : signIn}
+              onLogin={guestJoin ? signIn : undefined}/>
           </div> : <form className="composer" onSubmit={submit}>
             {tooLong && <small role="alert">{t('投稿は8192バイトまでです。', 'Limit posts to 8192 bytes.', '帖子不能超过 8192 字节。')}</small>}
             <ComposerLine busy={busy} disabled={busy || !draft.trim() || tooLong}>

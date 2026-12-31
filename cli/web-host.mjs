@@ -8,6 +8,8 @@ import {lstatSync,readFileSync} from 'node:fs'
 import {DatabaseSync} from 'node:sqlite'
 import {importJWK,jwtVerify} from 'jose'
 import {local,request,productionSite} from './link.mjs'
+import {descriptor} from '../staging/mesh.js'
+import {binding,browserRoom} from './web-guest.mjs'
 import {publicDomain} from '../staging/hostname.js'
 import {directory,publicRoomID,guestPath} from './web-directory.mjs'
 import {openWebDM} from './web-dm.mjs'
@@ -28,7 +30,15 @@ function webSettings(file) {
   const st=lstatSync(file)
   check(st.isFile() && st.uid===process.getuid() && !(st.mode&0o077) && st.size<=8192)
   const cfg=JSON.parse(readFileSync(file,'utf8'))
-  check(isObject(cfg) && Object.keys(cfg).every(k=>['origin','port','smtp','publishDomain','verifyPeerDomains','brandName','brandLogo'].includes(k)),400)
+  check(isObject(cfg) && Object.keys(cfg).every(k=>['origin','port','smtp','publishDomain','verifyPeerDomains','brandName','brandLogo','browserGuests','hiddenGuestRooms'].includes(k)),400)
+  if(cfg.hiddenGuestRooms!==undefined)
+    check(Array.isArray(cfg.hiddenGuestRooms) && cfg.hiddenGuestRooms.length<=8 &&
+      cfg.hiddenGuestRooms.every(id=>typeof id==='string' && /^fed-cli-[a-f0-9]{32}-w-[a-f0-9]{30}$/.test(id)),400)
+  if(cfg.browserGuests!==undefined) {
+    const policy=cfg.browserGuests
+    check(isObject(policy) && Object.keys(policy).every(k=>['create','join','post'].includes(k) &&
+      typeof policy[k]==='boolean') && (!policy.create || policy.join===true),400)
+  }
   const url=new URL(cfg.origin)
   check(url.origin===cfg.origin && url.protocol==='https:' && !isIP(url.hostname) &&
     url.hostname.length<=253 && /\.[a-z][a-z0-9-]*$/.test(url.hostname) &&
@@ -75,18 +85,32 @@ function proof(db,origin,path,packet) {
   return {device:sha(key),body,session}
 }
 
-async function publicProof(room,action,data) {
+const validName=(v,n)=>typeof v==='string' && v.trim() && v.length<=n &&
+  !/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/.test(v)
+
+async function publicProof(room,action,data,creation) {
   check(isObject(data) && validKey(data.key) && typeof data.token==='string' && data.token.length<20000)
   const key=await importJWK(rawKey(data.key),'EdDSA')
   const audience=productionSite+guestPath(room)
   const {payload:p}=await jwtVerify(data.token,key,{algorithms:['EdDSA'],typ:'room-guest+jwt',
     audience,maxTokenAge:60,requiredClaims:['iat','exp','jti']})
-  const field=action==='post'?'text':'name'
+  const fields=creation?['name','title','roomProof','roomKey','host','kind']:[action==='post'?'text':'name']
   check(p.action===action && p.aud===audience && p.exp-p.iat<=60 && typeof p.jti==='string' &&
-    /^[a-f0-9-]{36}$/.test(p.jti) && Object.keys(p).sort().join()===['action','aud','exp','iat','jti',field].sort().join())
-  check(typeof p[field]==='string' && p[field].trim() &&
-    (action==='join'?p.name.length<=40 && !/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/.test(p.name)
-        : Buffer.byteLength(p.text)<=8192),400)
+    /^[a-f0-9-]{36}$/.test(p.jti) && Object.keys(p).sort().join()===['action','aud','exp','iat','jti',...fields].sort().join())
+  if(action==='post') check(typeof p.text==='string' && p.text.trim() && Buffer.byteLength(p.text)<=8192,400)
+  else check(validName(p.name,40),400)
+  if(creation) {
+    check(validName(p.title,80) && p.host===creation.placement && p.kind==='public',400)
+    check(isObject(p.roomKey) && Object.keys(p.roomKey).sort().join()==='alg,crv,kid,kty,x')
+    const identity=await descriptor('r',p.roomKey)
+    check(p.roomKey.kid===identity.id && p.roomKey.alg==='EdDSA' && p.roomKey.x!==data.key &&
+      room===await browserRoom(creation.host,p.roomKey.x))
+    const owner=await descriptor('u',rawKey(data.key))
+    const {payload}=await jwtVerify(p.roomProof,await importJWK(identity.key,'EdDSA'),{
+      algorithms:['EdDSA'],audience,subject:owner.id,maxTokenAge:60,requiredClaims:['exp','iat']})
+    check(payload.aud===audience && payload.exp-payload.iat<=60)
+    return {key:data.key,token:data.token,room:identity.id}
+  }
   return {key:data.key,token:data.token}
 }
 
@@ -110,6 +134,13 @@ export async function startWeb({root,h,cfg,domains}) {
   const auth=openWebAuth({root,origin,smtp})
   const db=new DatabaseSync(root+'/web-auth.sqlite')
   db.exec('PRAGMA secure_delete=ON; PRAGMA busy_timeout=4000; PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS nonces(id TEXT PRIMARY KEY,expiry INTEGER)')
+  const policy=cfg.browserGuests
+  const guestsEnabled=policy && Object.values(policy).some(v=>v===true)
+  if(guestsEnabled)db.exec(`CREATE TABLE IF NOT EXISTS browser_joined(
+    device TEXT NOT NULL, room TEXT NOT NULL, guest TEXT UNIQUE NOT NULL, created INTEGER NOT NULL,
+    PRIMARY KEY(device,room))`)
+  const hasGuests=!!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='browser_joined'").get()
+  const inFlight=new Set()
   const dm=openWebDM(db,origin)
   const mesh=(action,room,data)=>request(h.mesh,{action,room,data},{'X-Local-Key':h.key})
   const {catalog,invoke}=directory(h,()=>local(h,'catalog'),()=>mesh('catalog',undefined,{labels:true}),domains)
@@ -130,7 +161,7 @@ export async function startWeb({root,h,cfg,domains}) {
       res.writeHead(200,{'Content-Type':type})
       return res.end(bytes)
     }
-    check(req.method==='POST' && /^\/api\/(list|read|request|login|logout|withdraw|join|post|admin|dm)$/.test(path),404)
+    check(req.method==='POST' && /^\/api\/(list|read|request|login|logout|withdraw|join|post|create|admin|dm)$/.test(path),404)
     check(req.headers.origin===origin && req.headers['content-type']==='application/json' && req.headers['x-room-ui']==='1')
     check(Number(req.headers['content-length'])<=30000 && !req.headers['transfer-encoding'],413)
     if(Date.now()-period>=60000) {period=Date.now();requests=0}
@@ -165,16 +196,41 @@ export async function startWeb({root,h,cfg,domains}) {
     }
     if(path==='/api/request' && body.purpose==='login')
       return send(await auth.request({email:body.email,ip,device}))
-    if(path==='/api/list' && !token)
-      return send({host:h.host,smtp:!!smtp,rooms:await catalog()})
-    const account=user()
+    if(path==='/api/list' && token===undefined) {
+      const result={host:h.host,smtp:!!smtp,rooms:await catalog()}
+      if(guestsEnabled && session==='') {
+        result.browserGuests=policy
+        result.joined=db.prepare('SELECT room FROM browser_joined WHERE device=?').all(device).map(r=>r.room)
+        if(policy.create)result.placement=await local(h,'placement')
+      }
+      return send(result)
+    }
+    const action=path.slice(5),room=body.room
+    const guest=body.guest===true
+    if(guest) {
+      check(token===undefined && session==='' && guestsEnabled &&
+        ['join','post','create'].includes(action) && policy[action]===true)
+      check(publicRoomID(room) && isObject(body.proof) && validKey(body.proof.key) && body.proof.key!==packet.key &&
+        typeof body.proof.token==='string' && typeof body.binding==='string' && /^[\w-]{86}$/.test(body.binding))
+      check(verify(null, Buffer.from(binding(origin,packet.key,body.proof.token)),
+        createPublicKey({format:'jwk',key:rawKey(body.proof.key)}),Buffer.from(body.binding,'base64url')))
+    }
+    // A revoked browser can read publicly again after the stale cookie is gone.
+    // Never reinterpret an authenticated request as a guest operation.
+    let account
+    if(!guest) {
+      try { account=user() } catch(e) {
+        if(guestsEnabled && path==='/api/list' && e.status===401 && !auth.activeToken(token))end()
+        throw e
+      }
+    }
     if(path==='/api/list'){
       const rooms=await catalog()
       user() // Revocation can race a remote catalog request.
       const joined=db.prepare('SELECT room FROM joined WHERE account=? AND device=?').all(account.id,device).map(r=>r.room)
       return send({host:h.host,smtp:!!smtp,rooms,user:account,session:sessionID,joined})
     }
-    check(session===sessionID && session)
+    if(!guest)check(session===sessionID && session)
     if(path==='/api/dm')return send(dm({account,device,packet:body,user}))
     if(path==='/api/admin'){
       check(account.admin===true)
@@ -195,27 +251,54 @@ export async function startWeb({root,h,cfg,domains}) {
       end()
       return send({ok:true})
     }
-    const action=path.slice(5), room=body.room
+    const create=action==='create'
+    check(!create || guest)
     check(publicRoomID(room),400)
-    const row=(await catalog(room)).find(r=>r.id===room)
-    check(row,404)
-    check(row.guests)
-    const data=await publicProof(room,action,body.proof)
-    user()
-    const params=[account.id,device,room]
-    const existing=db.prepare('SELECT guest FROM joined WHERE account=? AND device=? AND room=?').get(...params)
+    if(create)check(room.startsWith('fed-cli-'+h.host+'-w-'))
+    const data=await publicProof(room,action,body.proof,create ?
+      {host:h.host,placement:await local(h,'placement')} : undefined)
+    const params=guest ? [device,room] : [account.id,device,room]
+    const select=guest ? 'SELECT guest FROM browser_joined WHERE device=? AND room=?'
+      : 'SELECT guest FROM joined WHERE account=? AND device=? AND room=?'
+    const existing=db.prepare(select).get(...params)
     if(action==='post') check(existing?.guest===data.key)
     else {
       check(!existing || existing.guest===data.key,409)
-      check(!db.prepare('SELECT 1 FROM joined WHERE guest=?').get(data.key) || existing,409)
+      if(!existing) {
+        check(!db.prepare('SELECT 1 FROM joined WHERE guest=?').get(data.key) &&
+          !(hasGuests && db.prepare('SELECT 1 FROM browser_joined WHERE guest=?').get(data.key)),409)
+        if(guest)check(db.prepare('SELECT count(*) n FROM browser_joined WHERE device=?').get(device).n<256 &&
+          db.prepare('SELECT count(*) n FROM browser_joined').get().n<50000,429)
+      }
     }
-    await dispatch(row,action,data)
-    if(row.source==='local')h.catalogChanged?.()
-    user()
-    if(action==='join') {
-      db.prepare('INSERT OR IGNORE INTO joined VALUES(?,?,?,?)').run(...params,data.key)
-      check(db.prepare('SELECT guest FROM joined WHERE account=? AND device=? AND room=?').get(...params)?.guest===data.key,409)
-    }
+    if(guest)check(auth.allowGuest(action,device),429)
+    // Reserve the participating key and local membership while waiting for a host.
+    // No database transaction is held across network I/O.
+    const locks=action==='post'?[]:[data.key,JSON.stringify(params)]
+    if(create)locks.push('local-create')
+    check(locks.every(k=>!inFlight.has(k)),409)
+    locks.forEach(k=>inFlight.add(k))
+    try {
+      if(create) {
+        // Leave room for operator-created rooms within the 16-room host limit.
+        if(!existing)check(db.prepare('SELECT count(*) n FROM browser_joined WHERE created=1').get().n<8,429)
+        await local(h,'create',room,{...data,browserCreated:true})
+        h.catalogChanged?.()
+      } else {
+        const row=(await catalog(room)).find(r=>r.id===room)
+        check(row,404)
+        check(row.guests)
+        if(!guest)user()
+        await dispatch(row,action,data)
+        if(row.source==='local')h.catalogChanged?.()
+      }
+      if(!guest)user()
+      if(action!=='post') {
+        if(guest)db.prepare('INSERT OR IGNORE INTO browser_joined VALUES(?,?,?,?)').run(...params,data.key,Number(create))
+        else db.prepare('INSERT OR IGNORE INTO joined VALUES(?,?,?,?)').run(...params,data.key)
+        check(db.prepare(select).get(...params)?.guest===data.key,409)
+      }
+    } finally { locks.forEach(k=>inFlight.delete(k)) }
     return send({ok:true})
   }
   const server=createServer({requestTimeout:12000,headersTimeout:8000,maxHeaderSize:8192},(req,res)=>{
