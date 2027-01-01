@@ -1,3 +1,4 @@
+import {Username} from './Username'
 import {IndependentRecovery} from './IndependentRecovery'
 import {PasskeySettings,SignInMethods,useCredential,t as translate} from './SignInMethods'
 import { SettingsMenu, SettingsGroup } from './SettingsMenu'
@@ -21,7 +22,7 @@ const labels = t => ({
   admin: t('運営情報', 'Operator status', '运营信息'),
 })
 
-export function BrowserSettings({ view = {}, show, back, t = translate, api }) {
+export function BrowserSettings({ view = {}, show, back, t = translate, api, refresh }) {
   const { user } = view
   const label = user && labels(t)
   const [panel,setPanel]=useState('')
@@ -72,9 +73,10 @@ export function BrowserSettings({ view = {}, show, back, t = translate, api }) {
     {view.groupsUnavailable ? <p role="alert">{t('一覧を取得できません。','Unable to load the list.','无法获取列表。')}</p>
       : !resolved && <p role="status">{t('読み込み中…','Loading…','加载中…')}</p>}
     {panel==='external' && <>
-      <strong><bdi>{user.email}</bdi></strong>
-      {user.kind==='google' && <small>{user.id}</small>}
-      <small>{location.host} · {user.kind==='cli'?'CLI':user.kind==='google'?'Google':t('メール','Email','邮箱')}</small>
+      <Username key={user.id} value={user.username} api={api} refresh={refresh}/>
+      {user.email && <strong><bdi>{user.email}</bdi></strong>}
+      {['passkey','google'].includes(user.kind) && <small>{user.id}</small>}
+      <small>{location.host} · {user.kind==='cli'?'CLI':user.kind==='google'?'Google':user.kind==='passkey'?'Passkey':t('メール','Email','邮箱')}</small>
       {registered && home && <Address {...{home,t}} contact={t('自分のDM ID','Your DM ID','我的私信 ID')}/>}
     </>}
     {panel==='recovery' && <IndependentRecovery key={view.session} api={api} user={user} back={()=>setPanel('security')}/>}
@@ -102,7 +104,7 @@ export function BrowserSettings({ view = {}, show, back, t = translate, api }) {
       </SettingsGroup>
       <SettingsGroup id="account" title={location.host}>
           {user ? <>
-            <SettingsRow page="external" label={pages.external} note={user.email} icon={<Link size={19}/>} onClick={()=>setPanel('external')}/>
+            <SettingsRow page="external" label={pages.external} note={user.username?'@'+user.username:user.email} icon={<Link size={19}/>} onClick={()=>setPanel('external')}/>
             <SettingsRow page="security" label={pages.security} icon={<Shield size={19}/>} onClick={()=>setPanel('security')}/>
             {registered && <SettingsRow page="safety" label={pages.safety} icon={<LockKeyhole size={19}/>} onClick={()=>setPanel('safety')}/>}
           </> : <SettingsRow page="login" label={ui('ログイン', 'Sign in')} icon={<LogIn size={19}/>} onClick={() => show('login')}/>}
@@ -147,7 +149,8 @@ export function AccountDialog({ mode, view, t, api, close, reset, preferences, o
     location.assign(result.redirect)
   }
   if(!removing && !logout)return <SignInMethods methods={view.methods || {email:view.smtp,cli:true}}
-    {...{dm,api,close,preferences}} google={()=>google('login')} done={async()=>{
+    {...{dm,api,close,preferences}} google={()=>google('login')} done={async saved=>{
+      if(saved)location.hash='rooms'
       if(typeof BroadcastChannel!=='undefined'){
         const changes=new BroadcastChannel('independent-session-changed')
         changes.postMessage('reset')
@@ -157,6 +160,7 @@ export function AccountDialog({ mode, view, t, api, close, reset, preferences, o
       else close()
       await reset()
     }}/>
+  const primary=user.kind==='passkey'
   const oidc=user.kind==='google'
   const approved=oidc && view.deletion
   function submit(event) {
@@ -167,7 +171,7 @@ export function AccountDialog({ mode, view, t, api, close, reset, preferences, o
         lockIndependentDM(user.id)
       } else if (removing) {
         if(oidc && !approved)return google('withdraw')
-        const value=oidc?(await useCredential(data=>api('access',data),'delete')).code:code.current.value.trim()
+        const value=oidc||primary?(await useCredential(data=>api('access',data),'delete')).code:code.current.value.trim()
         await api('withdraw', { confirm: true, code: value })
         const results = await Promise.allSettled([clearAccount(user.id), eraseIndependentDM(user.id)])
         if (results.some(result => result.status === 'rejected')) {
@@ -200,7 +204,8 @@ export function AccountDialog({ mode, view, t, api, close, reset, preferences, o
           {t('確認コードをメールで受け取る', 'Email me a code', '发送邮箱验证码')}
         </button>}
         {sent && <small role="status">{t('コードの発行から5分以内に入力してください。', 'Enter the code within five minutes of issue.', '请在验证码签发后五分钟内输入。')}</small>}
-        {!oidc && <label>{t('確認コード', 'Verification code', '验证码')}
+        {primary && <p>{t('登録から24時間以上経過したパスキーが必要です。','Your passkey must be at least 24 hours old.','通行密钥需已注册至少24小时。')}</p>}
+        {!oidc && !primary && <label>{t('確認コード', 'Verification code', '验证码')}
           <input ref={code} name="code" type="password" maxLength={64} autoComplete="one-time-code" required/>
         </label>}
         {(!oidc || approved) && <label>{t('確認のため DELETE と入力', 'Type DELETE to confirm', '输入 DELETE 以确认')}

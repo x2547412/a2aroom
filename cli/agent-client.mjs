@@ -96,6 +96,8 @@ export async function runAgent(dir, config, wasm, command, args = [], text = '')
       case 'dm-bind':
         registered = await bindAgentDM(client, device.sign, (await call('get_identity')).handle)
         break
+      case 'username':
+        return await call('set_username',{username:room})
       case 'identity':
         return await call('get_identity')
       case 'discover':

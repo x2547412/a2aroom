@@ -15,9 +15,9 @@ export function accessProblem(e) {
 }
 export async function useCredential(call,action,device) {
   const options=await call({action})
-  if(options.mode!==action)throw Error()
+  if(options.mode!==(action==='signup'?'register':action))throw Error()
   const challenge=base64url.decode(options.challenge)
-  const register=action==='register'
+  const register=action==='register'||action==='signup'
   const rp=location.hostname
   const credential=(register
     ?await navigator.credentials.create({publicKey:{
@@ -33,6 +33,13 @@ export async function useCredential(call,action,device) {
     const message=JSON.stringify(['a2aroom/login-enroll/v1',location.origin,options.owner,device,options.handle,
       options.challenge,credential.id,credential.response.clientDataJSON,credential.response.attestationObject])
     proof=base64url.encode(new Uint8Array(await crypto.subtle.sign('Ed25519',signing,new TextEncoder().encode(message))))
+  }
+  if(action==='signup'){
+    const next=await call({action:'enroll',credential})
+    if(next.mode!=='login')throw Error()
+    const signed=await navigator.credentials.get({publicKey:{rpId:rp,challenge:base64url.decode(next.challenge),
+      timeout:90000,userVerification:'required'}})
+    return call({action:'finish-signup',credential:signed.toJSON()})
   }
   return call({action:register?'save':action==='delete'?'authorize':'sign',credential,proof})
 }
@@ -52,6 +59,7 @@ export function PasskeySettings({api,device,enabled=true}) {
     return ()=>{current=false}
   },[api,device,enabled])
   if(!enabled || info?.disabled || (!info && !error))return null
+  if(info?.primary)return <small>{t('ログインには登録したパスキーが必要です。','Keep your passkey to sign in.','请保留用于登录的通行密钥。')}</small>
   const remove=info?.registered
   const label=remove?t('ログイン用パスキーを解除','Remove sign-in passkey','移除登录通行密钥')
     :t('ログイン用パスキーを登録','Add sign-in passkey','添加登录通行密钥')
@@ -109,6 +117,14 @@ export function SignInMethods({methods,api,google,done,close,dm,preferences,init
     {(methods.google || byCode) && methods.passkey && capable() && <button className="outline-button" type="button" data-passkey="login" disabled={busy}
       onClick={()=>perform(async()=>{await useCredential(call,'login');await done()})}>
       {t('パスキーでログイン','Sign in with a passkey','使用通行密钥登录')}</button>}
+    {methods.signup && capable() && <>
+      <button className="outline-button" type="button" data-passkey="signup" disabled={busy}
+        onClick={()=>perform(async()=>{await useCredential(call,'signup');await done(true)})}>
+        {t('パスキーでアカウントを保存','Save account with a passkey','使用通行密钥保存账号')}</button>
+      <small>{t('新しいパスキーをもう一度選び、ルーム一覧で引き継ぐルームを選択します。',
+        'Verify your new passkey, then choose which rooms to transfer in Rooms.',
+        '验证新通行密钥后，可在房间列表中选择要转移的房间。')}</small>
+    </>}
     {byCode && methods.google && <button type="button" className="outline-button google-login" disabled={busy}
       onClick={()=>perform(google)}>{googleLabel}</button>}
     {byCode ? <>
@@ -128,7 +144,7 @@ export function SignInMethods({methods,api,google,done,close,dm,preferences,init
       <label>{t('確認コード','Verification code','验证码')}
         <input name="code" type="password" ref={code} autoComplete="one-time-code" required maxLength={64} readOnly={busy}/>
       </label>
-    </>:methods.google?<p>{dm?'ログイン後、初めてDMを使うときに4桁のPINを設定します。'
+    </>:methods.google && !methods.signup?<p>{dm?'ログイン後、初めてDMを使うときに4桁のPINを設定します。'
       :ui('初回は Google の名前と画像で登録します。','On first sign-in we create your account using your Google name and photo.')}</p>:null}
   </AccessForm>
 }

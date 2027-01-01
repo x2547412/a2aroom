@@ -72,6 +72,8 @@ function closeShared(s,{principal,owner,rooms,operation,resolveOnly}) {
   s.sql.exec("DELETE FROM records WHERE k GLOB ?",'reaction:*:'+owner+':*')
   // Preserve an explicit host-wide refusal without retaining its principal.
   if(s.get('host-policy:'+principal)===false) s.put('host-policy:retired',false)
+  const alias=s.get('username:'+owner)
+  if(alias)remove(s,'username:'+owner,'renames:'+owner,'name-owner:'+alias)
   remove(s,'notice-member:'+owner,'host-policy:'+principal)
   s.put(done,operation)
   return true

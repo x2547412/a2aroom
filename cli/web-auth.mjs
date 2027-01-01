@@ -6,6 +6,7 @@ import {closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, writ
 import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 import {mailbox, smtpSender} from './web-smtp.mjs'
+import {username,randomName} from '../staging/username.js'
 import {webAccess,googleConfig} from './web-access.mjs'
 import {retireWebDM} from './web-dm.mjs'
 
@@ -34,7 +35,7 @@ function privateFile(file, create) {
   } finally { closeSync(fd) }
 }
 
-export function openWebAuth({root, origin, smtp,google:settings,passkeys=true}) {
+export function openWebAuth({root, origin, smtp,google:settings,passkeys=true,signup=false}) {
   const google=googleConfig(settings)
   const dir = lstatSync(root)
   enforce(dir.isDirectory() && dir.uid === process.getuid() && !(dir.mode & 0o077),403)
@@ -75,6 +76,15 @@ export function openWebAuth({root, origin, smtp,google:settings,passkeys=true}) 
         CREATE TABLE IF NOT EXISTS accounts(
           id TEXT PRIMARY KEY, owner TEXT UNIQUE NOT NULL, kind TEXT NOT NULL, address TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS web_names(
+          account TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+          name TEXT UNIQUE NOT NULL, changes TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS reserved_names(name TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS web_claims(
+          account TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+          room TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(account,room)
+        );
         CREATE TABLE IF NOT EXISTS joined(
           account TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, device TEXT NOT NULL,
           room TEXT NOT NULL, guest TEXT UNIQUE NOT NULL, PRIMARY KEY(account,device,room)
@@ -100,7 +110,7 @@ export function openWebAuth({root, origin, smtp,google:settings,passkeys=true}) 
         writeFileSync(secretFile,randomBytes(32),{mode:0o600,flag:'wx',flush:true})
       }
       secret = privateFile(secretFile,false)
-      provider=webAccess({db,one,run,transaction,mac,allowed,session,newSession,origin,google,passkeys})
+      provider=webAccess({db,one,run,transaction,mac,allowed,session,newSession,origin,google,passkeys,signup})
       clean()
     })
   } catch (e) {
@@ -169,6 +179,27 @@ export function openWebAuth({root, origin, smtp,google:settings,passkeys=true}) 
     enforce(user,401)
     return {...user,admin:!!user.admin}
   }
+  function accountName(input,desired) {
+    return transaction(()=>{
+      const {id}=session(input)
+      const old=one('SELECT * FROM web_names WHERE account=?',id)
+      if(old && desired===undefined)return old.name
+      const name=desired===undefined?randomName():username(desired)
+      enforce(name,400)
+      if(old?.name===name)return name
+      const changes=old?JSON.parse(old.changes).filter(t=>Date.now()-t<86400000):[]
+      enforce(changes.length<5,429)
+      if(old)changes.push(Date.now())
+      enforce(run('INSERT OR IGNORE INTO reserved_names VALUES(?)',name).changes,409)
+      run('INSERT INTO web_names VALUES(?,?,?) ON CONFLICT(account) DO UPDATE SET name=excluded.name,changes=excluded.changes',
+        id,name,JSON.stringify(changes))
+      return name
+    })
+  }
+  // Unlinkable local seats, derived only after verifying a current session.
+  function seat(input,room) {
+    return 'web_'+mac('web-seat',session(input).id,room)
+  }
   function logout({token,device}) {
     enforce(proof(token) && proof(device),401)
     run('DELETE FROM sessions WHERE digest=? AND browser=?',mac('session',token),mac('device',device))
@@ -187,8 +218,8 @@ export function openWebAuth({root, origin, smtp,google:settings,passkeys=true}) 
     })
   }
   function revoke({email,accountId,kind='cli'}) {
-    enforce(['cli','email','google'].includes(kind))
-    const owner=kind==='google' ? one("SELECT owner FROM accounts WHERE kind='google' AND id=?",accountId)?.owner : ownerKey(kind,checkedAddress(email))
+    enforce(['cli','email','google','passkey'].includes(kind))
+    const owner=['passkey','google'].includes(kind) ? one("SELECT owner FROM accounts WHERE kind=? AND id=?",kind,accountId)?.owner : ownerKey(kind,checkedAddress(email))
     enforce(owner)
     return transaction(() => {
       run('DELETE FROM challenges WHERE owner=?',owner)
@@ -279,8 +310,8 @@ export function openWebAuth({root, origin, smtp,google:settings,passkeys=true}) 
       if (!allowed(ip,device,'verify')) return false
       const owner=one('SELECT owner FROM accounts WHERE id=?',user.id).owner
       if (user.kind==='email' && !mail) return null
-      if(user.kind==='google') {
-        if(!provider.googleRemoval({token,device,code,id:user.id}))return null
+      if(['passkey','google'].includes(user.kind)) {
+        if(!provider.googleRemoval({token,device,code,id:user.id,kind:user.kind}))return null
       } else if (!consume(owner,'withdraw',user.kind==='cli'?'':mac('withdraw',token,device),code)) return null
       run("DELETE FROM login_pending WHERE json_extract(value,'$.account')=? OR json_extract(value,'$.owner')=?",user.id,owner)
       run('DELETE FROM challenges WHERE owner=?',owner)
@@ -299,5 +330,5 @@ export function openWebAuth({root, origin, smtp,google:settings,passkeys=true}) 
     secret.fill(0)
     db.close()
   }
-  return {access:provider.access,callbackGoogle:provider.callbackGoogle,request,verify,session,activeToken,logout,withdraw,issue,revoke,allowGuest,close}
+  return {accountName,seat,access:provider.access,callbackGoogle:provider.callbackGoogle,request,verify,session,activeToken,logout,withdraw,issue,revoke,allowGuest,close}
 }

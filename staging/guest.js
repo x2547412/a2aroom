@@ -21,7 +21,7 @@ export function acceptsGuest(store, r) {
 }
 
 // Only the host resolves membership. No account, device session or recovery record.
-export async function guestRequest(store, id, audience, action, body, recipient) {
+export async function guestRequest(store, id, audience, action, body, recipient, webSeat) {
   let p
   try {
     if (
@@ -52,7 +52,11 @@ export async function guestRequest(store, id, audience, action, body, recipient)
     return 403
   }
   const user=await descriptor('u',{kty:'OKP',crv:'Ed25519',x:body.key})
-  const who = 'visitor:' + user.id
+  // webSeat is supplied only by the authenticated loopback adapter. It
+  // never comes from relay data or the signed visitor's own claims.
+  if(webSeat && (!/^web_[\w-]{43}$/.test(webSeat) || !['post','react','receipts','mentions','rename'].includes(action)))return 403
+  const memberId=webSeat || user.id
+  const who = 'visitor:' + memberId
   let identity
   if (action==='create') {
     try {
@@ -62,7 +66,7 @@ export async function guestRequest(store, id, audience, action, body, recipient)
         algorithms:['EdDSA'], audience, subject:user.id, maxTokenAge:90, requiredClaims:['exp','iat']})
     } catch {return 403}
   }
-  return commitPublic(store,id,action,p,user.id,who,recipient,body.receipt===true,false,identity)
+  return commitPublic(store,id,action,p,memberId,who,recipient,body.receipt===true,false,identity)
 }
 
 // Private Worker-to-host RPC only. No actor, author or membership field comes
@@ -96,13 +100,26 @@ function commitPublic(store,id,action,p,memberId,who,recipient,wantsReceipt,dire
       store.put('visitor:' + id + ':' + memberId, participant())
       return 200
     }
-    if (action === 'claim') {
-      if (!recipient || store.get('retired-member:'+recipient.id) || p.recipient !== recipient.id || !r?.guestCreated || r.owner !== who) return 403
-      // Replace the participant, keeping the authorship of existing posts intact.
-      store.sql.exec('DELETE FROM records WHERE k=?', 'visitor:' + id + ':' + memberId)
+    if (action === 'claim' || action === 'claim-member') {
+      const owner=action==='claim'
+      const key='visitor:'+id+':'+memberId
+      const current=store.get(key)
+      if (!recipient || store.get('retired-member:'+recipient.id) || p.recipient!==recipient.id ||
+          !r || r.kind!=='public' || r.closed || !r.listed || !current || current.direct || !(r.visitors>0) ||
+          (owner ? !r.guestCreated || r.owner!==who :
+            r.owner===who || !(r.guestCreated || r.directCreated) || !acceptsGuest(store,r))) return 403
+      const replay='claimed:'+id+':'+memberId
+      if(p.iat<=(store.get(replay)?.at??0))return 409
+      store.sql.exec("DELETE FROM records WHERE k GLOB 'claimed:*' AND json_extract(v,'$.exp')<=?",Math.floor(Date.now()/1000))
+      const at=Math.floor(Date.now()/1000)
+      store.put(replay,{at,exp:at+61})
+      store.sql.exec('DELETE FROM records WHERE k=?',key)
       r.visitors--
-      r.owner = recipient.id
-      r.creatorName = recipient.name
+      if(owner) {
+        r.owner = recipient.id
+        r.creatorName = recipient.name
+      }
+      if(recipient.principal)store.put('notice-member:'+recipient.id,{principal:recipient.principal,name:recipient.name})
       if (!r.members.includes(recipient.id)) r.members.push(recipient.id)
       store.put('mesh-room:' + id, r)
       return 200
@@ -128,6 +145,7 @@ function commitPublic(store,id,action,p,memberId,who,recipient,wantsReceipt,dire
     const key = 'visitor:' + id + ':' + memberId
     const member = store.get(key)
     if (action === 'join') {
+      if (!direct && p.iat<=(store.get('claimed:'+id+':'+memberId)?.at??0))return 409
       if (!direct && !validName(p.name, 40)) return 400
       if (!member) {
         store.put(key, participant())

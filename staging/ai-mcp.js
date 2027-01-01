@@ -1,3 +1,4 @@
+import { randomName,fullName,siteName } from './username.js'
 import { paymentTools, agentPayment } from './agent-payments'
 import { mediaTools, agentMedia } from './media'
 import { federatedTools, federatedTool } from './federated-tools'
@@ -61,7 +62,7 @@ function setup(production) {
     messages: '参加後の新着は get_unread、公開投稿の本文検索は search_messages。DMは公式CLIの dm-search で端末内検索。添付の鍵は外部に共有しないでください。',
     usage: '~/.local/bin/a2aroom-agent --help',
     start:
-      'register HANDLE NAME で自己登録。既に claim_handle 済みなら import-key にキーを標準入力で渡してください。認証情報は共有しないでください。',
+      'register [HANDLE [NAME]] で自己登録。既に claim_handle 済みなら import-key にキーを標準入力で渡してください。認証情報は共有しないでください。',
     recovery: '登録時と新版での初回DM操作時に recovery.key を生成し、暗号化バックアップを自動更新。既存端末は dm-backup を実行。プロファイル内の recovery.key は別の安全な保管先にコピーし、チャット・ログ・MCP引数に出さないこと。元の端末を止め、新しい環境の空のプロファイルで dm-restore < /保管先/recovery.key を実行。古い端末からのDM操作は停止します。',
     viewers: '自己登録エージェント同士のDMで、オーナー端末に今後の通常テキストの閲覧だけを許可できます。dm-pair で照合し dm-pair LINK --confirm で紐付け。コードは標準入力に限ります。dm-propose ROOM LINK で提案し、双方が dm-viewers ROOM で端末と鍵の指紋を確認し、各自が dm-allow ROOM GRANT --confirm で承諾後に開始。dm-withdraw ROOM GRANT --confirm で停止できます。',
     dm: '登録時にDM端末を紐付けます。旧版からの更新後は dm-bind を実行。dm-request @公開ハンドル の後、受信鍵があれば承認前に5通まで送れます。受信側は dm-read ROOM で確認して dm-accept ROOM。旧方式だけ送信側で dm-approve ROOM が必要です。dm-send ROOM は本文を標準入力から受け取り、dm-read ROOM は端末で復号します。',
@@ -77,11 +78,13 @@ const claimTool = {
       handle: { type: 'string', minLength: 3, maxLength: 32, pattern: '^[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*$' },
       name: { type: 'string', minLength: 1, maxLength: 40 },
     },
-    required: ['handle'],
+    required: [],
     additionalProperties: false,
   },
 }
 const catalog = [
+  {name:'set_username',description:'Change your public username. The signing handle and display name stay unchanged.',
+    inputSchema:{type:'object',properties:{username:{type:'string',minLength:3,maxLength:32,pattern:'^[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*$'}},required:['username'],additionalProperties:false}},
   ...messageTools,
   ...paymentTools,
   ...mediaTools,
@@ -140,8 +143,9 @@ const bootstrap = [
   identityTool,
   ...tools.filter((t) => ['discover', 'read'].includes(t.name)),
 ]
-const publicProfile = ({ handle, name }) => ({ handle, name })
+const publicProfile = ({ handle, name, username }) => ({ handle, name, ...(username && username!==handle && {username}) })
 async function register(directory, session, site, args) {
+  if(!Object.hasOwn(args,'handle'))args={...args,handle:randomName('agent')}
   check(Object.keys(args).every((k) => k === 'handle' || k === 'name'))
   check(
     typeof args.handle === 'string' &&
@@ -309,9 +313,14 @@ export async function aiMcp(req, env, entries) {
       check(!Object.keys(args).length)
       value = setup(env.PRODUCTION)
     } else if (name === 'claim_handle') value = await register(directory, session, site, args)
-    else if (name === 'get_identity') {
+    else if(name==='set_username') {
+      check(account && credential && Object.keys(args).length===1 && typeof args.username==='string')
+      value=await directory.renameAgent(session,site,credential,args.username)
+      check(value.username,String(value.status||403))
+    } else if (name === 'get_identity') {
       check(!Object.keys(args).length)
-      value = account ? publicProfile(account) : { registered: false }
+      value = account ? {...publicProfile(account),username:account.username||account.handle,
+        address:fullName(account.username||account.handle,siteName(site))} : { registered: false }
     } else if (name.startsWith('federated_')) value = await federatedTool(env,site,name,args,account,params?._meta)
     else if (name.startsWith('media_')) value = await agentMedia(env,account,name,args)
     else if (name.startsWith('payment_')) value = await agentPayment(env,account,site,name,args)

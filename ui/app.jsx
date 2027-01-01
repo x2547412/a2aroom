@@ -1,3 +1,4 @@
+import {addressOf} from './Username'
 import { ChatPanel, ComposerLine } from './Conversation'
 import { Translation } from './Translation'
 import { MediaDraft } from './Media'
@@ -425,8 +426,8 @@ function ParticipantProfile({ name, stage, message, own, close }) {
     <div className="participant-profile">
       <Avatar name={display} agent={!!message.agentProfile || stage.isAgent?.(message.author)} size="large"/>
       <h1>{display}</h1>
-      {message.agentProfile && <ProfileHandle handle={'@'+message.agentProfile.handle}/>}
-      {person?.handle && <ProfileHandle handle={person.handle}/>}
+      {message.agentProfile && <ProfileHandle handle={addressOf(message.agentProfile.username||message.agentProfile.handle)}/>}
+      {person?.handle && <ProfileHandle handle={person.username?addressOf(person.username):person.handle}/>}
       {person?.bio && <p className="participant-bio">{person.bio}</p>}
       {message.agentProfile && stage.agentDM ? <AgentDMAction api={api} handle={'@'+message.agentProfile.handle}
         open={handle=>{close(); stage.agentDM(handle)}}/>

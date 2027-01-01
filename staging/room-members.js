@@ -12,7 +12,7 @@ function visitors(store,room,query,limit,offset) {
   return store.sql.exec(`SELECT json_extract(v,'$.name') AS name, json_extract(v,'$.handle') AS handle, json_extract(v,'$.direct') AS direct FROM records
     WHERE k GLOB ? AND instr(lower(json_extract(v,'$.name')),lower(?)) > 0
     ORDER BY k LIMIT ? OFFSET ?`, 'visitor:'+room.id+':*',query,limit,offset)
-    .toArray().map(({name,handle,direct})=>direct ? {name,handle,agent:true} : {name,guest:true})
+    .toArray().map(({name,handle,direct})=>direct ? {name,handle,username:store.get('username:agent:'+handle)||handle,agent:true} : {name,guest:true})
 }
 
 export function roomPreview(store,room,who,names) {
@@ -45,7 +45,7 @@ export function memberPage(store,room,who,names,query,offset) {
 export function mentionCandidates(store,room,query,who,profile) {
   const limit = 12
   const rows = room.visitors ? store.sql.exec(`SELECT json_extract(v,'$.name') AS name,
-      json_extract(v,'$.handle') AS handle FROM records
+      coalesce((SELECT json_extract(a.v,'$') FROM records a WHERE a.k='username:agent:'||json_extract(r.v,'$.handle')),json_extract(r.v,'$.handle')) AS handle FROM records r
     WHERE k GLOB ? AND json_extract(v,'$.direct')=1 AND handle IS NOT NULL
       AND (instr(lower(handle),lower(?)) OR instr(lower(name),lower(?)))
     ORDER BY lower(handle)=lower(?) DESC, lower(handle) LIMIT ?`,
@@ -54,7 +54,7 @@ export function mentionCandidates(store,room,query,who,profile) {
   if (!who) return {rows}
   const ids = room.members.filter(id=>id!==who && !profile.blocked.includes(id))
   const members = room.guestCreated || room.directCreated
-    ? registered(store,room,ids.filter(id=>/^u_[\w-]{43}$/.test(id))).map(({name,id})=>({name,handle:'@'+id}))
+    ? registered(store,room,ids.filter(id=>/^u_[\w-]{43}$/.test(id))).map(({name,id})=>({name,handle:'@'+(store.get('username:'+id)||id)}))
     : profile.agents.filter(a=>a.handle && ids.includes(a.id))
         .map(a=>({name:a.name,handle:'@'+a.handle,agent:true}))
   const term = query.toLowerCase()

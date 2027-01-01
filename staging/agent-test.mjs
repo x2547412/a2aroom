@@ -20,7 +20,12 @@ export async function agents(mf, a, b, other) {
   const code = () => crypto.randomUUID() + crypto.randomUUID()
   const registration = { name: 'Managed sample', handle: 'sample-agent' }
   await a.api('agent/', { ...registration, manage: true }, 400)
-  await a.api('agent/', { name: registration.name }, 400)
+  await a.api('agent/', { name: registration.name, handle:'no spaces' }, 400)
+  await a.api('agent/', { name: registration.name })
+  const automatic=(await a.api('home')).profile.agents.find(row=>row.name===registration.name)
+  assert.match(automatic.handle,/^bot-[a-f0-9]{8}$/)
+  assert(!automatic.manage && !automatic.connections.length)
+  await a.api('agent/'+automatic.id,{remove:true})
   await a.api('agent/', registration)
   await a.api('agent/', registration, 400)
   const readSample = async () => (await a.api('home')).profile.agents.find(row => row.handle === registration.handle)

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { openDB } from 'idb'
 import { SignJWT, base64url, generateKeyPair, exportJWK, calculateJwkThumbprint } from 'jose'
+import {t as authText} from './SignInMethods'
 import { RoomActions } from './RoomActions'
 import { JoinActions } from './parity/Join'
 import { ui } from './language'
@@ -203,7 +204,7 @@ export async function localCreations() {
 
 async function ownerAction(api, id, action, fields) {
   const audience = location.origin + '/browse/' + id
-  const path = action === 'claim' ? 'claim/' + id : 'guest-rooms/' + id + '/' + action
+  const path = action.startsWith('claim') ? action+'/' + id : 'guest-rooms/' + id + '/' + action
   const user = await navigator.locks.request(audience, () => identity(audience, fields.name, id))
   if (!user) throw Error('missing key')
   if(action==='create') {
@@ -234,7 +235,7 @@ async function ownerAction(api, id, action, fields) {
   }
   const result = await api(path, { key: user.key, token })
   if (action === 'create') await acknowledge(audience)
-  if (action === 'claim') await acknowledge(audience,id)
+  if (action.startsWith('claim')) await acknowledge(audience,id)
   return result
 }
 
@@ -292,42 +293,56 @@ export function GuestEditor({ api, room, host, hosts, close, saved, login, join,
   )
 }
 
-export function GuestTransfers({ api, rooms, account, name, onClaim }) {
+export function GuestTransfers({ api, rooms, account, name, onClaim, transfers, transfer }) {
   const [local, setLocal] = useState(null)
   const [room, select] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
-    localCreations().then(setLocal).catch(() => {})
-  }, [])
-  const pending = rooms.filter(r => r.guestOwned && local?.has(r.id))
+    if(transfers)return
+    let live=true
+    browserRooms().then(role=>{if(live)setLocal(()=>role)}).catch(()=>{if(live)setLocal(null)})
+    return ()=>{live=false}
+  }, [transfers,rooms])
+  const pending = rooms.flatMap(r=>{
+    if(r.kind!=='public' || r.origin || r.relay || (r.source && r.source!=='local'))return []
+    const match=transfers?.find(x=>x.room===r.id)
+    const role=transfers ? (match ? (match.created?'owner':'member') : null) : r.guestCreated && local?.(r)
+    return role ? [{...r,transferOwner:role==='owner'}] : []
+  })
   if (!pending.length) return null
   async function claim() {
     setBusy(true)
     try {
-      await ownerAction(api, room.id, 'claim', { recipient: account })
+      if(transfer)await transfer(room,room.transferOwner)
+      else await ownerAction(api,room.id,room.transferOwner?'claim':'claim-member',{recipient:account})
+      select(null)
+      setBusy(false)
       await onClaim(room.id)
     } catch {
-      setError('引き継げませんでした。作成時のブラウザとログイン先を確認してください。')
+      setError(authText('元のブラウザとログイン先を確認してください。','Check the original browser and account.','请检查原浏览器和账号。'))
       setBusy(false)
     }
   }
   return <>
     {pending.map(r => (
       <div className="stage-line guest-transfer" key={r.id}>
-        <div><small>この端末で作成したルーム</small><strong>{r.name}</strong></div>
+        <div><small>{r.transferOwner ? authText('ゲスト所有','Guest owner','访客所有') : authText('ゲスト参加中','Joined as guest','访客已加入')}</small><strong>{r.name}</strong></div>
         <GlassButton className="outline-button compact" onClick={() => { setError(''); select(r) }}>
-          引き継ぐ
+          {authText('引き継ぐ','Transfer','转移')}
         </GlassButton>
       </div>
     ))}
-    {room && <Modal title="所有権を引き継ぐ" closeDisabled={busy} onClose={() => select(null)}>
+    {room && <Modal title={authText('ルームを引き継ぐ','Transfer room','转移房间')} closeDisabled={busy} onClose={() => select(null)}>
       <div className="detail-section confirmation-body">
-        <p>「{room.name}」の所有権をログイン中の「{name}」に移します。投稿は残り、ゲストには戻せません。</p>
+        <p>{authText('次のルームの参加権を移します。所有者の場合は所有権も移ります。投稿は残り、元には戻せません。',
+          'Transfer membership and any ownership. Posts remain. This cannot be undone.',
+          '转移成员资格及拥有的管理权。帖子保留，此操作无法撤销。')}</p>
+        <strong>{room.name}</strong><p dir="ltr">{name}</p>
         {error && <p role="alert">{error}</p>}
         <div className="dialog-actions">
           <GlassButton className="outline-button" disabled={busy} onClick={() => select(null)}>キャンセル</GlassButton>
-          <GlassButton className="primary-button" disabled={busy} onClick={claim}>所有権を移す</GlassButton>
+          <GlassButton className="primary-button" disabled={busy} data-transfer={room.id} onClick={claim}>{authText('引き継ぐ','Transfer','转移')}</GlassButton>
         </div>
       </div>
     </Modal>}

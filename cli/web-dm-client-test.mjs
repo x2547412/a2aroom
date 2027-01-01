@@ -291,7 +291,7 @@ try {
   try {
     await a.locator('[data-account-action=settings]').click()
     await a.locator('[data-page=external]').click()
-    await a.locator('.settings-page [role=status]').waitFor()
+    await a.locator('.settings-page p[role=status]').waitFor()
     assert.equal(await a.locator('.settings-page textarea').count(),0)
   } finally {await a.evaluate(()=>window.resumeList())}
   assert.equal(await a.locator('.settings-page textarea').inputValue(),alice)

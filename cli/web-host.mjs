@@ -41,7 +41,7 @@ function webSettings(file) {
   const st=lstatSync(file)
   check(st.isFile() && st.uid===process.getuid() && !(st.mode&0o077) && st.size<=8192)
   const cfg=JSON.parse(readFileSync(file,'utf8'))
-  check(isObject(cfg) && Object.keys(cfg).every(k=>['origin','port','smtp','google','passkeys','publishDomain','verifyPeerDomains','brandName','brandLogo','browserGuests','hiddenGuestRooms'].includes(k)),400)
+  check(isObject(cfg) && Object.keys(cfg).every(k=>['origin','port','smtp','google','passkeys','passkeySignup','publishDomain','verifyPeerDomains','brandName','brandLogo','browserGuests','hiddenGuestRooms'].includes(k)),400)
   if(cfg.hiddenGuestRooms!==undefined)
     check(Array.isArray(cfg.hiddenGuestRooms) && cfg.hiddenGuestRooms.length<=8 &&
       cfg.hiddenGuestRooms.every(id=>typeof id==='string' && /^fed-cli-[a-f0-9]{32}-w-[a-f0-9]{30}$/.test(id)),400)
@@ -60,6 +60,7 @@ function webSettings(file) {
     (cfg.verifyPeerDomains===undefined || typeof cfg.verifyPeerDomains==='boolean') &&
     (!cfg.publishDomain || (!url.port && publicDomain(url.hostname)===url.hostname)) &&
     (cfg.google===undefined || (isObject(cfg.google) && cfg.passkeys!==false)) &&
+    (cfg.passkeySignup===undefined || (typeof cfg.passkeySignup==='boolean' && (!cfg.passkeySignup || cfg.passkeys!==false))) &&
     (cfg.passkeys===undefined || typeof cfg.passkeys==='boolean') &&
     (cfg.smtp===undefined || isObject(cfg.smtp)),400)
   return cfg
@@ -79,7 +80,7 @@ export function controlWeb(root,file,command,input) {
       check(Object.keys(input).every(k=>['email','admin','purpose'].includes(k)),400)
       return auth.issue(input)
     }
-    check(command==='web-revoke' && input.confirm===true && ['cli','email','google'].includes(input.kind),400)
+    check(command==='web-revoke' && input.confirm===true && ['cli','email','google','passkey'].includes(input.kind),400)
     return auth.revoke({email:input.email,accountId:input.accountId,kind:input.kind})
   } finally {auth.close()}
 }
@@ -101,18 +102,23 @@ function proof(db,origin,path,packet) {
 const validName=(v,n)=>typeof v==='string' && v.trim() && v.length<=n &&
   !/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/.test(v)
 
-async function publicProof(room,action,data,creation) {
+async function publicProof(room,action,data,creation,seat) {
   check(isObject(data) && validKey(data.key) && typeof data.token==='string' && data.token.length<20000)
   const key=await importJWK(rawKey(data.key),'EdDSA')
-  const audience=productionSite+guestPath(room)
+  const audience=seat?.audience || productionSite+guestPath(room)
   const {payload:p}=await jwtVerify(data.token,key,{algorithms:['EdDSA'],typ:'room-guest+jwt',
     audience,maxTokenAge:60,requiredClaims:['iat','exp','jti']})
   const fields={
-    create:['name','title','roomProof','roomKey','host','kind'],rename:['title','previous'],
+    claim:['owner'],create:['name','title','roomProof','roomKey','host','kind'],rename:['title','previous'],
     join:['name'],leave:[],post:p.replyTo===undefined?['text']:['text','replyTo'],
     react:p.mine===true?['mine']:['mark','sequence'],mentions:['query'],receipts:['sequences'],
   }[action]
   check(Array.isArray(fields))
+  if(action==='claim')check(seat && typeof p.owner==='boolean')
+  if(seat) {
+    fields.push('recipient','session')
+    check(p.recipient===seat.id && p.session===seat.session)
+  }
   check(p.action===action && p.aud===audience && p.exp-p.iat<=60 && typeof p.jti==='string' &&
     /^[a-f0-9-]{36}$/.test(p.jti) && Object.keys(p).sort().join()===['action','aud','exp','iat','jti',...fields].sort().join())
   if(action==='post') check(typeof p.text==='string' && p.text.trim() && Buffer.byteLength(p.text)<=8192,400)
@@ -136,7 +142,7 @@ async function publicProof(room,action,data,creation) {
     check(payload.aud===audience && payload.exp-payload.iat<=60)
     return {key:data.key,token:data.token,room:identity.id}
   }
-  return {key:data.key,token:data.token,...(action==='react' && p.mine===true && {mine:true})}
+  return {key:data.key,token:data.token,...(action==='react' && p.mine===true && {mine:true}),...(action==='claim' && {owner:p.owner})}
 }
 
 export async function startWeb({root,h,cfg,domains}) {
@@ -158,7 +164,10 @@ export async function startWeb({root,h,cfg,domains}) {
   files.get('/')[1]=Buffer.from(html)
   if(logo)files.set('/brand.png',['image/png',logo])
   const methods={vault:true,google:!!cfg.google,email:!!smtp,cli:true,passkey:cfg.passkeys!==false}
-  const auth=openWebAuth({root,origin,smtp,google:cfg.google,passkeys:methods.passkey})
+  // New registrations must be enabled by the operator. Existing CLI-only
+  // hosts do not gain an open account-registration endpoint on upgrade.
+  if(cfg.passkeySignup===true && methods.passkey)methods.signup=true
+  const auth=openWebAuth({root,origin,smtp,google:cfg.google,passkeys:methods.passkey,signup:!!methods.signup})
   const db=new DatabaseSync(root+'/web-auth.sqlite')
   db.exec('PRAGMA secure_delete=ON; PRAGMA busy_timeout=4000; PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS nonces(id TEXT PRIMARY KEY,expiry INTEGER)')
   const policy=cfg.browserGuests
@@ -223,7 +232,7 @@ export async function startWeb({root,h,cfg,domains}) {
       res.writeHead(200,{'Content-Type':'application/cbor'})
       return res.end(data)
     }
-    check(req.method==='POST' && /^\/api\/(list|read|vault|access|request|login|logout|withdraw|join|post|create|rename|leave|react|mentions|receipts|admin|dm)$/.test(path),404)
+    check(req.method==='POST' && /^\/api\/(list|username|claim|read|vault|access|request|login|logout|withdraw|join|post|create|rename|leave|react|mentions|receipts|admin|dm)$/.test(path),404)
     check(req.headers.origin===origin && req.headers['content-type']==='application/json' && req.headers['x-room-ui']==='1')
     check(Number(req.headers['content-length'])<=(path==='/api/vault'?445000:30000) && !req.headers['transfer-encoding'],413)
     if(Date.now()-period>=60000) {period=Date.now();requests=0}
@@ -259,7 +268,7 @@ export async function startWeb({root,h,cfg,domains}) {
     }
     if(path==='/api/login')return signedIn(auth.verify({email:body.email,code:body.code,device,ip}))
     if(path==='/api/access') {
-      const anonymous=['login','sign','complete'].includes(body.action) || (body.action==='google' && body.purpose!=='withdraw')
+      const anonymous=['signup','enroll','finish-signup','login','sign','complete'].includes(body.action) || (body.action==='google' && body.purpose!=='withdraw')
       if(!anonymous)check(session && session===sessionID)
       const output=await auth.access({body,device,ip,token,proof:getCookie(pending)})
       if(output.login)return signedIn(output.login)
@@ -289,7 +298,7 @@ export async function startWeb({root,h,cfg,domains}) {
       const permission={join:'join',leave:'join',post:'post',react:'post',receipts:'join',mentions:'join',create:'create',rename:'create'}[action]
       check(token===undefined && session==='' && guestsEnabled && permission && policy[permission]===true)
     }
-    if(guest || action==='create') {
+    if(guest || action==='create' || action==='claim') {
       check(publicRoomID(room) && isObject(body.proof) && validKey(body.proof.key) && body.proof.key!==packet.key &&
         typeof body.proof.token==='string' && typeof body.binding==='string' && /^[\w-]{86}$/.test(body.binding))
       check(verify(null, Buffer.from(binding(origin,packet.key,body.proof.token)),
@@ -309,12 +318,24 @@ export async function startWeb({root,h,cfg,domains}) {
       user() // Revocation can race a remote catalog request.
       const joined=db.prepare('SELECT room FROM joined WHERE account=? AND device=?').all(account.id,device).map(r=>r.room)
       const owned=db.prepare('SELECT room FROM web_owners WHERE account=? AND device=?').all(account.id,device).map(r=>r.room)
+      const transfers=guestsEnabled && policy.join ? db.prepare('SELECT room,created FROM browser_joined WHERE device=?').all(device)
+        .filter(x=>(!x.created || policy.create) && rooms.some(r=>r.source==='local' && r.id===x.room && r.guests) && !db.prepare('SELECT 1 FROM joined WHERE account=? AND room=? UNION ALL SELECT 1 FROM web_claims WHERE account=? AND room=?').get(account.id,x.room,account.id,x.room)) : []
+      const seats=db.prepare('SELECT room,created FROM web_claims WHERE account=?').all(account.id)
+      for(const x of seats) {
+        joined.push(x.room)
+        if(x.created)owned.push(x.room)
+      }
+      account.username=auth.accountName({token,device})
       const placement=policy?.create ? await local(h,'placement') : undefined
       user()
-      return send({host:h.host,smtp:!!smtp,methods,rooms,linkedDM:vault.linked(account.id,device),user:account,session:sessionID,joined,owned,
+      return send({host:h.host,smtp:!!smtp,methods,rooms,linkedDM:vault.linked(account.id,device),user:account,session:sessionID,joined,owned,transfers,seats:seats.map(x=>x.room),
         ...(placement && {placement,accountCreate:true})})
     }
     if(!guest)check(session===sessionID && session)
+    if(path==='/api/username') {
+      check(typeof body.username==='string',400)
+      return send({username:auth.accountName({token,device},body.username)})
+    }
     if(path==='/api/vault')return send(vault.request({token,device,body}))
     if(path==='/api/dm')return send(dm({account,device,packet:body,user}))
     if(path==='/api/admin'){
@@ -335,6 +356,48 @@ export async function startWeb({root,h,cfg,domains}) {
       auth.withdraw({token,device,code:body.code,confirm:true,ip})
       end()
       return send({ok:true})
+    }
+    if(!guest && publicRoomID(room) && (action==='claim' ||
+       db.prepare('SELECT 1 FROM web_claims WHERE account=? AND room=?').get(account.id,room))) {
+      check(room.startsWith('fed-cli-'+h.host+'-') && ['claim','post','rename','leave','react','mentions','receipts'].includes(action))
+      const claiming=action==='claim'
+      if(action==='rename')check(policy?.create===true && db.prepare('SELECT created FROM web_claims WHERE account=? AND room=?').get(account.id,room)?.created===1)
+      const audience=origin+'/api/'+action+'/'+room
+      const data=await publicProof(room,action,body.proof,null,{audience,id:account.id,session:sessionID})
+      const limit=({claim:'join',leave:'join',react:data.mine?'read':'post',receipts:'read',mentions:'read'})[action] || action
+      check(auth.allowGuest(limit,device),429)
+      const locks=[JSON.stringify([account.id,room]),JSON.stringify([account.id,device,room]),data.key]
+      if(claiming)locks.push(JSON.stringify([device,room]))
+      check(locks.every(k=>!inFlight.has(k)),409)
+      locks.forEach(k=>inFlight.add(k))
+      try {
+        let owner=false
+        if(claiming) {
+          check(guestsEnabled && policy.join)
+          const old=db.prepare('SELECT * FROM browser_joined WHERE device=? AND room=?').get(device,room)
+          check(old && old.guest===data.key && !!old.created===data.owner &&
+            !db.prepare('SELECT 1 FROM joined WHERE account=? AND room=? UNION ALL SELECT 1 FROM web_claims WHERE account=? AND room=?').get(account.id,room,account.id,room))
+          owner=!!old.created
+          check(!owner || policy.create)
+        }
+        const seat=auth.seat({token,device},room)
+        const result=await local(h,'web-seat',room,{seat,action,owner,audience,
+          proof:{key:data.key,token:data.token,receipt:true}})
+        // The local host is authoritative. A lost response can be retried
+        // with the same original key and recipient, never another account.
+        if(claiming) {
+          db.exec('BEGIN IMMEDIATE')
+          try {
+            db.prepare('INSERT OR IGNORE INTO web_claims VALUES(?,?,?)').run(account.id,room,Number(owner))
+            db.prepare('DELETE FROM browser_joined WHERE device=? AND room=? AND guest=?').run(device,room,data.key)
+            db.exec('COMMIT')
+          } catch(e){db.exec('ROLLBACK');throw e}
+        }
+        if(action==='leave')db.prepare('DELETE FROM web_claims WHERE account=? AND room=?').run(account.id,room)
+        user()
+        h.catalogChanged?.()
+        return send(action==='receipts'?result.counts:result===true?{ok:true}:result)
+      } finally {locks.forEach(k=>inFlight.delete(k))}
     }
     const create=action==='create'
     check(!create || policy?.create===true)
@@ -370,6 +433,10 @@ export async function startWeb({root,h,cfg,domains}) {
     // No database transaction is held across network I/O.
     const locks=['post','react','receipts','mentions'].includes(action)?[]:[data.key,JSON.stringify(params)]
     if(create)locks.push('local-create')
+    if(!guest && (create || action==='join')) {
+      locks.push(JSON.stringify([account.id,room]))
+      check(!db.prepare('SELECT 1 FROM web_claims WHERE account=? AND room=?').get(account.id,room),409)
+    }
     check(locks.every(k=>!inFlight.has(k)),409)
     locks.forEach(k=>inFlight.add(k))
     try {

@@ -28,7 +28,7 @@ export function managedAgent(agents, id, body, { field, check }) {
   next.revision = (prior?.revision || 0) + 1
   if (!access) {
     next.name = field(body.name, 64)
-    const handle = legacy && !body.handle ? prior?.handle || 'bot-' + next.id.slice(0, 8) : body.handle
+    const handle = (minimal || legacy) && !body.handle ? prior?.handle || 'bot-' + next.id.slice(0, 8) : body.handle
     next.handle = field(handle, 32)
     check((legacy || next.handle === prior?.handle || next.handle.length >= 2) &&
       /^[a-z0-9]+(-[a-z0-9]+)*$/.test(next.handle) &&

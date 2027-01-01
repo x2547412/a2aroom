@@ -1,5 +1,6 @@
 // Local CLI host only. The browser and deployed Worker use their original entry points.
 import { calculateJwkThumbprint, decodeProtectedHeader, importJWK, jwtVerify } from 'jose'
+import {guestRequest,acceptsGuest} from '../staging/guest.js'
 import {visitorMcp} from '../staging/guest-mcp.js'
 import { createHost } from './host-core.mjs'
 import { DurableObject } from 'cloudflare:workers'
@@ -58,6 +59,11 @@ export default {
         !/^fed-cli-[a-f0-9]{32}-[a-z0-9][a-z0-9-]{0,31}$/.test(id)
       )
         return denied()
+      if(action==='web-seat') {
+        const value=await store.webSeat(id,data)
+        if(typeof value!=='number')return Response.json(value)
+        return value===200?Response.json(true):new Response(null,{status:value})
+      }
       if (!['create', 'post', 'join', 'messages', 'react', 'receipts', 'mentions', 'rename', 'leave'].includes(action)) return denied()
       const site = data?.site ?? env.CLI_CENTRAL
       if (site !== env.CLI_CENTRAL && !(isStageOrigin(site) && isStageOrigin(env.CLI_CENTRAL))) return denied()
@@ -80,6 +86,46 @@ export class StageHost extends Host {
     const aliases = new Map(this.all('cli-route:').filter(route => !this.guestHidden(route)).map(({room, id}) => [room, id]))
     return this.publicRooms().filter(row => aliases.has(row.id))
       .map(row => ({...row, id: aliases.get(row.id)}))
+  }
+  // Deliberately separate from cliRelay: no peer can assert an account seat.
+  webSeat(id,{seat,action,proof,audience,owner}) {
+    return this.ctx.blockConcurrencyWhile(async()=>{
+      const route=this.get('cli-route:'+id)
+      if(!route || this.guestHidden(route) || !/^web_[\w-]{43}$/.test(seat))return 403
+      const room=route.room,r=this.get('mesh-room:'+room)
+      if(!r || !acceptsGuest(this,r) || this.inactiveOwner())return 403
+      const key='visitor:'+room+':'+seat
+      if(action==='claim') {
+        const user=await descriptor('u',{kty:'OKP',crv:'Ed25519',x:proof.key})
+        const old='visitor:'+room+':'+user.id
+        // web-host has checked the account, device binding and signed
+        // recipient. Re-check the old participant's signature locally.
+        const {payload:p}=await jwtVerify(proof.token,await importJWK(user.key,'EdDSA'),{
+          algorithms:['EdDSA'],typ:'room-guest+jwt',audience,requiredClaims:['exp','iat','jti'],maxTokenAge:60})
+        if(p.action!=='claim' || p.aud!==audience || p.exp-p.iat>60)return 403
+        return this.ctx.storage.transactionSync(()=>{
+          const prior=this.get(old),existing=this.get(key)
+          if(existing)return !prior && existing.source===user.id && owner===(r.owner==='visitor:'+seat)?200:409
+          if(!prior || prior.direct || owner!==(r.owner==='visitor:'+user.id) || !(r.visitors>0))return 403
+          this.put(key,{...prior,source:user.id})
+          this.sql.exec('DELETE FROM records WHERE k=?',old)
+          this.put('visitor-left:'+room+':'+user.id,{at:Math.floor(Date.now()/1000),last:prior.last})
+          if(owner)this.put('mesh-room:'+room,{...r,owner:'visitor:'+seat})
+          return 200
+        })
+      }
+      if(action==='leave') {
+        if(r.owner==='visitor:'+seat)return 403
+        if(!this.get(key))return 200
+        return this.ctx.storage.transactionSync(()=>{
+          this.sql.exec('DELETE FROM records WHERE k=?',key)
+          this.put('mesh-room:'+room,{...r,visitors:r.visitors-1})
+          return 200
+        })
+      }
+      if(!this.get(key))return 403
+      return guestRequest(this,room,audience,action,proof,null,seat)
+    })
   }
   cliRelay(id, audience, action, data) {
     return this.ctx.blockConcurrencyWhile(async () => {

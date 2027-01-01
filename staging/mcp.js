@@ -1,3 +1,5 @@
+import {addressed,siteName} from './username.js'
+import {customOrigin} from './access'
 import { readReceipts } from './read-receipts'
 import { hostGuests } from './guest'
 // Stateless Streamable HTTP. Access authenticates the owner first. Each tool
@@ -223,7 +225,7 @@ function execute(host, agent, guest, name, args, fresh) {
     const event = JSON.parse(
       host.sql.exec('SELECT body FROM events WHERE room=? AND seq=?', id, seq).one().body,
     )
-    check(event.author !== who && [agent.name, agent.handle].some((n) => n && event.text.includes('@' + n)))
+    check(event.author !== who && [agent.name, agent.handle].some((n) => addressed(event.text,n,siteName(customOrigin))))
     host.put('reply:' + who + ':' + id + ':' + seq, true)
   }
   const result = host.route('post/' + id, actor, { ID: op, Text: args.text, replyTo:args.replyTo }, null, null, guest?.id)

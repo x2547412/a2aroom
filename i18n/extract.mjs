@@ -25,7 +25,7 @@ function translate(file) {
     if(!n || typeof n.type!=='string')return
     // Independent-only controls already supply reviewed copy in each language.
     if(n.type==='CallExpression' && (n.callee.name==='t' || n.callee.name==='authText') && n.arguments.length===3 &&
-      /[/](?:Independent[^/]*|SignInMethods|Withdrawal|Stage)[.]jsx$/.test(file))return
+      /[/](?:Independent[^/]*|SignInMethods|Withdrawal|Stage|Username|Guest)[.]jsx$/.test(file))return
     if(n.type==='CallExpression' && n.callee.name==='ui') {
       const [a,b]=n.arguments
       if(a?.type==='StringLiteral') {

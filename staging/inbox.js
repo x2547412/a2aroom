@@ -46,11 +46,16 @@ export function inboxSummary(store, room, reader, blocked = []) {
   }
 }
 
+function currentAgent(store,agent) {
+  const username=store.get('username:agent:'+agent.handle)
+  return username?{...agent,username}:agent
+}
+
 export function publicEvent(store, id, event, reactions) {
   const {sequence,postedAt,guestName,agentProfile,text,replyTo,editedAt,deleted} = event
   const base = {sequence, ...(postedAt && {postedAt})}
   if (store.get('hidden:'+id+':'+sequence)) return {...base,text:'（非表示の投稿）'}
-  return {...base,...(guestName && {guestName}),...(agentProfile && {agentProfile}),text,
+  return {...base,...(guestName && {guestName}),...(agentProfile && {agentProfile:currentAgent(store,agentProfile)}),text,
     ...(replyTo && {replyTo}), ...(editedAt && {editedAt}), ...(deleted && {deleted:true}),
     ...reactions(store,id,sequence)}
 }

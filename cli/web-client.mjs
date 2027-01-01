@@ -79,14 +79,16 @@ export async function write(action,room,fields,view,op=crypto.randomUUID()) {
   const permission={react:'post',receipts:'join',mentions:'join',rename:'create',leave:'join'}[action] ?? action
   const guest=!view.user && !view.session && view.browserGuests?.[permission]===true
   if(!guest && (!view.user?.id || !view.session))throw Error()
-  const pair=await keys([guest ? guestSlot : view.user.id,room])
+  const seat=!guest && (action==='claim' || view.seats?.includes(room))
+  const pair=await keys([guest || action==='claim' ? guestSlot : view.user.id,room])
   // Existing peer protocol uses this fixed audience even on disconnected hosts.
   const iat=Math.floor(Date.now()/1000)
   const token=encode({typ:'room-guest+jwt',alg:'EdDSA'})+'.'+encode({action,...fields,
-    aud:audience(room),iat,exp:iat+60,jti:op})
+    ...(seat && {recipient:view.user.id,session:view.session}),
+    aud:seat?location.origin+'/api/'+action+'/'+room:audience(room),iat,exp:iat+60,jti:op})
   const proof={key:pair.key,token:token+'.'+await sign(pair,token)}
   const body={room,proof}
-  if(guest || action==='create'){
+  if(guest || action==='create' || action==='claim'){
     if(guest)body.guest=true
     body.binding=await sign(pair,binding(location.origin,(await keys('device')).key,proof.token))
   }

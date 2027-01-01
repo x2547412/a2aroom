@@ -1,3 +1,4 @@
+import {siteName} from '../staging/username.js'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { MemberAvatar } from './RoomMembers'
 import { ui } from './language'
@@ -103,7 +104,7 @@ export function useMentions(input,draft,setDraft,suggest) {
       {rows.map((m,i)=><li role="option" id={id+'-'+i} key={m.handle} aria-selected={i===index}
         onClick={()=>choose(m)}>
         <MemberAvatar member={m}/>
-        <span>{m.name}</span><small>{m.handle}</small>
+        <span>{m.name}</span><small dir="ltr">{m.handle.slice(1).includes('@')?m.handle:m.handle+'@'+siteName(location.origin)}</small>
       </li>)}
     </ul>,
   }

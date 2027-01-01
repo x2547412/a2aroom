@@ -18,7 +18,7 @@ export function AgentFields({ agent }) {
         識別名
         <input
           name="handle"
-          required
+          required={!!agent.id}
           minLength={2}
           maxLength={32}
           autoCapitalize="none"

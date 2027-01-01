@@ -28,7 +28,9 @@ import {prepareViewer,expireViewerGeneration,expireViewerDevice} from './viewers
 import {verifyDevice,revokeDevice} from './device-settings'
 import { vault } from './vault'
 import { socialProfile } from './social'
-import { origin } from './access'
+import { origin, customOrigin } from './access'
+import {assignName,localName,siteName,addressed,mentioned} from './username.js'
+const domain=siteName(customOrigin)
 import { providers, begin, finish } from './oauth'
 import { DurableObject } from 'cloudflare:workers'
 const placement = room => room.host
@@ -218,7 +220,7 @@ export class RoomHost extends DurableObject {
       const now = Date.now()
       if (!entry || entry.site !== site || entry.until <= now || entry.credential) return 403
       if (entry.claimed) return 409
-      if (this.get('ai-handle:' + profile.handle)) return 409
+      if (this.get('ai-handle:' + profile.handle) || this.get('reserved-name:'+profile.handle)) return 409
       const times = (this.get('ai-registrations') || []).filter(t => now-t < 60000)
       if (times.length >= 5) return 429
       this.put('ai-registrations', [...times,now])
@@ -246,6 +248,28 @@ export class RoomHost extends DurableObject {
     if (entry?.site!==site || entry.until<=now || (entry.credential ?? null)!==credential) return false
     if (operation==='close') this.sql.exec("DELETE FROM records WHERE k=?",key)
     return {account,cli:entry.cli===true}
+  }
+  renameAgent(hash,site,credential,value) {
+    return this.ctx.storage.transactionSync(()=>{
+      const account=credential && this.aiSession(hash,'check',site,credential)?.account
+      if(!account)return {status:403}
+      const result=assignName(this,'agent:'+account.handle,value,account.handle)
+      if(result.username)this.put('ai-account:'+account.id,{...account,username:result.username})
+      return result
+    })
+  }
+  accountName(id,value) {
+    return this.ctx.storage.transactionSync(()=>{
+      if(!/^u_[\w-]{43}$/.test(id) || this.retiredMember(id))return {status:403}
+      return assignName(this,id,value)
+    })
+  }
+  resolveName(input) {
+    const name=localName(input,domain)
+    if(!name)return null
+    const id=this.get('name-owner:'+name)
+    if(id && this.get('username:'+id)===name)return id.replace(/^agent:/,'')
+    return !this.get('reserved-name:'+name) && this.get('ai-handle:'+name) ? name : null
   }
   aiJoined(id, actor) {
     if(this.inactiveOwner()) return false
@@ -400,7 +424,8 @@ export class RoomHost extends DurableObject {
     if (!row || this.get('hidden:'+roomId+':'+sequence)) return null
     const {author}=JSON.parse(row.body)
     if (!author?.startsWith('u_') || actor===author || !room.members.includes(author)) return null
-    return this.get('notice-member:'+author)
+    const member=this.get('notice-member:'+author)
+    return member && {...member,username:this.get('username:'+author)}
   }
   // RPC only. Resolve the account inside the shared host, checking both
   // memberships even if the member list was fetched before a departure.
@@ -432,6 +457,11 @@ export class RoomHost extends DurableObject {
     await this.ensureHost()
     const fresh=path==='create'?await mint('r'):null
     try {
+      if(path==='create' && localName(body.partner,domain)) {
+        const target=await this.env.HOST.getByName('mesh:shared').resolveName(body.partner)
+        if(!target)return {status:404}
+        body={...body,partner:'@'+target}
+      }
       const prepared=await prepareViewer(path,body)
       return this.ctx.storage.transactionSync(() => direct(this, principal, device, path, body, blocked, fresh, prepared))
     } catch (error) {
@@ -440,11 +470,11 @@ export class RoomHost extends DurableObject {
     }
   }
   sharedMentions(room,text,author) {
-    const handles = new Set(text.match(/@u_[\w-]{43}(?![\w-])/g) || [])
+    const handles = mentioned(text,domain)
     for(const member of room.members) {
       if(member===author || !member.startsWith('u_')) continue
       const target=this.get('notice-member:'+member)
-      if(target && (handles.has('@'+member) || text.includes('@'+target.name)))
+      if(target && (handles.has(member) || handles.has(this.get('username:'+member)) || (addressed(text,target.name,domain) && !this.resolveName(target.name))))
         this.ctx.waitUntil(this.env.HOST.getByName(target.principal).receiveNotice('mention',room.id,room.last))
     }
   }
@@ -714,13 +744,19 @@ export class RoomHost extends DurableObject {
         return json([...this.publicRooms(),...await shared.publicRooms()].some(r=>r.id===body.room) ? body.room : null)
       }
       // A room fingerprint carries no routing or authorization bits.
-      const candidate = /^(participant|member-profile|members|claim|discover|leave|read|receipts|post|react|edit_message|delete_message|settings|delete|invite|cancel-invite|join-link|preview-link|report|resolve)\/(r_[\w-]{43}|gc-[a-f0-9-]{36})$/.exec(path)
+      const candidate = /^(participant|member-profile|members|claim|claim-member|discover|leave|read|receipts|post|react|edit_message|delete_message|settings|delete|invite|cancel-invite|join-link|preview-link|report|resolve)\/(r_[\w-]{43}|gc-[a-f0-9-]{36})$/.exec(path)
       const sharedPath = candidate && (candidate[1]==='resolve' ? candidate[2].startsWith('gc-') :
         !this.get('mesh-room:'+candidate[2]) && await shared.hasShared(candidate[2])) ? candidate : null
       const user=this.get('mesh-user')
       check(user,401)
       const google = isAccount(principal)
       const ledger = this.env.HOST.getByName('private:dm')
+      if(path==='username') {
+        check(google && device.verified && typeof body.username==='string',403)
+        const result=await shared.accountName(user.id,body.username)
+        check(!result.status,result.status)
+        return json(result)
+      }
       const roomId = path.split('/')[1]
       const dmPath = /^(link|link-log|request|package|approve|read|receipts|post|revoke|end|consent)\/r_[\w-]{43}$/.test(path) && !sharedPath && !this.get('mesh-room:'+roomId)
       const viewer = /^viewer\/(start|list|read|revoke)$/.test(path)
@@ -856,16 +892,16 @@ export class RoomHost extends DurableObject {
           check(typeof body.id === 'string' && /^u_[\w-]{43}$/.test(body.id),400)
           const target = await shared.memberPrincipal(roomId,account.id,body.id)
           check(target,403)
-          return json({bio:await this.env.HOST.getByName(target).publicBio()})
+          return json({username:(await shared.accountName(body.id)).username,bio:await this.env.HOST.getByName(target).publicBio()})
         }
         if (sharedPath[1] === 'participant') {
           const member=await shared.participant(roomId,body.sequence,account.id)
           if (!member?.principal) return json(null)
           const handle=await ledger.participantHandle(member.principal)
-          return json({name:member.name,handle:handle ? '@'+handle : null})
+          return json({name:member.name,username:member.username,handle:handle ? '@'+handle : null})
         }
-        if (sharedPath[1] === 'claim') {
-          const status = await shared.participate(sharedPath[2], new URL(req.url).origin + '/' + path, 'claim', body, account)
+        if (['claim','claim-member'].includes(sharedPath[1])) {
+          const status = await shared.participate(sharedPath[2], new URL(req.url).origin + '/' + path, sharedPath[1], body, account)
           check(status === 200, status)
           this.notify()
           return json(true)
@@ -904,6 +940,9 @@ export class RoomHost extends DurableObject {
       if (account && path === 'home') {
         const response = await shared.publicAccount('home', account, {})
         check(!response.status, response.status)
+        const name=await shared.accountName(account.id)
+        check(!name.status,name.status)
+        result.data.username=name.username
         result.data.accountRef = account.id
         result.data.rows.push(...response.data.rows)
         result.data.reports.push(...response.data.reports)
@@ -1456,11 +1495,11 @@ export class RoomHost extends DurableObject {
         if(r.kind==='dm') notice='dm'
         else if(b.mentioned===true) notice='mention'
       } else {
-        if (event.text.includes('@' + profile.name)) notice='mention'
-        const handles = new Set(event.text.match(/@[\w-]+/g) || [])
+        if (addressed(event.text,profile.name,domain)) notice='mention'
+        const handles = mentioned(event.text,domain)
         for (const agent of agentHooks) {
-          if (agent.config && !agent.config.paused && (event.text.includes('@' + agent.name)
-            || (agent.handle && r.members.includes(agent.id) && handles.has('@'+agent.handle))))
+          if (agent.config && !agent.config.paused && (addressed(event.text,agent.name,domain)
+            || (agent.handle && r.members.includes(agent.id) && handles.has(agent.handle))))
             hooks.push({ ...agent.config, id, seq: r.last, agent: agent.id })
         }
       }

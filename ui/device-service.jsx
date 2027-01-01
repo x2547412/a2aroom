@@ -249,6 +249,7 @@ function useDeviceService() {
     key, rooms, hosts, brand:deviceBrand, account:view.user, drafts:drafts.current, refresh,
     placement:canCreate ? {name:location.host} : null,
     create:canCreate ? (draft,fields)=>createBrowserRoom(view,draft,fields) : null,
+    transfer:(room,owner)=>write('claim',room.id,{owner},view),
     rename:(room,title)=>write('rename',room.id,{title,previous:room.name},view),
     thread:room=>publicActions(room,view,sessionApi,refresh,reset),
     groups,privateRooms,ready:Array.isArray(view.groups),
@@ -289,7 +290,10 @@ function publicActions(room,view,call,refresh,reset) {
     edit:local && room.owned && !!(view.accountCreate || view.browserGuests?.create),
     post:post && (entry=>send('post',{text:entry.Text,...(entry.replyTo && {replyTo:entry.replyTo})},entry.ID)),
     react:post && rich && (selection=>send('react',selection)),
-    suggest:post && rich && (query=>send('mentions',{query})),
+    suggest:post && rich && (async query=>{
+      const {rows}=await send('mentions',{query})
+      return {rows:rows.map(row=>source==='official'?{...row,handle:row.handle+'@a2aroom.com'}:row)}
+    }),
     receipts:post && rich && (sequences=>send('receipts',{sequences})),
     async read({signal}) {
       // Re-read the visible window: edits, moderation and reactions don't add

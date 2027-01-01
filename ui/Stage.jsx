@@ -1,3 +1,4 @@
+import {Username} from './Username'
 import {SignInMethods,t as authText} from './SignInMethods'
 import { InvitationDialog, PrivateThread, CreatePrivate } from './IndependentGroups'
 import { RoomKind, InvitationFields } from './ConversationFields'
@@ -239,7 +240,11 @@ function GoogleLogin({ api, inviteLink, dm, cancel, preferences }) {
     initialError={new URLSearchParams(location.search).get('auth')==='failed'
       ?ui('ログインできませんでした。もう一度お試しください。','Sign-in failed. Please try again.') : ''}
     google={async()=>{remember();location.assign(await api('auth/google'))}}
-    done={()=>{remember();location.replace('/')}}/>
+    done={saved=>{
+      if(!saved)remember()
+      history.replaceState(null,'',saved?'/#rooms':'/')
+      location.reload()
+    }}/>
 }
 
 // Other accounts and public visitors do not share the posting host's live socket.
@@ -626,6 +631,8 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink,
       <DirectoryPage {...{nav,header,tab,load}} refreshing={progress.refreshing}
         toolbar={{query,setQuery,hosts,matches,chooseHost,api,sort,setSort,host:scope,publicOnly:true,count:shown.length}}>
         {service && /^#(?:fed-cli-|stage-)/.test(hash) && <p className="independent-note" role="status">{ui('ルームに接続できません。','Room unavailable.')}</p>}
+        {mine && service?.account && <GuestTransfers rooms={service.rooms} transfers={service.props.view.transfers || []}
+          name={'@'+service.account.username} transfer={service.transfer} onClaim={()=>service.refresh(true)}/>}
         {!error && peerSnapshot.warning}
         {mine && service?.props?.view?.groupsUnavailable && <p role="alert">一覧を取得できません。</p>}
         {error ? (
@@ -935,8 +942,8 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
     (d?.startsWith('guest-') ? 'ゲストAI' : '登録端末')
   const deviceIds = new Set(devices.map(d=>d.id))
   const agentPhotos = new Map(profile.agents.map(a=>[a.id,a.avatar]))
-  function memberInfo({id,name,guest,agent,handle}) {
-    if (agent) return {name,agent:true,handle:handle && '@'+handle}
+  function memberInfo({id,name,guest,agent,handle,username}) {
+    if (agent) return {name,agent:true,username:username||handle,handle:handle && '@'+handle}
     if (guest) return {name,guest:true}
     if (id?.startsWith('g_')) {
       const handle = partners.get(id)
@@ -946,7 +953,7 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
     const device = deviceIds.has(id)
     return {
       id, name:account ? profile.name : name || author(id),
-      mine:account || id===me.id, device, agent:agentNames.has(id),
+      mine:account || id===me.id, username:account||device?home.username:username, device, agent:agentNames.has(id),
       bio:account || device ? (profile.bioPublic ? profile.bio : '') : undefined,
       handle:account || device ? home.dmHandle : partners.get(id) || (id?.startsWith('u_') ? '@'+id : null),
       photo:account || device ? profile.photo : agentPhotos.get(id),
@@ -1439,9 +1446,9 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
             {!(lockedDM && tab==='dm') && <>
             {!panel && problems}
             {peerSnapshot.warning}
-            {!filter && home.accountRef && rooms.some(r => r.guestOwned) && (
-              <GuestTransfers api={api} rooms={rooms} account={home.accountRef} name={profile.name}
-                onClaim={async rid => { await load(); enter(rid); setNotice('所有権を引き継ぎました。') }} />
+            {!filter && tab==='rooms' && home.accountRef && (
+              <GuestTransfers api={api} rooms={rooms} account={home.accountRef} name={'@'+home.username}
+                onClaim={async () => { await load(); setNotice(authText('ルームを引き継ぎました。','Room transferred.','房间已转移。')) }} />
             )}
             {tab==='dm' && invites.map((i) => (
                 <div className="stage-line dm-invite" key={i.id}>
@@ -1794,6 +1801,7 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
           )}
           {panel === 'profile' && (
             <div className="stage-profile">
+              <Username key={home.accountRef} value={home.username} api={api} refresh={load}/>
               <AccountPhoto
                 user={profile}
                 handle={home.dmHandle}

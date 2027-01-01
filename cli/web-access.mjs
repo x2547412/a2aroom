@@ -14,7 +14,7 @@ export function googleConfig(cfg) {
   requireValue(/^[a-zA-Z0-9_-]{8,512}$/.test(secret),400)
   return {id:cfg.clientId,secret}
 }
-export function webAccess({db,one,run,transaction,mac,allowed,session,newSession,origin,google,passkeys}) {
+export function webAccess({db,one,run,transaction,mac,allowed,session,newSession,origin,google,passkeys,signup}) {
   const callback=origin+'/auth/google/callback'
   db.exec(`
     CREATE TABLE IF NOT EXISTS login_credentials(
@@ -106,6 +106,31 @@ export function webAccess({db,one,run,transaction,mac,allowed,session,newSession
       return transaction(()=>({login:newSession(result.owner,'google',result.address,false,'google',device)}))
     }
     requireValue(passkeys)
+    if(['signup','enroll','finish-signup'].includes(action)) {
+      requireValue(signup && !token)
+      if(action==='signup') {
+        const ticket={...loginChallenge(origin,'register'),purpose:'enroll'}
+        put(slot('signup',device),ticket)
+        return loginOptions(ticket)
+      }
+      const ticket=consume(slot('signup',device))
+      requireValue(ticket.purpose===action)
+      const held=await verifyPasskey(ticket,credential,ticket.held)
+      return transaction(()=>{
+        requireValue(fresh(ticket) && !one('SELECT 1 FROM login_credentials WHERE id=?',held.id) &&
+          !one('SELECT 1 FROM login_pending WHERE id=?',slot('signup',device)),409)
+        if(action==='enroll'){
+          const sign={...loginChallenge(origin,'login'),purpose:'finish-signup',held}
+          put(slot('signup',device),sign)
+          return loginOptions(sign)
+        }
+        const owner=mac('account','passkey',held.handle)
+        requireValue(!one('SELECT 1 FROM accounts WHERE owner=?',owner))
+        const login=newSession(owner,'passkey','',false,'passkey',device)
+        run('INSERT INTO login_credentials VALUES(?,?,?)',login.user.id,held.id,JSON.stringify(held))
+        return {login}
+      })
+    }
     if(action==='login' || action==='register' || action==='delete') {
       const ticket=loginChallenge(origin,action)
       if(action!=='login') {
@@ -114,9 +139,9 @@ export function webAccess({db,one,run,transaction,mac,allowed,session,newSession
         const existing=one('SELECT value FROM login_credentials WHERE account=?',user.id)
         if(action==='register')requireValue(user.recent && !existing,409)
         else {
-          const review=consume(slot('withdraw',device,token))
+          const review=user.kind==='passkey'?{account:user.id}:consume(slot('withdraw',device,token))
           ticket.version=existing && JSON.parse(existing.value).version
-          requireValue(review.account===user.id && user.kind==='google' && existing &&
+          requireValue(review.account===user.id && ['passkey','google'].includes(user.kind) && existing &&
             JSON.parse(existing.value).created<=Date.now()-86400000)
         }
       }
@@ -133,7 +158,7 @@ export function webAccess({db,one,run,transaction,mac,allowed,session,newSession
         run("DELETE FROM sessions WHERE user_id=? AND digest IN (SELECT digest FROM login_issued WHERE method='passkey')",user.id)
       }
       const current=one('SELECT value FROM login_credentials WHERE account=?',user.id)
-      return {registered:!!current,recent:!!user.recent}
+      return {...(user.kind==='passkey' && {primary:true}),registered:!!current,recent:!!user.recent}
     })
     const mode={save:'register',sign:'login',authorize:'delete'}[action]
     requireValue(typeof mode==='string')
@@ -155,7 +180,7 @@ export function webAccess({db,one,run,transaction,mac,allowed,session,newSession
       run('UPDATE login_credentials SET value=? WHERE id=?',JSON.stringify(value),value.id)
       if(mode==='delete') {
         const user=account(input)
-        requireValue(user.id===old.account && user.id===ticket.account && user.kind==='google')
+        requireValue(user.id===old.account && user.id===ticket.account && ['passkey','google'].includes(user.kind))
         requireValue(ticket.version===old.credential.version && value.created<=Date.now()-86400000)
         const code=randomHandle()
         put(slot('approved',device,token),{origin,until:Date.now()+60000,account:user.id,digest:sha(code),version:value.version})
@@ -166,11 +191,11 @@ export function webAccess({db,one,run,transaction,mac,allowed,session,newSession
       return {login:newSession(user.owner,user.kind,user.address,false,'passkey',device)}
     })
   }
-  function googleRemoval({token,device,code,id}) {
+  function googleRemoval({token,device,code,id,kind}) {
     const result=consume(slot('approved',device,token))
     const row=one('SELECT value FROM login_credentials WHERE account=?',id)
     const credential=row && JSON.parse(row.value)
-    return google && passkeys && credential?.created<=Date.now()-86400000 && credential.version===result.version &&
+    return (google || kind==='passkey') && passkeys && credential?.created<=Date.now()-86400000 && credential.version===result.version &&
       result.account===id && result.digest===sha(code)
   }
   return {access,callbackGoogle,googleRemoval}

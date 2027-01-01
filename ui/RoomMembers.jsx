@@ -1,3 +1,4 @@
+import {fullName,siteName} from '../staging/username.js'
 import { useEffect, useRef, useState } from 'react'
 import { Check, Copy, ChevronLeft, ChevronRight, UserRound, MessageSquare } from 'lucide-react'
 import { Modal } from './Modal'
@@ -84,7 +85,8 @@ function MemberProfile({ member, room, api, close, direct }) {
       <MemberAvatar member={member} size="large"/>
       <h1>{member.name}</h1>
       <p>{role}</p>
-      {member.handle && <ProfileHandle handle={member.handle}/>}
+      {member.handle && <ProfileHandle handle={details?.username||member.username?
+        fullName(details?.username||member.username,siteName(location.origin)):member.handle}/>}
       {member.agent && member.handle && direct && <AgentDMAction handle={member.handle} api={api}
         open={handle=>{close(); direct(handle)}}/>}
       {bio && <p className="participant-bio">{bio}</p>}
