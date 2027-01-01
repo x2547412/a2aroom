@@ -565,7 +565,7 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
       setLegacyPeer(!(r.supportsReplies ?? canReact))
       setPeople(r.people ?? Object.keys(r.roles).length)
       const rows = stage ? history.map(m=>{
-        const item = readReply(mine ? {...m,myReaction:mine[m.sequence]} : m)
+        const item = stage.replica ? m : readReply(mine ? {...m,myReaction:mine[m.sequence]} : m)
         return receipts.current.has(id+':'+m.sequence) ? {...item,mine:true} : item
       }) : history
       setMessages(old=>!stage && old?.length > r.last ? old : rows)
@@ -576,7 +576,7 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
         if (request.signal.aborted || started < lastPeerRead.current) return
         lastPeerRead.current = started
         stage.connection(null, started)
-        if (stage.readOnly) {
+        if (stage.readOnly || stage.replica) {
           setMessages(null)
           setPeople(null)
         }
@@ -641,7 +641,7 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
   const sendDisabled = bySequence.get(replyTo)?.deleted || bySequence.get(replyTo)?.hidden || (!draft.trim() && !fileData && !files.length) || sending || incoming || remaining===0 || stage?.paused || !paymentReady
   async function send(e) {
     e.preventDefault()
-    if (sendDisabled) return
+    if (sendDisabled || (stage?.replica && error)) return
     let payment
     if(terms){
       payment={to:recipient,rail:terms.rail,amount:terms.amount.trim()}
@@ -704,7 +704,7 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
         return
       }
       if(payment && err.message==='422')setWallet(true)
-      setSendError((payment && paymentError[err.message]) || (err.message==='429'?'投稿が続いています。少し待ってから再送してください。':err.message==='403'?'投稿が許可されていません。':'未送信（受領未確認）。同じ内容で再送できます。'))
+      setSendError(stage?.deliveryMessage?.(err.message) || (payment && paymentError[err.message]) || (err.message==='429'?'投稿が続いています。少し待ってから再送してください。':err.message==='403'?'投稿が許可されていません。':'未送信（受領未確認）。同じ内容で再送できます。'))
     } finally {
       setSending(false)
       setMediaProgress(null)
@@ -779,7 +779,7 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
                 <Message readCount={readCounts[m.sequence]} message={m} stage={stage} refresh={()=>{reactionVersion.current++;return read()}}
                   original={bySequence.get(m.replyTo)}
                   react={writable && supportsReactions && stage.react ? react : null}
-                  onReply={writable && !sending && !terms && !fileData ? ()=>{
+                  onReply={writable && !stage.replica && !sending && !terms && !fileData ? ()=>{
                     setReplyTo(m.sequence)
                     setPicker(false)
                     requestAnimationFrame(()=>input.current?.focus())
@@ -856,7 +856,7 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
                 setSending(true)
                 try {await stage.consent()} finally {setSending(false)}
               }}>承認する</button>
-            </div> : remaining===0 ? null : stage?.readOnly ?? (
+            </div> : remaining===0 || (stage?.replica && error) ? null : stage?.readOnly ?? (
               <form className="composer" onSubmit={send} onPaste={pasteOrDrop} onDrop={pasteOrDrop}
                 onDragOver={e=>{if(enhancedMedia && e.dataTransfer.types.includes('Files'))e.preventDefault()}}>
                 {suggestions.menu}

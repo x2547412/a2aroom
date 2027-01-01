@@ -1,5 +1,6 @@
 import {startWeb,webConfig} from './web-host.mjs'
 export {controlWeb} from './web-host.mjs'
+import { protectFederation } from './update.mjs'
 import { startMesh, readConfig } from './peer-mesh.mjs'
 import { publisher } from './publisher.mjs'
 import { central, productionSite } from './link.mjs'
@@ -77,13 +78,17 @@ export async function host(root, save, output, staging, production, meshFile, we
       key,
       pid: process.pid,
     }
+    // The installation guard and daemon lock are both held. Record the
+    // opt-in before any preview tables, checkpoints or replay slots exist.
+    if (production) protectFederation(root, !!config?.replicas, {recover:true})
     if (config?.peers.length) {
-      mesh = await startMesh({root,identity:signer,h,config})
+      mesh = await startMesh({root,identity:signer,h,config,webOrigin:cfg?.origin})
       h.mesh = mesh.url
     }
     h.official = !peerOnly
     if(cfg) {
-      web=await startWeb({root,h,cfg,domains:signer.domains})
+      if(mesh?.direct) protectFederation(root, true)
+      web=await startWeb({root,h,cfg,domains:signer.domains,direct:mesh?.direct,replicas:mesh?.replicas})
     }
     if (site && h.official !== false) stopTunnel = tunnel(root, h, signer?.authenticate)
     save(descriptor, h)

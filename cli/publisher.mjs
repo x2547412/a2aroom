@@ -3,15 +3,35 @@ import { importJWK, SignJWT, jwtVerify, decodeProtectedHeader } from 'jose'
 import { webDomains } from './web-domains.mjs'
 import { mint } from '../staging/mesh.js'
 import { transportID } from '../staging/host-proof.js'
+import { copySigner } from './replica-store.mjs'
 
 export async function publisher(file,save,site,cfg) {
   if (!existsSync(file)) save(file,(await mint('h')).privateKey)
   const jwk=JSON.parse(readFileSync(file,'utf8'))
-  const host=await transportID(jwk)
   const key=await importJWK(jwk,'EdDSA')
+  const peer=await peerIdentity(jwk,key)
+  const host=peer.host,domains=webDomains(cfg,host)
+  return {...peer,domains,
+    async authenticate() {
+      const binding=await domains.refresh()
+      const extra=binding?.until>Date.now()?{domain:binding.name}:{}
+      const token=await new SignJWT(extra)
+        .setProtectedHeader({alg:'EdDSA',typ:'a2aroom-host+jwt'}).setSubject(host)
+        .setAudience(site+'/relay/connect').setJti(crypto.randomUUID())
+        .setIssuedAt().setExpirationTime('60s').sign(key)
+      if(token.length>1024)throw Error('400')
+      return {'X-Host-Key':jwk.x,'X-Host-Proof':token}
+    }
+  }
+}
+
+// Storage-only peers have no domain publisher or official relay capability.
+export async function peerIdentity(jwk,privateKey) {
+  const host=await transportID(jwk)
+  const key=privateKey??await importJWK(jwk,'EdDSA')
   const typ='a2aroom-peer-v1+jwt'
-  const domains=webDomains(cfg,host)
-  return {host,domains,
+  return {host,
+    signCopy:copySigner(key,jwk.x),
     sign: body => new SignJWT({body}).setProtectedHeader({alg:'EdDSA',typ,kid:jwk.x})
       .setIssuer(host).setIssuedAt().setExpirationTime('35s').sign(key),
     async verify(token,expectedHost) {
@@ -28,15 +48,5 @@ export async function publisher(file,save,site,cfg) {
         throw Error('403')
       return payload.body
     },
-    async authenticate() {
-      const binding=await domains.refresh()
-      const extra=binding?.until>Date.now()?{domain:binding.name}:{}
-      const token=await new SignJWT(extra)
-        .setProtectedHeader({alg:'EdDSA',typ:'a2aroom-host+jwt'}).setSubject(host)
-        .setAudience(site+'/relay/connect').setJti(crypto.randomUUID())
-        .setIssuedAt().setExpirationTime('60s').sign(key)
-      if(token.length>1024)throw Error('400')
-      return {'X-Host-Key':jwk.x,'X-Host-Proof':token}
-    }
   }
 }

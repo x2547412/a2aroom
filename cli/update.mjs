@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import {
-  closeSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync,
+  closeSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync,
   realpathSync, renameSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
@@ -18,6 +18,10 @@ const target = join(bin, 'a2aroom-next')
 const runtime = join(home, '.a2aroom-next/runtime')
 const state = join(bin, '.a2aroom-update')
 const staged = join(state, 'prepared')
+// This storage contract covers the replica guard, moves and the DM replay
+// ledger. It is deliberately independent of semver or a host's current flags.
+const federationFormat = 'replica-move-direct-v1'
+const barrier = join(bin, '.a2aroom-federation-v1')
 const ttl = 24 * 60 * 60 * 1000
 const sha = data => createHash('sha256').update(data).digest('hex')
 const stat = path => lstatSync(path, { throwIfNoEntry: false, bigint: true })
@@ -75,6 +79,57 @@ function syncDir(path) {
   const fd = openSync(path, 'r')
   try { fsyncSync(fd) } finally { closeSync(fd) }
 }
+
+// A preview profile may predate the install-wide barrier. Check only schema
+// names, never identities, messages or credentials. A partial hold, seed or
+// guard already counts. Unreadable evidence must not authorize a downgrade.
+function federationEvidence(root, recover = false) {
+  if (!stat(root)) return false
+  directory(root)
+  const marker = /^(?:replica\.guard(?:$|\.)|peer-v1\.sqlite\.(?:move-hold|retired|successor)-)/
+  if (readdirSync(root).some(name => marker.test(name))) return true
+  for (const [name, pattern] of [['peer-v1.sqlite','replica_*'], ['web-auth.sqlite','direct_*']]) {
+    const file = join(root, name)
+    const s = stat(file)
+    if (!s) continue
+    requireSafe(s.isFile() && s.uid === BigInt(process.getuid()) && s.nlink === 1n)
+    // Only normal startup, holding the daemon lock, may let SQLite finish
+    // rolling back a hot journal before the first schema read. Never repair
+    // data to answer an updater query or authorize a downgrade.
+    const db = new DatabaseSync(file, {readOnly: !recover})
+    try {
+      const evidence = db.prepare(`SELECT 1 FROM sqlite_schema WHERE type='table'
+        AND (name GLOB ? OR name='web_replica_members') LIMIT 1`)
+      if (evidence.get(pattern)) return true
+    } finally { db.close() }
+  }
+  return false
+}
+
+function marked() {
+  if (!stat(barrier)) return false
+  directory(barrier)
+  return true
+}
+
+// Call with the shared (or exclusive updater) installation lock and the
+// profile's daemon lock. The first durable opt-in belongs to the installation,
+// not to A2AROOM_HOME. Concurrent writers all sync before opening new storage.
+// An empty directory needs no file contents, record rewrite or root registry.
+export function protectFederation(root, starting = false, {recover = false} = {}) {
+  if (!installed()) return false
+  if (!marked() && !starting && !federationEvidence(root, recover)) return false
+  checkLauncher()
+  for (const dir of [home, join(home,'.local'), bin]) directory(dir, 0o022n)
+  requireSafe(realpathSync(target) === target)
+  try { mkdirSync(barrier, {mode:0o700}) }
+  catch (e) { if (e.code !== 'EEXIST') throw e }
+  directory(barrier)
+  syncDir(barrier)
+  syncDir(bin)
+  return true
+}
+
 function atomicWrite(path, bytes, mode = 0o600) {
   const tmp = path + '.' + randomUUID()
   try {
@@ -119,7 +174,8 @@ async function preflight(exe, version) {
     const status = execFileSync(exe, ['cli','update','status','--json'], {
       ...options, timeout:15000, maxBuffer:4096, stdio:['ignore','pipe','ignore'],
     })
-    if (JSON.parse(status).current !== version) throw Error()
+    const info = JSON.parse(status)
+    if (info.current !== version) throw Error()
     const child = spawn(exe, ['cli','host','--json'], {...options, detached:true, stdio:['ignore','pipe','ignore']})
     const closed = once(child, 'close')
     const timeout = setTimeout(() => {
@@ -140,6 +196,10 @@ async function preflight(exe, version) {
       const [code, signal] = await closed
       if (!ready || (code !== 0 && code !== 143 && signal !== 'SIGTERM')) throw Error()
     } finally { clearTimeout(timeout) }
+    // Match an exact, known storage contract only. A larger version number
+    // or a successful startup with an empty, local profile is not enough.
+    return info.status === 'standalone' && info.federationFormat === federationFormat
+      ? federationFormat : undefined
   } catch {
     throw new UpdateError('Could not start the candidate in isolation. The installed executable was not changed.')
   } finally { rmSync(scratch, {recursive:true, force:true}) }
@@ -155,7 +215,7 @@ function plan(release) {
     release.compatible && current.split('.')[0] === release.version.split('.')[0] ? 'available' : 'manual-install-required' }
 }
 
-async function prepare(release, from) {
+async function prepare(release, from, root) {
   const info = plan(release)
   if (info.status !== 'available') return info
   const data = await downloadRelease(release)
@@ -163,11 +223,13 @@ async function prepare(release, from) {
   try {
     atomicWrite(tmp, data, 0o700)
     checkBinary(tmp, release.sha256)
-    await preflight(tmp, release.version)
+    const format = await preflight(tmp, release.version)
+    if (marked() || federationEvidence(root))
+      requireSafe(format === federationFormat, 'Candidate does not confirm federation storage compatibility.')
     checkLauncher()
     checkBinary(target, from)
     renameSync(tmp, staged)
-    atomicWrite(staged + '.json', JSON.stringify({from, version:release.version, sha256:release.sha256, at:Date.now()}))
+    atomicWrite(staged + '.json', JSON.stringify({from, version:release.version, sha256:release.sha256, at:Date.now(), federationFormat:format}))
     return {...info, status:'prepared', next:'Stop the host, back up its data, then run: a2aroom-next cli update apply'}
   } finally { rmSync(tmp, {force:true}) }
 }
@@ -184,9 +246,16 @@ function activate(root, from, rollback) {
       const file = join(root, 'daemon-lock')
       if (stat(file)) daemon = lock(file, 'BEGIN IMMEDIATE')
     }
+    // A different profile could have first used federation after prepare.
+    // Recheck under the exclusive lock, before changing either executable.
+    const protectedInstall = protectFederation(root)
+    requireSafe(!rollback || !protectedInstall,
+      'Rollback disabled for this installation. Preserve all federation data and use a compatible forward update.')
     const path = rollback ? backup(from) : staged
     const record = readRecord(path, from, rollback ? -1 : 1)
     requireSafe(record, rollback ? 'No matching previous version.' : 'No fresh candidate for this executable. Run update prepare.')
+    requireSafe(!protectedInstall || record.federationFormat === federationFormat,
+      'Candidate does not confirm federation storage compatibility. Prepare a compatible release.')
     const old = checkBinary(target, from)
     if (!rollback) {
       // Bind the backup to the incoming digest before committing. A crash here
@@ -219,17 +288,21 @@ export async function update(root, action = 'check') {
   if (!['status','check','prepare','apply','rollback'].includes(action)) throw Error('400')
   try {
     if (action === 'check') return plan(await latestRelease())
-    if (!installed() && action === 'status') return {current, status:'standalone'}
+    if (!installed() && action === 'status') return {current, status:'standalone', federationFormat}
     requireSafe(installed() && process.getuid() !== 0 && realpathSync(target) === target,
       'Run the installed ~/.local/bin/a2aroom-next as its regular service user.')
     for (const dir of [home, join(home,'.local'), bin]) directory(dir, 0o022n)
     checkLauncher()
     const from = sha(owned(target, 64 * 1024 * 1024, 0o022n))
     if (action === 'status') {
-      if (!stat(state)) return {current, status:'installed'}
+      const protectedInstall = marked() || federationEvidence(root)
+      const status = {current, status:'installed',
+        ...(protectedInstall && {federationFormat, rollback:null, rollbackBlocked:true})}
+      if (!stat(state)) return status
       directory(state)
-      return {current, status:'installed', prepared:readRecord(staged, from, 1)?.version ?? null,
-        rollback:readRecord(backup(from), from, -1)?.version ?? null}
+      const record = readRecord(staged, from, 1)
+      return {...status, prepared:protectedInstall && record?.federationFormat !== federationFormat ? null : record?.version ?? null,
+        rollback:protectedInstall ? null : readRecord(backup(from), from, -1)?.version ?? null}
     }
     if (!stat(state)) mkdirSync(state, {mode:0o700})
     directory(state)
@@ -243,7 +316,7 @@ export async function update(root, action = 'check') {
         syncDir(state)
         rmSync(staged, {force:true})
         checkRuntime()
-        return await prepare(await latestRelease(), from)
+        return await prepare(await latestRelease(), from, root)
       }
       if (action === 'apply') checkRuntime()
       return activate(root, from, action === 'rollback')

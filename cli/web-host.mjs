@@ -1,4 +1,6 @@
 import {localVault} from './web-vault.mjs'
+import {openDirect} from './dm-web.mjs'
+import {replicaWeb} from './replica-web.mjs'
 // Public, same-origin *only* UI for a CLI host. This listener does not proxy
 // arbitrary addresses, accept CLI credentials or expose the local portal.
 import {createServer} from 'node:http'
@@ -41,7 +43,8 @@ function webSettings(file) {
   const st=lstatSync(file)
   check(st.isFile() && st.uid===process.getuid() && !(st.mode&0o077) && st.size<=8192)
   const cfg=JSON.parse(readFileSync(file,'utf8'))
-  check(isObject(cfg) && Object.keys(cfg).every(k=>['origin','port','smtp','google','passkeys','passkeySignup','publishDomain','verifyPeerDomains','brandName','brandLogo','browserGuests','browserGuestDM','hiddenGuestRooms'].includes(k)),400)
+  check(isObject(cfg) && Object.keys(cfg).every(k=>['origin','port','smtp','google','passkeys','passkeySignup','publishDomain','verifyPeerDomains','brandName','brandLogo','browserGuests','browserGuestDM','hiddenGuestRooms','replicaPreview'].includes(k)),400)
+  check(cfg.replicaPreview===undefined || typeof cfg.replicaPreview==='boolean',400)
   check(cfg.browserGuestDM===undefined || typeof cfg.browserGuestDM==='boolean',400)
   if(cfg.hiddenGuestRooms!==undefined)
     check(Array.isArray(cfg.hiddenGuestRooms) && cfg.hiddenGuestRooms.length<=8 &&
@@ -146,8 +149,9 @@ async function publicProof(room,action,data,creation,seat) {
   return {key:data.key,token:data.token,...(action==='react' && p.mine===true && {mine:true}),...(action==='claim' && {owner:p.owner})}
 }
 
-export async function startWeb({root,h,cfg,domains}) {
+export async function startWeb({root,h,cfg,domains,direct,replicas}) {
   const {origin,port,smtp}=cfg
+  check(!cfg.replicaPreview || replicas,400)
   const authority=new URL(origin).host
   // Closed list also used in the portable release. Never serve a path from req.url.
   const files=new Map([
@@ -186,6 +190,8 @@ export async function startWeb({root,h,cfg,domains}) {
   const inFlight=new Set()
   const dm=openWebDM(db,origin,policy?.create===true,browserGuestDM)
   const vault=localVault(db,origin,auth)
+  const interactive=openDirect({db,auth,host:h.host,origin,network:direct})
+  const replicated=cfg.replicaPreview && replicaWeb({db,auth,host:h.host,origin,replicas})
   const mesh=(action,room,data)=>request(h.mesh,{action,room,data},{'X-Local-Key':h.key})
   const {catalog,invoke}=directory(h,()=>local(h,'catalog'),()=>mesh('catalog',undefined,{labels:true}),domains)
   function dispatch(row,action,data) {
@@ -235,7 +241,8 @@ export async function startWeb({root,h,cfg,domains}) {
       res.writeHead(200,{'Content-Type':'application/cbor'})
       return res.end(data)
     }
-    check(req.method==='POST' && /^\/api\/(list|username|claim|read|vault|access|request|login|logout|withdraw|join|post|create|rename|leave|react|mentions|receipts|admin|dm|browser-dm)$/.test(path),404)
+    check(req.method==='POST' && ((interactive && path==='/api/direct') || (replicated && path==='/api/replica') ||
+      /^\/api\/(list|username|claim|read|vault|access|request|login|logout|withdraw|join|post|create|rename|leave|react|mentions|receipts|admin|dm|browser-dm)$/.test(path)),404)
     check(req.headers.origin===origin && req.headers['content-type']==='application/json' && req.headers['x-room-ui']==='1')
     check(Number(req.headers['content-length'])<=(path==='/api/vault'?445000:30000) && !req.headers['transfer-encoding'],413)
     if(Date.now()-period>=60000) {period=Date.now();requests=0}
@@ -334,9 +341,24 @@ export async function startWeb({root,h,cfg,domains}) {
       }
     }
     if(path==='/api/list'){
-      const rooms=await catalog()
+      const rooms=[...await catalog()]
       user() // Revocation can race a remote catalog request.
       const joined=db.prepare('SELECT room FROM joined WHERE account=? AND device=?').all(account.id,device).map(r=>r.room)
+      let replicaUnavailable=false
+      if(replicated){
+        // An unavailable preview must not block the normal inbox, rooms or
+        // authentication. Never reuse a cached membership on this path.
+        try{
+          for(const row of await replicated.list(account.id,device)){
+            rooms.push(row)
+            if(row.joined)joined.push(row.id)
+          }
+        }catch(err){
+          if(!['404','429','503','504'].includes(err.message))throw err
+          replicaUnavailable=true
+        }
+        user()
+      }
       const owned=db.prepare('SELECT room FROM web_owners WHERE account=? AND device=?').all(account.id,device).map(r=>r.room)
       const transfers=guestsEnabled && policy.join ? db.prepare('SELECT room,created FROM browser_joined WHERE device=?').all(device)
         .filter(x=>(!x.created || policy.create) && rooms.some(r=>r.source==='local' && r.id===x.room && r.guests) && !db.prepare('SELECT 1 FROM joined WHERE account=? AND room=? UNION ALL SELECT 1 FROM web_claims WHERE account=? AND room=?').get(account.id,x.room,account.id,x.room)) : []
@@ -349,9 +371,11 @@ export async function startWeb({root,h,cfg,domains}) {
       const placement=policy?.create ? await local(h,'placement') : undefined
       user()
       return send({host:h.host,smtp:!!smtp,methods,...capability,rooms,linkedDM:vault.linked(account.id,device),user:account,session:sessionID,joined,owned,transfers,seats:seats.map(x=>x.room),
-        ...(placement && {placement,accountCreate:true})})
+        ...(replicaUnavailable && {replicaUnavailable}),...(interactive && {directPreview:true}),...(placement && {placement,accountCreate:true})})
     }
     if(!guest)check(session===sessionID && session)
+    if(path==='/api/replica')return send(await replicated.handle({account:account.id,user,device,key:packet.key,body,session}))
+    if(path==='/api/direct')return send(await interactive.handle({body,token,device}))
     if(path==='/api/username') {
       check(typeof body.username==='string',400)
       return send({username:auth.accountName({token,device},body.username)})
@@ -533,7 +557,7 @@ export async function startWeb({root,h,cfg,domains}) {
   })
   server.maxConnections=64
   server.setTimeout(20000,s=>s.destroy())
-  const close=()=>{server.close();server.closeAllConnections();db.close();auth.close()}
+  const close=()=>{server.close();server.closeAllConnections();interactive?.close();db.close();auth.close()}
   try {
     server.listen(port,'127.0.0.1')
     await once(server,'listening')

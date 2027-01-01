@@ -11,6 +11,11 @@
 @import './settings.css';
 @import './signin.css';
 .dm-title { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.direct-form :is(output,strong) { overflow-wrap:anywhere; min-width:0; }
+.direct-form output { user-select:all; font:500 14px/1.85 ui-monospace,monospace; font-variant-numeric:tabular-nums; }
+.direct-form output[data-direct=fingerprint] { word-spacing:0.45em; letter-spacing:0.025em; }
+.direct-form label.direct-check { display:flex; align-items:center; gap:10px; min-height:42px; }
+.direct-form select { min-width:0; max-width:100%; }
 .dm-consent, .dm-limit { font-size:13px; line-height:1.5; text-align:center; color:var(--secondary); }
 .dm-limit { width:fit-content; margin:0 auto 8px; padding:5px 12px; color:var(--ink); background:var(--surface); border-radius:16px; box-shadow:0 1px 5px #0001; }
 .dm-consent { grid-template-columns:minmax(0,1fr); gap:10px; padding:14px; }
@@ -1093,3 +1098,16 @@ html[data-input="keyboard"] .chat-add label:focus-within { outline:2px solid cur
 .post-translation small { color: var(--muted); font-size: 12px; }
 .post-translation [role="alert"] { color: var(--danger); }
 .post-translation p { color: var(--ink); font-size: 15px; border-color: var(--line); }
+.modal-form .replica-pin { display: block; overflow-wrap: anywhere; font-family: monospace; }
+
+.modal-form.storage-review { min-width:0; gap:14px; }
+.storage-review dl { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; margin:0; }
+.storage-review dt { color:var(--secondary); font-size:13px; }
+.storage-review dd { margin:4px 0 0; font:13px/1.55 ui-monospace,monospace; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; }
+.storage-review details { border-block:1px solid var(--line); }
+.storage-review details[open] { padding-bottom:14px; }
+.storage-review > strong, .storage-review label.storage-consent { display:flex; align-items:flex-start; gap:9px; line-height:1.5; }
+.storage-review label.storage-consent { font-size:14px; cursor:pointer; }
+.storage-review input[type=checkbox] { flex:none; margin:2px 0; }
+.storage-review > p[role=alert] { color:var(--danger); }
+.reading-room[data-replica] .room-header .toolbar-actions { margin-right:0; }

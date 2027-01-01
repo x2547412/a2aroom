@@ -3,7 +3,8 @@ import { independentDM } from '../cli/web-dm-client.mjs'
 import { groupClient } from '../cli/web-group-client.mjs'
 import { mode } from './web-shell'
 import { Box } from 'lucide-react'
-import { api, message, write, createBrowserRoom } from '../cli/web-client.mjs'
+import { api, message, write, writeReplica, reviewReplica, createBrowserRoom } from '../cli/web-client.mjs'
+import { sameStorage } from '../cli/replica-browser-storage.mjs'
 import { publicDomain } from '../staging/hostname.js'
 import { locale as lang, ui } from './language'
 import { AccountDialog } from './IndependentAccount'
@@ -68,7 +69,7 @@ function directoryModel(rows, names, view, call) {
     const domain = name !== fallbackHost(id) || official
     hosts.set(id,{id,name,domain,count:0,publisherId:official ? undefined : id,
       check:async()=>{
-        const target=rows.find(r=>r.host===id && !r.offline)
+        const target=rows.find(r=>r.host===id && !r.offline && r.source!=='replica')
         if (!target) return false
         return Array.isArray((await call('read',{room:target.id,after:0},true)).events)
       },
@@ -80,7 +81,7 @@ function directoryModel(rows, names, view, call) {
     const owned = view.owned?.includes(room.id)
     const savedGuest = view.joined?.includes(room.id)
     return {...room, host, owned, savedGuest, address:'#'+room.id, kind:'public', available:!room.offline, disabled:room.offline,
-      accessLabel:!room.guests ? ui('閲覧のみ','Read only') :
+      accessLabel:room.source==='replica' ? t('3台で保存','3 hosts','三台保存') : !room.guests ? ui('閲覧のみ','Read only') :
         !view.user && !view.browserGuests?.join && !savedGuest ? ui('参加には登録が必要', 'Sign in to participate') : undefined}
   })
   rooms.sort((a,b)=>Number(b.source==='official')-Number(a.source==='official'))
@@ -251,7 +252,8 @@ function useDeviceService() {
     create:canCreate ? (draft,fields)=>createBrowserRoom(view,draft,fields) : null,
     transfer:(room,owner)=>write('claim',room.id,{owner},view),
     rename:(room,title)=>write('rename',room.id,{title,previous:room.name},view),
-    thread:room=>publicActions(room,view,sessionApi,refresh,reset),
+    thread:room=>room.source==='replica' ? replicaActions(room,view,sessionApi,refresh) :
+      publicActions(room,view,sessionApi,refresh,reset),
     groups,privateRooms,ready:Array.isArray(view.groups),
     async loadPrivate(active) {
       requestingPrivate.current=active
@@ -264,6 +266,43 @@ function useDeviceService() {
     credentials:AccountDialog, inbox:view.user && IndependentDM, props,
     memberships:!!(view.browserGuests || view.user),
   }}
+}
+
+function replicaActions(row,view,call,refresh) {
+  const room=row.id.slice('replica-'.length)
+  const writable=view.user && !row.locked
+  return {
+    replica:true,revision:['replica',row.joined,row.locked,row.opening,row.generation].join('/'),
+    reviewStorage:view.user && row.reviewable && (request=>reviewReplica(view,row,call,request)),
+    transient:true,textOnly:true,localTranslation:true,anonymousHistory:true,
+    author:name=>name?.slice('member:'.length),
+    join:writable && !row.joined && (async name=>{
+      try{await writeReplica(view,row,call,'join',name)}
+      finally{await refresh(true)}
+    }),
+    post:writable && row.joined && (entry=>writeReplica(view,row,call,'post',entry.Text,entry.ID)),
+    deliveryMessage:code=>code==='unavailable'
+      ?t('保管先に接続できないため、送信していません。','Could not reach storage. Nothing was sent.','无法连接到存储服务器，消息未发送。')
+      :code==='uncertain'
+      ?t('受領を確認できません。照会の保留中は再送されません。',
+        'Delivery uncertain. Pending receipts prevent resending.',
+        '尚未确认送达。回执待确认期间不会重发。')
+      :code==='checked'?t('前の投稿を確認しました。今回の入力は未送信です。',
+        'The earlier post was confirmed. Your new draft has not been sent.',
+        '上次的消息已确认。本次输入尚未发送。'):'',
+    async read({signal}){
+      const result=await call('replica',{action:'read',room})
+      signal.throwIfAborted()
+      if(!sameStorage(row,result) || result.joined!==row.joined || (result.removed && !row.locked)){
+        await refresh(true)
+        throw Error('history')
+      }
+      const messages=result.events.map(({id,author,mine,text,postedAt})=>({
+        sequence:'replica-'+id,author:'member:'+author,mine,text,postedAt,
+      }))
+      return {messages,people:result.people,supportsReplies:false,supportsReactions:false}
+    },
+  }
 }
 // Use only verified local RPCs. Neither branding nor a room link selects an origin.
 function publicActions(room,view,call,refresh,reset) {

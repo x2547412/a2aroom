@@ -40,7 +40,11 @@ fn step(name: &str, id: &str, state: &str, request: &str) -> Result<String> {
     };
     let request: Value = serde_json::from_str(request)?;
     let linking = request["op"] == "link";
-    let reply = if linking || request["op"] == "accept-link" {
+    let reply = if request["op"] == "direct-public" {
+        // Never make callers parse persisted provider state to extract a key.
+        json!({"algorithm": SUITE.signature_algorithm() as u16,
+               "public": B64.encode(d.signer.to_public_vec())})
+    } else if linking || request["op"] == "accept-link" {
         link(&mut d, &request)?
     } else {
         d.handle(request.clone())?

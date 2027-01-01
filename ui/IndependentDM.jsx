@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Ban, LoaderCircle, LockKeyhole, UserRound } from 'lucide-react'
+import { Ban, LoaderCircle, LockKeyhole, UserRound, Network } from 'lucide-react'
+import { DirectSession } from './IndependentDirectSession'
 import { independentDM, watchLock } from '../cli/web-dm-client.mjs'
 import { GlassButton } from './parity/GlassControls'
 import { privateHistory } from './ChatResponses'
@@ -47,6 +48,8 @@ export function BrowserDM({local,api,...props}) {
 export default function IndependentDM({ guest=false,local=true,view, api, t, Thread, compose, setCanDM, setReading, onComposed }) {
   const [instance, setInstance] = useState(null)
   const serial = useRef(0)
+  const invitation = useRef(null)
+  const pauseInvite = useRef(null)
   const [locked, setLocked] = useState(false)
   const {user,session} = view
   // Remove decrypted contents on suspension. A new client has to authenticate
@@ -60,7 +63,19 @@ export default function IndependentDM({ guest=false,local=true,view, api, t, Thr
       return guest && !local ? officialGuest(identity,lock)
         : independentDM(api,identity,guest ? identity : session,lock,guest)
     }
+    function forget() {
+      const pending=invitation.current
+      invitation.current=null
+      if(pending){
+        clearTimeout(pending.timer)
+        pending.client.finish().catch(()=>{})
+      }
+    }
     function suspend() {
+      forget()
+      deactivate()
+    }
+    function deactivate() {
       client?.stop()
       client = null
       active = null
@@ -71,7 +86,16 @@ export default function IndependentDM({ guest=false,local=true,view, api, t, Thr
       setLocked(true)
     }
     function resume() {
-      if (document.hidden) suspend()
+      if (document.hidden) {
+        // Only an unsigned invitation can survive switching apps to share
+        // its code. Re-enter through the vault and recheck the session.
+        const pending=pauseInvite.current?.()
+        if(pending){
+          forget()
+          invitation.current={client:pending,timer:setTimeout(forget,Math.max(0,pending.expires-Date.now()))}
+        }
+        deactivate()
+      }
       else if (!active && !locked) {
         // Bind the first identity in this session without remounting the draft.
         client = guest && !identity ? null : bind()
@@ -100,6 +124,7 @@ export default function IndependentDM({ guest=false,local=true,view, api, t, Thr
     window.addEventListener('pageshow', resume)
     document.addEventListener('visibilitychange', resume)
     return () => {
+      forget()
       client?.stop()
       active = null
       unsubscribe?.()
@@ -111,17 +136,18 @@ export default function IndependentDM({ guest=false,local=true,view, api, t, Thr
   if (locked) return <main className="main-panel"><EmptyState icon={LockKeyhole}
     text={t('この端末ではDMを開けません。登録した端末でログインしてください。', 'Sign in on the device registered for DMs.', '请在已注册私信的设备上登录。')}/></main>
   if (!instance)return <Loading/>
-  const inbox=<Inbox key={instance.key} guest={guest} initial={instance.client} activate={instance.activate} {...{t,Thread,request:compose,setCanDM,setReading,onComposed}}/>
+  const direct=!guest && local && view.directPreview===true && {api,host:view.host,invitation,pauseInvite}
+  const inbox=<Inbox key={instance.key} guest={guest} initial={instance.client} activate={instance.activate} {...{direct,t,Thread,request:compose,setCanDM,setReading,onComposed}}/>
   return guest ? inbox : <IndependentPin key={instance.key} {...{api,user,session}} client={instance.client}
     close={()=>{location.hash='rooms'}}>{inbox}</IndependentPin>
 }
 
-function Inbox({ guest, initial, activate, t, Thread, request, setCanDM, setReading, onComposed }) {
+function Inbox({ guest, initial, activate, direct, t, Thread, request, setCanDM, setReading, onComposed }) {
   const [client, setClient] = useState(initial)
   const [home, setHome] = useState(null)
   const [id, setId] = useState('')
   const [query, setQuery] = useState('')
-  const [modal, setModal] = useState('')
+  const [modal, setModal] = useState(()=>direct && direct.invitation.current?'direct':'')
   const [error, setError] = useState('')
   const [offline, setOffline] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -167,6 +193,9 @@ function Inbox({ guest, initial, activate, t, Thread, request, setCanDM, setRead
         if (data.enabled && data.dmStock) await client.topUp(data)
       } catch {
         if (live && generation.current === n) {
+          // This unmount ends a cross-server session. Do not mount a
+          // new invitation screen on reconnect before the user asks.
+          setModal(previous=>previous==='direct'?'':previous)
           setHome(null)
           setOffline(true)
         }
@@ -227,9 +256,14 @@ function Inbox({ guest, initial, activate, t, Thread, request, setCanDM, setRead
   }
   if (room) return <Conversation key={id} {...{client,room,t,Thread,run,busy,block,alert}}
     back={() => {setId('');show('')}} onBlock={() => blockUser(room.partner)}/>
+  if(direct && canCompose && modal==='direct')return <DirectSession {...direct} {...{t,Thread,setReading}} close={()=>show('')}/>
   return <main className="main-panel"><section className="settings-page inbox" translate="no">
     <DirectoryToolbar tab="dm" query={query} setQuery={setQuery} searchable={available}
       actions={available && <>
+        {direct && canCompose && <button type="button" data-direct="open" className="toolbar-button"
+          aria-label={t('サーバー間DM','Cross-server DM','跨服务器私信')} disabled={busy} onClick={()=>show('direct')}>
+          <Network size={20} aria-hidden="true"/>
+        </button>}
         <button type="button" className="toolbar-button" aria-label={contact} disabled={busy} aria-busy={openingName} onClick={showName}>
           {openingName ? <LoaderCircle className="signin-spinner" size={20} aria-hidden="true"/> : <UserRound size={20}/>}
         </button>

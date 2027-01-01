@@ -213,6 +213,8 @@ For a local regression run, use `node cli/web-auth-test.mjs --ui` with OpenSSL a
 
 ## Upgrade and rollback
 
+These instructions apply to regular deployments. Do not turn on experimental storage or direct sessions on a live host. A test installation that has used either format has [additional update restrictions](REPLICA-PREVIEW.md#installed-preview-safeguards), including no rollback.
+
 **v2.11 boundary.** Save a consistent stopped-service backup of the runtime, executable, configuration, keys and databases before switching versions. Verify that existing accounts, rooms and history still work. Earlier binaries reject the `browserGuestDM` option and cannot enforce the new PIN or guest policy. Remove that option for an isolated compatibility check. Once the new service has accepted writes, keep public access closed during recovery and fix forward. Never overwrite newer data, revocations or transfers with a stale backup.
 
 ### Update the installed host (v2.6.0 and later)
@@ -263,9 +265,9 @@ Before rolling back to v2.4.1 remove `browserGuests` and `hiddenGuestRooms` from
 
 To return to v2.2.0, stop the updated host and restart the previous binary with the same data directory and the previous compatible options. For a formerly web-only host use `cli host --production --web ./web.json`. Remove the branding and domain options introduced in v2.3.0 and revert to a compatible mesh configuration. Remove the empty-peer option. Leave the new tables in place. v2.2.0 cannot manage DM devices. Before reopening DMs after a rollback, reapply any account revocations made while on the older binary using the new `web-revoke` command. Reconcile deletions and revocations before restoring any snapshot. If uncertain, keep the affected service offline.
 
-## Future cross-server DMs
+## Cross-server DM trials
 
-Cross-server delivery is disabled. A separate protocol would need authenticated, origin-qualified device identities with signed account bindings, verified fingerprints and key-change warnings. Equal mailbox strings or matching handles never establish identity. Both parties would first review the remote domain and shared routing metadata and consent. A separate authenticated, allowlisted channel would need replay protection, quotas, block and revocation propagation, key rotation and client-side MLS membership checks. Public catalogs and public relay endpoints must never carry private messages or their metadata.
+Normal DMs stay on one server. The [isolated online preview](DIRECT-PREVIEW.md) is off by default. Use separate test installations and synthetic accounts only. Both operators must pin each other and opt in. Both participants must compare the complete fingerprint over another trusted channel and explicitly approve a fresh session. Equal usernames never establish identity. Operators can observe routing metadata. No DM or invitation goes through public catalogs or public relays. There is no offline delivery or cross-origin account transfer.
 
 ## Shared package
 

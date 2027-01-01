@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { openDB } from 'idb'
 import { SignJWT, base64url, generateKeyPair, exportJWK, calculateJwkThumbprint } from 'jose'
 import {t as authText} from './SignInMethods'
+import { ReplicaStorage } from './ReplicaStorage'
 import { RoomActions } from './RoomActions'
 import { JoinActions } from './parity/Join'
 import { ui } from './language'
@@ -361,7 +362,7 @@ function Participation({enter,login,status,disabled,account}) {
   </div>
 }
 
-function JoinDialog({login,account,title=ui('ゲストとして参加','Join as guest'),subtitle,join,error,busy,disabled,status,close}) {
+function JoinDialog({login,account,title=ui('ゲストとして参加','Join as guest'),subtitle,join,error,busy,disabled,status,close,replicas}) {
   return <Modal title={title} subtitle={subtitle} closeDisabled={busy} onClose={close}>
           <form
             className="modal-form"
@@ -375,7 +376,11 @@ function JoinDialog({login,account,title=ui('ゲストとして参加','Join as 
               表示名
               <input name="name" required maxLength={40} pattern={'.*\\S.*'} autoComplete="off" />
             </label>
-            {account ? <small>{ui('誰でも閲覧できる公開ルームです。', 'Anyone can read posts in this public room.')}</small>
+            {replicas ? <small>{authText('表示名と投稿は公開され、次の3台に保存されます。参加にはこのブラウザを使います。',
+              'Your name and posts are public and stored by these three hosts. Membership is tied to this browser.',
+              '显示名称和消息将公开并保存在以下三台服务器上。参与身份与此浏览器绑定。')}
+              {replicas.map(id=><span key={id} className="replica-pin" dir="ltr">{id}</span>)}</small>
+            : account ? <small>{ui('誰でも閲覧できる公開ルームです。', 'Anyone can read posts in this public room.')}</small>
               : <small>投稿は公開されます。このブラウザのデータを消すと、同じゲストには戻れません。</small>}
             {error && <p role="alert">{error}</p>}
             <GlassButton disabled={busy || disabled} className="primary-button">
@@ -394,6 +399,7 @@ export function MemberThread({Thread,room,path,actions,drafts,login,edit,back}) 
   // with the public text, bounded by the same session and room as the draft.
   const [outbox]=useState(()=>drafts.get(room.id) || {text:'',current:null})
   const [draft,update]=useState(outbox.text)
+  const [unconfirmed,pendingReceipt]=useState(null)
   const [open,setOpen]=useState(false)
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
@@ -410,19 +416,45 @@ export function MemberThread({Thread,room,path,actions,drafts,login,edit,back}) 
     if(busy || !actions.join)return
     setBusy(true)
     try {await actions.join(name); setOpen(false)}
-    catch {setError('ゲスト参加ができません。公開設定とブラウザの保存設定を確認してください。')}
+    catch (e){
+      if(e.discardLocalReceipt)pendingReceipt(e)
+      setError(actions.replica ? authText('参加を確認できません。ルームの状態を確認してください。',
+      'Could not confirm membership. Check room availability.','无法确认是否加入。请检查房间状态。')
+      : 'ゲスト参加ができません。公開設定とブラウザの保存設定を確認してください。')}
     finally {setBusy(false)}
   }
   const label = !actions.join ? ui('ログインして参加','Sign in to join') :
     login ? ui('ゲストとして参加','Join as guest') : ui('ルームに参加','Join room')
   const leave=actions.leave && (async()=>{await actions.leave();setDraft('');back()})
   const stage={...actions,room,path,outbox,connection:()=>{},
-    settings:(actions.edit || leave) && <RoomActions room={room} onSettings={actions.edit && edit} onLeave={leave}/>,
+    post:actions.replica && actions.post ? async input=>{
+      try{return await actions.post(input)}
+      catch(e){if(e.discardLocalReceipt)pendingReceipt(e);throw e}
+    }:actions.post,
+    settings:actions.reviewStorage ? <ReplicaStorage room={room} review={actions.reviewStorage} onPending={pendingReceipt}/> :
+      (actions.edit || leave) && <RoomActions room={room} onSettings={actions.edit && edit} onLeave={leave}/>,
     readOnly:actions.post ? null : <Participation disabled={busy} account={!login}
       enter={actions.join && (()=>setOpen(true))} login={room.guests && !room.savedGuest && login}/>}
   return <>
     <Thread id={room.id} {...{stage,draft,setDraft,back}}/>
-    {open && <JoinDialog {...{join,busy,error}} title={label} subtitle={room.host.name} login={login} account={!login}
+    {open && !unconfirmed && <JoinDialog {...{join,busy,error}} title={label} subtitle={room.host.name} login={login} account={!login}
+      replicas={actions.replica && room.hosts}
       disabled={!actions.join} close={()=>{setOpen(false);setError('')}}/>}
+    {unconfirmed && <Modal title={authText('保存結果が未確認です','Delivery is uncertain','保存结果尚未确认')}
+      closeDisabled={busy} onClose={()=>pendingReceipt(null)}>
+      <div className="modal-form stage-form">
+        <p>{authText('照会をやめても参加や投稿は取り消されません。重複を避けるため、履歴を確認してから操作してください。',
+          'Forgetting this receipt cannot undo a join or post. Check the room before trying again to avoid duplicates.',
+          '停止查询不会撤销加入或发帖。请先查看房间记录，以免重复提交。')}</p>
+        <GlassButton flat disabled={busy} className="primary-button" onClick={()=>pendingReceipt(null)}>
+          {authText('保留を続ける','Keep receipt','保留回执')}</GlassButton>
+        <GlassButton flat disabled={busy} data-forget-replica="" className="outline-button" onClick={async()=>{
+          setBusy(true)
+          try{await unconfirmed.discardLocalReceipt();pendingReceipt(null);setError('')}
+          catch{setError(authText('照会を終了できません。','Could not forget the receipt.','无法停止查询。'))}
+          finally{setBusy(false)}
+        }}>{authText('この端末の照会をやめる','Forget on this device','在此设备停止查询')}</GlassButton>
+      </div>
+    </Modal>}
   </>
 }

@@ -257,6 +257,13 @@ export async function privateRoom(api, me, room, action = 'sync', args = {}, sto
         storage.verifyDMGroup?.(room, JSON.parse(mls(state.name, groupId, state.snapshot, '{"op":"status"}'))[0],sequence)
       }
       if (record && state.joined && !(action === 'approve' && !state.after && !state.pending)) verifyGroup()
+      if (action === 'direct-setup') {
+        if (record || !storage.directPreview || room.intro || room.kind !== 'dm') throw Error('403')
+        const kp = room.owner ? null : run('package').data
+        const signer = run('direct-public')
+        await save()
+        return { kp, signer }
+      }
       if (action === 'stock') {
         if (record) throw Error('duplicate key package')
         const value = run('package').data

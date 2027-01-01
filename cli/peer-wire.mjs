@@ -49,7 +49,7 @@ export function peerEndpoint(value) {
     domain.split('.').every(s => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(s))
 }
 
-export async function startWire({ identity, listen, peers, onUp, onDown, onData, discovery, db, log = () => {} }) {
+export async function startWire({ identity, listen, peers, onUp, onDown, onData, discovery, replicas, replicaRoutes, direct, db, log = () => {} }) {
   const self = identity.host
   if (!hostID.test(self) || !Array.isArray(peers) || peers.length > 8 ||
       (listen != null && listen !== 0 && !validPort(listen))) throw Error('Invalid peer settings')
@@ -63,6 +63,7 @@ export async function startWire({ identity, listen, peers, onUp, onDown, onData,
   validateDiscovery(discovery,peers,listen)
   if(discovery?.via && !db)throw Error('Missing discovery storage')
   const sockets = new Set()
+  const replicaPin=peer=>!peer.via && replicas?.partners.some(p=>p.host===peer.host)
   let stopped = false, server, wss
   let policy
   function dial(peer) {
@@ -163,7 +164,9 @@ export async function startWire({ identity, listen, peers, onUp, onDown, onData,
         if (!policy.eligible(peer) || (outgoing && peer!==outgoing)) return close()
         remote = hello.challenge
         const proof = await identity.sign({kind:'peer-hello',from:self,to:peer.host,role,
-          challenge,echo:remote,...policy.hello(peer),...(identity.domains?.peer && {domainV1:true})})
+          challenge,echo:remote,...policy.hello(peer),...(identity.domains?.peer && {domainV1:true}),
+          ...(replicaPin(peer) && {replicasV1:true,...(replicaRoutes && {replicaRoutesV1:true})}),
+          ...(!peer.via && direct?.hello(peer.host))})
         if (open()) ws.send(proof)
         return
       }
@@ -197,6 +200,9 @@ export async function startWire({ identity, listen, peers, onUp, onDown, onData,
       peer.retry = 500
       const labels = identity.domains?.peer || identity.domains?.publish
       link = {host:peer.host,send,close,domainV1:!!labels && msg.domainV1===true,
+        directV1:!peer.via && direct?.accepts(peer.host,msg.directV1)===true,
+        replicasV1:!!replicaPin(peer) && msg.replicasV1===true,
+        replicaRoutesV1:!!replicaRoutes && !!replicaPin(peer) && msg.replicasV1===true && msg.replicaRoutesV1===true,
         learned:!!peer.via,transit:!!peer.via && discovery?.transit===true && msg.transit===true}
       peer.active = {link,preferred}
       await policy.up(peer,msg)

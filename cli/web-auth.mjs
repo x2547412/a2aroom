@@ -215,6 +215,9 @@ export function openWebAuth({root, origin, smtp,google:settings,passkeys=true,si
   function seat(input,room) {
     return 'web_'+mac('web-seat',session(input).id,room)
   }
+  function directSubject(input,host) {
+    return mac('direct-dm-subject-v1',session(input).id,host)
+  }
   function logout({token,device}) {
     enforce(proof(token) && proof(device),401)
     run('DELETE FROM sessions WHERE digest=? AND browser=?',mac('session',token),mac('device',device))
@@ -346,5 +349,5 @@ export function openWebAuth({root, origin, smtp,google:settings,passkeys=true,si
     secret.fill(0)
     db.close()
   }
-  return {accountName,seat,access:provider.access,callbackGoogle:provider.callbackGoogle,request,verify,session,sessionID,activeToken,logout,withdraw,issue,revoke,allowGuest,browserDM,allowBrowserDM,allowDMInvite,close}
+  return {accountName,seat,directSubject,access:provider.access,callbackGoogle:provider.callbackGoogle,request,verify,session,sessionID,activeToken,logout,withdraw,issue,revoke,allowGuest,browserDM,allowBrowserDM,allowDMInvite,close}
 }

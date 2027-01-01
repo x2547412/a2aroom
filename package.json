@@ -18,7 +18,16 @@
     "release:host": "RELEASE_DIR=\"$PWD/build/release\" sh cli/build-release.sh",
     "test:update": "node cli/update-source-test.mjs && node cli/update-package-test.mjs",
     "test:peers": "node cli/peer-wire-test.mjs && node cli/peer-mesh-test.mjs && node cli/peer-discovery-test.mjs && node cli/peer-failover-test.mjs",
-    "test:island": "node cli/peer-island-test.mjs"
+    "test:island": "node cli/peer-island-test.mjs",
+    "test:replicas": "node cli/replica-crash-test.mjs && node cli/replica-rejoin-test.mjs && node cli/replica-latency-test.mjs && node cli/replica-test.mjs && node cli/replica-process-test.mjs && node cli/replica-process-test.mjs --pool",
+    "test:cloud-replica": "node cloud-replica/wire-test.mjs && node cloud-replica/durability-test.mjs && node cloud-replica/worker-test.mjs",
+    "test:replica-browser": "npm run build:host-web && node cli/replica-browser-test.mjs",
+    "test:replica-move": "node cli/replica-replacement-test.mjs && node cli/replica-fenced-test.mjs && node cli/replica-activation-test.mjs && node cli/replica-successor-test.mjs && node cli/replica-approval-test.mjs && node cli/replica-hold-test.mjs && node cli/replica-transfer-wire-test.mjs && node cli/replica-transfer-test.mjs && node cli/replica-serving-test.mjs && node cli/replica-operator-test.mjs && node cli/replica-routes-test.mjs",
+    "test:federation-install": "node cli/update-source-test.mjs && node cli/update-federation-test.mjs && node cli/replica-bundle-test.mjs",
+    "test:replica-browser-move": "npm run build:host-web && node cli/replica-browser-approval-test.mjs && node cli/replica-browser-storage-test.mjs && node cli/replica-browser-move-test.mjs",
+    "test:direct-field": "node cli/dm-lifecycle-test.mjs && node cli/dm-crash-test.mjs && node cli/dm-field-test.mjs",
+    "test:direct-pair": "node cli/dm-pair-test.mjs && node cli/dm-pair-test.mjs --revoke && node cli/web-dm-client-membership-test.mjs",
+    "test:direct-browser": "npm run build:host-web && node cli/dm-browser-test.mjs"
   },
   "dependencies": {
     "@astryxdesign/core": "^0.7.17",

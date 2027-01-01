@@ -581,7 +581,7 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink,
     </div>
   </NavigationShell>
   if (room && service?.thread) return <NavigationShell>
-    <div className="app-shell with-primary-nav reading-room">{nav}
+    <div className="app-shell with-primary-nav reading-room" data-replica={room.source==='replica'||undefined}>{nav}
       <MemberThread key={room.id} {...{room,path,Thread,drafts}} actions={service.thread(room)}
         login={!service.account && ask} edit={()=>setEditing({room})} back={()=>back()}/>
     </div>{editor}{accountDialog}
@@ -638,11 +638,13 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink,
       {accountDialog}
       <DirectoryPage {...{nav,header,tab,load}} refreshing={progress.refreshing}
         toolbar={{query,setQuery,hosts,matches,chooseHost,api,sort,setSort,host:scope,publicOnly:true,count:shown.length}}>
-        {service && /^#(?:fed-cli-|stage-)/.test(hash) && <p className="independent-note" role="status">{ui('ルームに接続できません。','Room unavailable.')}</p>}
+        {service && /^#(?:fed-cli-|stage-|replica-)/.test(hash) && <p className="independent-note" role="status">{ui('ルームに接続できません。','Room unavailable.')}</p>}
         {mine && service?.account && <GuestTransfers rooms={service.rooms} transfers={service.props.view.transfers || []}
           name={'@'+service.account.username} transfer={service.transfer} onClaim={()=>service.refresh(true)}/>}
         {!error && peerSnapshot.warning}
         {mine && service?.props?.view?.groupsUnavailable && <p role="alert">一覧を取得できません。</p>}
+        {service?.props?.view?.replicaUnavailable && <p role="status">{authText(
+          '複製ルームを確認できません。','Replicated rooms are unavailable.','无法加载多服务器房间。')}</p>}
         {error ? (
           <p role="alert">
             一覧を取得できません。

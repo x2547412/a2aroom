@@ -1,0 +1,13 @@
+{
+  // Local development only. Real tests must use a fresh name and namespace,
+  // exactly two operator-approved pins and a short absolute time window.
+  "name": "a2aroom-replica-local",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-06-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {"enabled": false},
+  "durable_objects": {"bindings": [{"name": "REPLICA", "class_name": "TrialPeer"}]},
+  "migrations": [{"tag": "v1", "new_sqlite_classes": ["TrialPeer"]}]
+}

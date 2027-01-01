@@ -1,5 +1,6 @@
 // Retain the v2.2.0 non-exportable browser device and per-account, per-room guest keys.
-import {binding,browserRoom} from './web-guest.mjs'
+import {binding,browserRoom,replicaBinding,joinClaim} from './web-guest.mjs'
+import {storageFor} from './replica-browser-storage.mjs'
 import {descriptor} from '../staging/mesh.js'
 import {locale as lang} from '../ui/language'
 const t=(ja,en,zh)=>lang==='ja'?ja:lang==='zh-Hans'?zh:en
@@ -22,7 +23,7 @@ async function store(fn,write=false) {
       const tx=db.transaction('keys',write?'readwrite':'readonly')
       const result=fn(tx.objectStore('keys'))
       tx.oncomplete=()=>resolve(result?.result)
-      tx.onabort=()=>reject(tx.error)
+      tx.onabort=()=>reject(tx.error ?? Error('409'))
     })
   }finally{db.close()}
 }
@@ -59,6 +60,56 @@ export async function api(op,body={},anonymous=false,session='') {
 const audience=room=>'https://app.a2aroom.com/'+(room.startsWith('stage-')?'browse/'+room.slice(6):'relay/'+room)
 const identity=(type,pair)=>descriptor(type,{kty:'OKP',crv:'Ed25519',x:pair.key})
 const guestSlot='browser-guest' // Account IDs are UUIDs and never enter this namespace.
+
+export function reviewReplica(view,row,call,request){
+  return storageFor(view,row,call,store).review(request)
+}
+
+// Persist only an opaque receipt, never the text. A second action checks a
+// pending receipt first, including on reload. Never silently re-sign a post.
+export async function writeReplica(view,row,call,action,value,op=crypto.randomUUID()){
+  if(!view.user || !view.session || row.source!=='replica' || row.locked)throw Error('403')
+  const room=row.id.slice('replica-'.length)
+  const {authorize,keySlot,pendingSlot:slot}=storageFor(view,row,call,store)
+  const pending=await store(s=>s.get(slot))
+  if(pending){
+    const result=pending.generation===row.generation &&
+      await call('replica',{action:'receipt',room,id:pending.id}).catch(()=>null)
+    if(!result?.confirmed || result.generation!==row.generation || result.room!==room || result.id!==pending.id)
+      throw Object.assign(Error('uncertain'),{discardLocalReceipt:()=>clearPending(slot,pending.id)})
+    await clearPending(slot,pending.id)
+    if(pending.op!==op)throw Error('checked')
+    return result
+  }
+  const join=action==='join'
+  const pair=join?await keys(keySlot):await store(s=>s.get(keySlot))
+  if(!pair || (join?row.joined:!row.joined))throw Error('403')
+  const reserve=await authorize(pair,join)
+  const typ=row.generation?'a2aroom-public-event-after-move-v1':'a2aroom-public-event-v1'
+  const parts=encode({alg:'EdDSA',typ,kid:pair.key})+'.'+
+    encode({room,hosts:row.hosts,generation:row.generation,action,value,op:join?'join-v1':op,at:Date.now()})
+  const token=parts+'.'+await sign(pair,parts)
+  const proof=await sign(pair,replicaBinding(location.origin,view.session,(await keys('device')).key,token))
+  const claim=action==='join'?joinClaim(room,row.hosts,pair.key,value):token
+  const id=b64(await crypto.subtle.digest('SHA-256',enc.encode(claim)))
+  await reserve({id,op,generation:row.generation})
+  try {
+    const result=await call('replica',{room,action,token,binding:proof})
+    if(result.room!==room || result.generation!==row.generation || result.id!==id || ![2,3].includes(result.durable))throw Error('uncertain')
+    await clearPending(slot,id)
+    return result
+  }catch(e){
+    if(![400,401,403,404,409,413,429].includes(e.status))throw Error('uncertain')
+    await clearPending(slot,id)
+    throw Error(String(e.status))
+  }
+}
+async function clearPending(slot,id){
+  await store(s=>{
+    const q=s.get(slot)
+    q.onsuccess=()=>{if(q.result?.id===id)s.delete(slot)}
+  },true)
+}
 
 export async function createBrowserRoom(view,draft,{name,title}) {
   if(!view.placement || !(view.user ? view.accountCreate && view.session : !view.session && view.browserGuests?.create))throw Error()

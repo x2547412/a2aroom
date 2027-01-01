@@ -9,6 +9,9 @@ import { local } from './link.mjs'
 import { claimName, checkName } from './web-domains.mjs'
 import { startWire } from './peer-wire.mjs'
 import { validateDiscovery } from './peer-discovery.mjs'
+import { validateReplicas } from './replica-store.mjs'
+import { replicaRoutes } from './replica-routes.mjs'
+import { directNetwork, validateDirect } from './dm-network.mjs'
 
 const hostID = /^[a-f0-9]{32}$/
 const roomID = /^fed-cli-([a-f0-9]{32})-[a-z0-9][a-z0-9-]{0,31}$/
@@ -26,12 +29,14 @@ const lifetime = 26000
 export function readConfig(path) {
   requireValid(statSync(path).isFile() && statSync(path).size <= 8192)
   const cfg = JSON.parse(readFileSync(path, 'utf8'))
-  requireValid(exact(cfg,'listen,official,peers') || exact(cfg,'official,peers') ||
-    exact(cfg,'discovery,listen,official,peers') || exact(cfg,'discovery,official,peers'))
+  requireValid(cfg && !Array.isArray(cfg) && Object.keys(cfg).every(k=>
+    ['listen','official','peers','discovery','replicas','directPreview'].includes(k)))
   requireValid(typeof cfg.official === 'boolean' && Array.isArray(cfg.peers) &&
     (cfg.peers.length > 0 || (cfg.official === true && !Object.hasOwn(cfg,'listen'))) && cfg.peers.length <= 8 && cfg.peers.every(p =>
       (exact(p,'host') && cfg.listen != null) || (exact(p,'host,url') && typeof p.url === 'string')))
   validateDiscovery(cfg.discovery,cfg.peers,cfg.listen)
+  validateReplicas(cfg.replicas,cfg.peers)
+  validateDirect(cfg.directPreview,cfg.peers)
   return cfg
 }
 
@@ -353,9 +358,11 @@ export function routing({db,identity,call,log}) {
 }
 
 // Separate local socket. No peer can invoke this control interface or select a URL.
-export async function startMesh({root,identity,h,config}) {
+export async function startMesh({root,identity,h,config,webOrigin}) {
+  const direct=config.directPreview && directNetwork(config,identity.host,webOrigin)
   const log=s=>console.error('CLI mesh '+s)
   const db=new DatabaseSync(root+'/peer-v1.sqlite')
+  let copies
   const routes=routing({db,identity,call:async(action,...args)=>{
     const value=await local(h,action,...args)
     if(action==='join'||action==='post')h.catalogChanged?.()
@@ -373,6 +380,10 @@ export async function startMesh({root,identity,h,config}) {
       let raw=''
       for await (const data of req) raw+=data
       const {room,action,data}=JSON.parse(raw)
+      if(action==='replica' && copies) {
+        try{return end(200,await copies.control(room,data))}
+        catch(e){return end([400,403,404,409,429,503,504].includes(+e.message)?+e.message:400)}
+      }
       if(action==='status') return end(200,routes.status())
       if(action==='catalog') return end(200,routes.list(data?.labels===true))
       const result=await routes.request(room,action,data)
@@ -382,20 +393,35 @@ export async function startMesh({root,identity,h,config}) {
   server.maxConnections=16
   async function close() {
     clearInterval(timer)
+    direct?.stop()
+    const draining=copies?.stop()
     routes.stop()
     server.close()
     server.closeAllConnections()
     await wire?.close()
+    await draining
     db.close()
   }
   try {
+    if(config.replicas)copies=await replicaRoutes({db,identity,config,log,guardFile:root+'/replica.guard'})
     await routes.announce()
-    wire=await startWire({identity,log,listen:config.listen,peers:config.peers,discovery:config.discovery,db,...routes})
+    wire=await startWire({identity,log,listen:config.listen,peers:config.peers,discovery:config.discovery,
+      replicas:config.replicas,replicaRoutes:!!copies,direct,db,
+      onUp(link){direct?.up(link);copies?.up(link);routes.onUp(link)},
+      onDown(link){direct?.down(link);copies?.down(link);routes.onDown(link)},
+      onData(link,raw){
+        if(direct && link.directV1 && raw.startsWith('{"directV1":'))
+          return direct.receive(link,JSON.parse(raw))
+        if(copies && link.replicasV1 && (raw.includes('"replicaV1"') ||
+          raw.startsWith('{"replicaRoutesV1":') || raw.startsWith('{"replicaAfterMove":')))
+          return copies.receive(link,JSON.parse(raw))
+        return routes.onData(link,raw)
+      }})
     server.listen(0,'127.0.0.1')
     await once(server,'listening')
     timer=setInterval(()=>routes.announce().catch(()=>log('catalog unavailable')),6000)
     log('official '+(config.official?'enabled':'disabled'))
-    return {url:'http://127.0.0.1:'+server.address().port+'/call',close}
+    return {url:'http://127.0.0.1:'+server.address().port+'/call',direct,replicas:copies?.browser,close}
   } catch(error) {
     await close()
     throw error

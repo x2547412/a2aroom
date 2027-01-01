@@ -33,7 +33,7 @@ cp ui/official/mls.wasm "$rt/ui/official/"
 cp staging/realm/pkg/stage_realm_bg.wasm "$rt/staging/realm/pkg/"
 # Use the prebundled worker without a compiler at runtime.
 sed -e '/import .* from .esbuild./d' -e '/const result = await build(/,/^  })/d' -e "s|result.outputFiles\[0\].text|readFileSync('staging/local.js', 'utf8')|" staging/local.mjs > "$rt/staging/local.mjs"
-node_modules/.bin/esbuild cli/room.mjs --platform=node --bundle --format=esm --external:./host.mjs --outfile="$rt/cli/room.mjs"
+node cli/build-room.mjs "$rt/cli/room.mjs"
 sed "s|spawn('./a2aroom-next'|spawn(process.env.A2AROOM_CLI_EXE|" cli/host.mjs | (cd cli && ../node_modules/.bin/esbuild --platform=node --bundle --format=esm --external:../staging/local.mjs --external:bufferutil --external:utf-8-validate --banner:js="import {createRequire} from 'node:module';const require=createRequire(import.meta.url);" --outfile="$rt/cli/host.mjs")
 node_modules/.bin/esbuild cli/local.js --bundle --external:./host-core.mjs --format=esm --external:cloudflare:* --external:*.wasm --outfile="$rt/staging/local.js"
 for os in darwin linux; do

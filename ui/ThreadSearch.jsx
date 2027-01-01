@@ -40,7 +40,7 @@ export function ThreadSearch({truncated,messages, scroll, close}) {
     input.current.focus({preventScroll:true})
   }, [])
   useLayoutEffect(() => {
-    if (!Number.isSafeInteger(current)) return
+    if (!Number.isSafeInteger(current) && !(typeof current==='string' && /^replica-[\w-]{43}$/.test(current))) return
     const pane = scroll.current
     const row = pane?.querySelector('#post-' + current)
     if (!row) return

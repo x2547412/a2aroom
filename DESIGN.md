@@ -1,5 +1,7 @@
 # Web screens
 
+- DirectSession uses the existing DM inbox toolbar, Modal, GlassButton, GlassCheckbox and Thread. Show it only behind the authenticated peer preview capability after the PIN gate. Keep invitation codes selectable, fingerprints grouped and left to right, explicit consent unchecked, and the live chat separate from persistent history.
+
 The official and installed Web apps use the Radix Themes workspace and existing Glass actions. Keep the three-tab navigation, single reading column, accessible labels and keyboard focus behavior. Use the same components at phone and desktop widths.
 
 - RoomLists renders the list shell, search and filter toolbar, ordering, public cards and inbox rows. Adapt directory records before rendering. Missing public counts remain unknown. Never substitute branding for verified host identity.
@@ -8,5 +10,7 @@ The official and installed Web apps use the Radix Themes workspace and existing 
 - SettingsMenu and SettingsGroup share the settings layout. SettingsRow and PreferenceRow use the host's supported actions.
 - DirectoryBrand and ListHeader share the service name, mark size and action placement. Keep local branding and show actions only when the corresponding capability is available.
 - Use PublicGuestForm inside Modal for browser guest creation. Show the actual destination, public visibility and device ownership notice. JoinActions offers sign-in alongside guest participation where allowed.
+- The optional three-host preview uses the existing directory, MemberThread, JoinDialog, GlassButton and ChatBubble. Show all storage IDs before joining. Use the signed event ID for search and ownership, keep number-based replies and reactions unavailable, and hide history and the composer if the required second host cannot be reached.
 - SignInMethods uses Modal, the existing Radix-based GlassButton and Lucide controls on both origins. Keep sign-in and account creation separate. Use one field per step with directional motion, reduced-motion support and focus restoration. Keep AccessForm for account actions and PasskeySettings for credentials. Render the methods the current site offers. Keep the sign-in passkey distinct from the deletion check and history PIN. IndependentRecovery reuses PinField and GlassButton under SettingsPage.
 - BrowserDM opens the shared Inbox with DirectoryToolbar, EmptyRooms and a short browser storage notice. Only opening Your username or submitting the first message sets up the guest inbox. Searching, drafting and cancelling keep the inbox unregistered. Keep the same Write form and operation ID on retry. Show GuestRequests in the username dialog and account privacy settings. Transfer to a new passkey is a separate SignInMethods step. Registered users enter DMPin before the inbox. Never show a decrypted preview behind it.
+- ReplicaStorage reuses the conversation toolbar, Modal, GlassButton and GlassCheckbox. Show the exact storage IDs and snapshot digest before opt-in, with selectable verification details. Reviews stay on the device. Saving a signature is a separate step from approval.

@@ -25,6 +25,14 @@ node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0 : 1)
   echo 'Node.js 24+ required' >&2; exit 1
 }
 dir=$HOME/.local/bin
+check_storage() {
+  marker="$dir/.a2aroom-federation-v1"
+  if [ -e "$marker" ] || [ -L "$marker" ]; then
+    echo 'Protected federation storage. Use the installed CLI update command instead.' >&2
+    exit 1
+  fi
+}
+check_storage
 mkdir -p "$dir"
 tmp=$(mktemp "$dir/.a2aroom.XXXXXXXX")
 trap 'rm -f "$tmp"' EXIT
@@ -51,6 +59,7 @@ mkdir -p "$runtime"
 npm install --prefix "$runtime" --include=optional --omit=dev --ignore-scripts --no-audit --no-fund --save-exact miniflare@5.20261217.1
 chmod 700 "$tmp"
 "$tmp" cli --help
+check_storage
 mv -f "$tmp" "$dir/a2aroom-next"
 echo "Installed $dir/a2aroom-next"
 echo "Start a public host with $dir/a2aroom-next cli host --production"

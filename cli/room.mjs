@@ -76,6 +76,18 @@ async function readInput() {
   }
 }
 async function main() {
+  // Dispatch before global parsing. The offline tools take only their own
+  // flags after the command, never global JSON, stdin or host options.
+  const command = process.argv[2]
+  if (command === 'replica-operator' || command === 'replica-approval') {
+    const guard = guardInstallation()
+    try {
+      const args = process.argv.slice(3)
+      if (command === 'replica-operator')
+        return await (await import('./replica-operator.mjs')).operatorCLI(args)
+      return await (await import('./replica-approval.mjs')).approvalCLI(args)
+    } finally { guard?.close() }
+  }
   const {
     values,
     positionals: [cmd, ...args],
@@ -96,6 +108,10 @@ async function main() {
   if (values.help || cmd === 'help')
     return output({
       usage,
+      replicas: 'replica --json list | create TITLE | read ID | join ID NAME | post ID --stdin | hide ID EVENT | remove ID MEMBER | close ID | receipt | forget EVENT',
+      storageLab: 'Local test profiles only. Interactive terminal required. Place options after the command.',
+      operator: 'replica-operator opening|transfer|activate|serve --room ID --work DIR --mesh FILE [--profile NAME]',
+      approval: 'replica-approval intent|owner|participant --room ID --request FILE --out NEW_FILE [--profile NAME]',
       session: '端末鍵で自動接続します。login は任意です。logout 後も端末鍵は残ります。',
     })
   if (cmd === 'update') {
@@ -119,6 +135,7 @@ async function main() {
     host: 0,
     'host-id': 0,
     'mesh-status': 0,
+    replica: args.length,
     'create-public': 2,
     catalog: 0,
     login: 0,
@@ -141,7 +158,7 @@ async function main() {
     ((values.staging || values.production) && cmd !== 'host') || (values.staging && values.production) ||
     !Object.hasOwn(arity, cmd) ||
     args.length !== arity[cmd] ||
-    (values.stdin && cmd !== 'post' && cmd !== 'join') ||
+    (values.stdin && cmd !== 'post' && cmd !== 'join' && cmd !== 'replica') ||
     !/^[a-zA-Z0-9_-]{1,40}$/.test(values.profile)
   )
     fail(400)
@@ -181,6 +198,11 @@ async function main() {
   const lock = new DatabaseSync(dir + '/lock')
   try {
     lock.exec('PRAGMA busy_timeout=3000; BEGIN IMMEDIATE')
+    if(cmd==='replica') {
+      if(!values.json || values['reply-to'])fail(400)
+      const {replicaCommand}=await import('./replica-command.mjs')
+      return output(await replicaCommand({h,args,dir,save,stdin:values.stdin?readInput:null}))
+    }
     const file = dir + '/session'
     const keyFile = dir + '/key'
     const identity = dir + '/identity'
