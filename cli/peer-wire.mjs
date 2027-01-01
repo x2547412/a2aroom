@@ -1,4 +1,4 @@
-// Only configured, pinned neighbors may exchange frames. Never dial catalog data.
+// Static pins and explicitly authorized introductions only. Never dial catalog data.
 import { randomBytes, createHash } from 'node:crypto'
 import { lookup } from 'node:dns'
 import { once } from 'node:events'
@@ -6,6 +6,7 @@ import { createServer } from 'node:http'
 import { isIP } from 'node:net'
 import ipaddr from 'ipaddr.js'
 import WebSocket, { WebSocketServer } from 'ws'
+import { discoveryPolicy, permitsDial, validateDiscovery } from './peer-discovery.mjs'
 
 const path = '/peer-v1'
 const max = 128 * 1024
@@ -19,7 +20,8 @@ export function publicPeerAddress(address) {
   if (!isIP(address) || address.includes('%')) return false
   const ip = ipaddr.parse(address)
   if (ip.range() !== 'unicast') return false
-  if (ip.kind() === 'ipv4') return address !== '168.63.129.16'
+  if (ip.kind() === 'ipv4') return address !== '168.63.129.16' &&
+    !ip.match(ipaddr.parse('198.18.0.0'),15)
   return ip.match(ipaddr.parse('2000::'), 3) &&
     !ip.match(ipaddr.parse('2001::'), 23) && !ip.match(ipaddr.parse('3fff::'), 20)
 }
@@ -47,7 +49,7 @@ export function peerEndpoint(value) {
     domain.split('.').every(s => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(s))
 }
 
-export async function startWire({ identity, listen, peers, onUp, onDown, onData, log = () => {} }) {
+export async function startWire({ identity, listen, peers, onUp, onDown, onData, discovery, db, log = () => {} }) {
   const self = identity.host
   if (!hostID.test(self) || !Array.isArray(peers) || peers.length > 8 ||
       (listen != null && listen !== 0 && !validPort(listen))) throw Error('Invalid peer settings')
@@ -58,19 +60,36 @@ export async function startWire({ identity, listen, peers, onUp, onDown, onData,
     neighbors.set(host, {host, url, retry: 500})
   }
 
+  validateDiscovery(discovery,peers,listen)
+  if(discovery?.via && !db)throw Error('Missing discovery storage')
   const sockets = new Set()
   let stopped = false, server, wss
+  let policy
   function dial(peer) {
-    if (stopped || !peer.url || peer.dialing || peer.active) return
+    if (!policy.eligible(peer) || !peer.url || peer.dialing || peer.active) return
     peer.dialing = true
+    if(peer.via) {
+      // Don't block receipt of other frames on DNS. Re-check consent and
+      // object identity after asynchronous work and before opening the socket.
+      permitsDial(peer).catch(()=>false).then(ok=>{
+        if(!ok || !policy.eligible(peer) || peer.active){
+          peer.dialing=false
+          return retry(peer)
+        }
+        connect(peer)
+      })
+    } else connect(peer)
+  }
+  function connect(peer) {
     const socket = new WebSocket(peer.url, {
       ...options, lookup: safeLookup, agent: false, followRedirects: false,
       handshakeTimeout: 10000, rejectUnauthorized: true,
     })
+    peer.outgoing=socket
     attach(socket, peer)
   }
   function retry(peer) {
-    if (stopped || !peer?.url || peer.active || peer.timer || peer.dialing) return
+    if (!policy.eligible(peer) || !peer.url || peer.active || peer.timer || peer.dialing) return
     peer.timer = setTimeout(() => {
       peer.timer = null
       dial(peer)
@@ -97,7 +116,7 @@ export async function startWire({ identity, listen, peers, onUp, onDown, onData,
       clearTimeout(deadline)
       clearInterval(pingTimer)
       sockets.delete(ws)
-      if (outgoing) outgoing.dialing = false
+      if (outgoing) {outgoing.dialing=false;outgoing.outgoing=null}
       if (link && peer.active?.link === link) {
         peer.active = null
         log('peer down ' + peer.host)
@@ -141,21 +160,21 @@ export async function startWire({ identity, listen, peers, onUp, onDown, onData,
         if (typeof hello.challenge !== 'string' || !nonce.test(hello.challenge) ||
             hello.challenge === challenge || (outgoing && hello.host !== outgoing.host)) return close()
         peer = neighbors.get(hello.host)
-        if (!peer) return close()
+        if (!policy.eligible(peer) || (outgoing && peer!==outgoing)) return close()
         remote = hello.challenge
         const proof = await identity.sign({kind:'peer-hello',from:self,to:peer.host,role,
-          challenge,echo:remote,...(identity.domains?.peer && {domainV1:true})})
+          challenge,echo:remote,...policy.hello(peer),...(identity.domains?.peer && {domainV1:true})})
         if (open()) ws.send(proof)
         return
       }
       if (header) {
         if (header.body !== digest(data) || peer.active?.link !== link) return close()
         header = null
-        await onData(link, data)
+        if(!await policy.receive(peer,data))await onData(link,data)
         return
       }
       const msg = await identity.verify(data, peer.host)
-      if (!open() || msg.from !== peer.host || msg.to !== self) return close()
+      if (!open() || !policy.eligible(peer) || msg.from !== peer.host || msg.to !== self) return close()
       if (link) {
         if (msg.kind !== 'peer-data' || msg.challenge !== challenge || msg.seq !== ++rx ||
             typeof msg.body !== 'string' || !nonce.test(msg.body)) return close()
@@ -164,6 +183,7 @@ export async function startWire({ identity, listen, peers, onUp, onDown, onData,
       }
       if (msg.kind !== 'peer-hello' || msg.role !== (outgoing ? 'accept':'dial') ||
           msg.challenge !== remote || msg.echo !== challenge) return close()
+      if(!!peer.via !== (msg.discoveryV1==='direct'))return close()
       // If both nodes dial simultaneously, keep the lower host's outbound link.
       const preferred = !!outgoing === (self < peer.host)
       if (peer.active) {
@@ -176,8 +196,11 @@ export async function startWire({ identity, listen, peers, onUp, onDown, onData,
       clearTimeout(deadline)
       peer.retry = 500
       const labels = identity.domains?.peer || identity.domains?.publish
-      link = {host:peer.host,send,close,domainV1:!!labels && msg.domainV1===true}
+      link = {host:peer.host,send,close,domainV1:!!labels && msg.domainV1===true,
+        learned:!!peer.via,transit:!!peer.via && discovery?.transit===true && msg.transit===true}
       peer.active = {link,preferred}
+      await policy.up(peer,msg)
+      if(!open() || peer.active?.link!==link)return close()
       pingTimer = setInterval(() => {
         if (!open() || !pong) return close()
         pong = false
@@ -198,6 +221,7 @@ export async function startWire({ identity, listen, peers, onUp, onDown, onData,
     })
   }
 
+  policy=discoveryPolicy({identity,config:discovery,db,neighbors,dial,log})
   if (listen != null) {
     let since = Date.now(), attempts = 0
     wss = new WebSocketServer({...options, noServer:true, clientTracking:false})
@@ -212,8 +236,15 @@ export async function startWire({ identity, listen, peers, onUp, onDown, onData,
         return socket.destroy()
       wss.handleUpgrade(req, socket, head, ws => attach(ws))
     })
-    server.listen(listen, '127.0.0.1')
-    await once(server, 'listening')
+    try {
+      server.listen(listen, '127.0.0.1')
+      await once(server, 'listening')
+    } catch(error) {
+      policy.stop()
+      wss.close()
+      server.close()
+      throw error
+    }
   }
   for (const peer of neighbors.values()) dial(peer)
   return {
@@ -221,6 +252,7 @@ export async function startWire({ identity, listen, peers, onUp, onDown, onData,
     async close() {
       if (stopped) return
       stopped = true
+      policy.stop()
       for (const peer of neighbors.values()) clearTimeout(peer.timer)
       const done = [...sockets].map(ws => new Promise(resolve => ws.once('close', resolve)))
       for (const ws of sockets) ws.terminate()

@@ -8,7 +8,7 @@ import { CompactSign, compactVerify, exportJWK, generateKeyPair } from 'jose'
 import { transportID } from '../staging/host-proof.js'
 import { startWire, peerEndpoint, publicPeerAddress } from './peer-wire.mjs'
 
-for (const ip of ['127.0.0.1','10.1.2.3','169.254.169.254','100.64.0.3','224.0.0.1','168.63.129.16',
+for (const ip of ['127.0.0.1','10.1.2.3','169.254.169.254','100.64.0.3','224.0.0.1','168.63.129.16','198.18.0.1','198.19.255.255',
   '192.168.1.1','0.0.0.0','::1','fc00::1','::ffff:127.0.0.1','2001:db8::1','2002:aaaa::','3fff::1','invalid'])
   assert.equal(publicPeerAddress(ip), false, ip)
 for (const ip of ['8.8.8.8','2606:4700:4700::1111']) assert(publicPeerAddress(ip))

@@ -17,7 +17,8 @@
     "verify": "npm run build && npm test",
     "release:host": "RELEASE_DIR=\"$PWD/build/release\" sh cli/build-release.sh",
     "test:update": "node cli/update-source-test.mjs && node cli/update-package-test.mjs",
-    "test:peers": "node cli/peer-wire-test.mjs && node cli/peer-mesh-test.mjs"
+    "test:peers": "node cli/peer-wire-test.mjs && node cli/peer-mesh-test.mjs && node cli/peer-discovery-test.mjs && node cli/peer-failover-test.mjs",
+    "test:island": "node cli/peer-island-test.mjs"
   },
   "dependencies": {
     "@astryxdesign/core": "^0.7.17",

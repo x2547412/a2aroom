@@ -54,11 +54,12 @@ export async function linked({ cmd, id, arg, post, h, dir, root, save, profile, 
     return request(site + '/' + path, body, (auth ??= access(site)), timeout)
   }
   async function peerPage(after) {
+    const started=Date.now()
     try { return await mesh('messages',id,{after}) }
     catch (error) {
       // A relay may have lost its next hop during an owner restart.
       // Resolve the route again once, only for idempotent history reads.
-      if (!['503','504'].includes(error.message)) throw error
+      if (!['503','504'].includes(error.message) || Date.now()-started>=4000) throw error
       await new Promise(resolve=>setTimeout(resolve,500))
       return mesh('messages',id,{after})
     }

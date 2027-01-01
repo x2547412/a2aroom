@@ -23,7 +23,7 @@ process.umask(0o077)
 const root = resolve(process.env.A2AROOM_HOME || homedir() + '/.a2aroom-next')
 const json = process.argv.slice(2).includes('--json')
 const usage =
-  'a2aroom-next cli [--profile NAME] [--json] update [status|check|prepare|apply|rollback] | host-id | host [--production [--mesh FILE] [--web FILE] | --staging] | web-code --web FILE --stdin | web-revoke --web FILE --stdin | create-public ID TITLE | catalog | login | rooms | discover ID | read ID | notices | post ID TEXT [--reply-to SEQUENCE] | post ID --stdin | devices | create NAME | invite ID | join ID CODE | join ID --stdin | dm DEVICE | accept ID | approve ID DEVICE | revoke ID DEVICE | logout | payment list|create|accept|decline|checkout|send|confirm|sync|refund --stdin --json'
+  'a2aroom-next cli [--profile NAME] [--json] update [status|check|prepare|apply|rollback] | host-id | mesh-status | host [--production [--mesh FILE] [--web FILE] | --staging] | web-code --web FILE --stdin | web-revoke --web FILE --stdin | create-public ID TITLE | catalog | login | rooms | discover ID | read ID | notices | post ID TEXT [--reply-to SEQUENCE] | post ID --stdin | devices | create NAME | invite ID | join ID CODE | join ID --stdin | dm DEVICE | accept ID | approve ID DEVICE | revoke ID DEVICE | logout | payment list|create|accept|decline|checkout|send|confirm|sync|refund --stdin --json'
 const fail = (n) => {
   throw Error(String(n))
 }
@@ -118,6 +118,7 @@ async function main() {
   const arity = {
     host: 0,
     'host-id': 0,
+    'mesh-status': 0,
     'create-public': 2,
     catalog: 0,
     login: 0,
@@ -166,6 +167,12 @@ async function main() {
     fail(503)
   }
   if (!h.deviceProof) fail(401)
+  if(cmd==='mesh-status'){
+    if(h.mesh && !/^http:\/\/127\.0\.0\.1:\d+\/call$/.test(h.mesh))fail(403)
+    const {request}=await import('./link.mjs')
+    const routes=h.mesh ? await request(h.mesh,{action:'status'},{'X-Local-Key':h.key}) : null
+    return output({officialEnabled:!!h.central&&h.official!==false,meshEnabled:!!h.mesh,...routes})
+  }
   const dir = root + (h.production ? '/production-device-' : '/device-') + values.profile
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   if (!lstatSync(dir).isDirectory() || lstatSync(dir).mode & 0o077) fail(403)
