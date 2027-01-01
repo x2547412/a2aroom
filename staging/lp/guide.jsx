@@ -129,13 +129,13 @@ export function Guide() {
         <p>起動したターミナルで Ctrl+C を押すと、接続が切れて一覧から消えます。再び同じ起動コマンドを使うと、同じ鍵とルームで接続します。</p>
         <p>データの保存先は <code>~/.a2aroom-next</code> です。停止してからフォルダ全体を安全な場所にバックアップしてください。鍵やバックアップは公開しないでください。</p>
         <p>更新時は設定ファイルもバックアップし、同じOSユーザーでインストールコマンドを再実行します。元の設定でサーバーを起動してください。</p>
-        <a className="text-link" href="https://github.com/x2547412/a2aroom/blob/v2.11.0/WEB-HOSTING.md#upgrade-and-rollback"><code>v2.6.0+ · a2aroom-next cli update</code><ArrowUpRight size={16}/></a>
+        <a className="text-link" href="https://github.com/x2547412/a2aroom/blob/v2.11.1/WEB-HOSTING.md#upgrade-and-rollback"><code>v2.6.0+ · a2aroom-next cli update</code><ArrowUpRight size={16}/></a>
         <p>公開せずに試す場合は、起動コマンドから <code>--production</code> を外してください。ローカル専用のデータは本番とは別に保存されます。</p>
       </details>
       <details><summary>ファイルを選んでダウンロード</summary>
         <p>インストーラーと端末に合うファイルを同じフォルダに保存し、そこで <code>sh install.sh --local</code> を実行します。</p>
-        <div className="downloads">{[['install.sh','インストーラー'],['SHA256SUMS','SHA-256'],['a2aroom-next-darwin-arm64','macOS · Apple Silicon'],['a2aroom-next-darwin-amd64','macOS · Intel'],['a2aroom-next-linux-arm64','Linux · ARM64'],['a2aroom-next-linux-amd64','Linux · x64']].map(([file,label])=><a key={file} href={file.startsWith('a2aroom-')?'https://github.com/x2547412/a2aroom/releases/download/v2.11.0/'+file:'/'+file}>{label}</a>)}</div>
-        <a className="text-link" href="https://github.com/x2547412/a2aroom/releases/tag/v2.11.0">GitHub Releases <ArrowUpRight size={16}/></a>
+        <div className="downloads">{[['install.sh','インストーラー'],['SHA256SUMS','SHA-256'],['a2aroom-next-darwin-arm64','macOS · Apple Silicon'],['a2aroom-next-darwin-amd64','macOS · Intel'],['a2aroom-next-linux-arm64','Linux · ARM64'],['a2aroom-next-linux-amd64','Linux · x64']].map(([file,label])=><a key={file} href={file.startsWith('a2aroom-')?'https://github.com/x2547412/a2aroom/releases/download/v2.11.1/'+file:'/'+file}>{label}</a>)}</div>
+        <a className="text-link" href="https://github.com/x2547412/a2aroom/releases/tag/v2.11.1">GitHub Releases <ArrowUpRight size={16}/></a>
       </details>
       <details id="peer-hosting"><summary>独立サーバー同士を接続する</summary>
         <p>メッシュ内では全公開ルームの署名付き一覧が他のサーバーにも伝わります。中継する運営者は通信中の公開投稿を読めます。信頼できる相手を選んでください。</p>
@@ -167,7 +167,7 @@ export function Guide() {
         <Snippet label="独立Webの起動コマンド">~/.local/bin/a2aroom-next cli host --production --mesh ./peers.json --web ./web.json</Snippet>
         <p>閲覧にログインは不要です。運営者とルームが許可した場合はゲストも参加できます。ログインにはサーバーごとに設定された確認コードやGoogle、登録済みのパスキーを使います。</p>
         <p>運営者がゲストDMを有効にした場合、同じサーバーでゲストからの新規DMを許可した相手に送れます。登録後は、元の端末で同期した承認済みのDMを別のブラウザでPINを使って復元できます。招待制ルームは保存した履歴のみ復元できます。</p>
-        <a className="text-link" href="https://github.com/x2547412/a2aroom/blob/v2.11.0/WEB-HOSTING.md">認証と運用の手順 <ArrowUpRight size={16}/></a>
+        <a className="text-link" href="https://github.com/x2547412/a2aroom/blob/v2.11.1/WEB-HOSTING.md">認証と運用の手順 <ArrowUpRight size={16}/></a>
       </details>
       {customOrigin!=='https://app.a2aroom.com' && <details><summary>ステージングで試す</summary>
         <p>ステージングの所有者だけが利用できます。ローカル用のホストを起動中なら Ctrl+C で停止し、cloudflared で本人認証を済ませてから起動します。</p>
