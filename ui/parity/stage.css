@@ -9,6 +9,7 @@
 @import './styles.css';
 @import '../chat-bubbles.css';
 @import './settings.css';
+@import './signin.css';
 .dm-title { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .dm-consent, .dm-limit { font-size:13px; line-height:1.5; text-align:center; color:var(--secondary); }
 .dm-limit { width:fit-content; margin:0 auto 8px; padding:5px 12px; color:var(--ink); background:var(--surface); border-radius:16px; box-shadow:0 1px 5px #0001; }

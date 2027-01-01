@@ -1,0 +1,108 @@
+/* Keep the site and the exit in place as the single active field changes. */
+.radix-themes .modal-backdrop[open]:has(.signin-body) {
+  align-items:center;
+  padding:12px;
+}
+.radix-themes .modal-backdrop > .modal:has(.signin-body) {
+  width:min(100%,400px);
+  border-radius:20px;
+  max-height:100%;
+  padding:0;
+  scroll-padding-top:12px;
+  overflow-x:hidden;
+}
+.radix-themes .modal:has(.signin-body) > .modal-header {
+  position:relative;
+  display:grid;
+  justify-items:center;
+  justify-content:stretch;
+  padding:28px 20px 0;
+  text-align:center;
+  gap:12px;
+}
+.radix-themes .modal-header:has(.signin-mark) .icon-button {
+  position:absolute;
+  top:10px;
+  right:10px;
+}
+.radix-themes .modal-header .icon-button.signin-start { right:auto; left:10px; }
+.signin-mark { display:grid; place-items:center; color:var(--ink); }
+.signin-mark img { object-fit:contain; }
+.signin-mark + div { min-width:0; }
+.radix-themes .signin-mark + div h2 { font-size:21px; font-weight:650; letter-spacing:-.025em; }
+.signin-mark + div p { margin-top:2px; font-size:13px; }
+.signin-body { overflow:clip; }
+.signin-step {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:12px;
+  padding:24px clamp(18px,6vw,32px) 28px;
+  text-align:center;
+  overflow-wrap:anywhere;
+}
+.radix-themes .signin-step .app-glass-button.rt-Button {
+  width:100%;
+  min-height:46px;
+  padding:10px 14px;
+  font-size:14px;
+  gap:10px;
+  border:0;
+}
+.signin-google { width:18px; height:18px; flex:none; background:url('./google.svg') center / contain no-repeat; }
+.signin-step :is(small,p) {
+  display:block;
+  color:var(--secondary);
+  font-size:13px;
+  line-height:1.6;
+  text-wrap:balance;
+}
+.signin-step bdi { display:block; color:var(--ink); font-weight:550; }
+.signin-step input {
+  height:48px;
+  padding:0 14px;
+  border-radius:var(--radius-5);
+  border:1px solid var(--gray-a7);
+  background:var(--gray-a2);
+  font-size:16px;
+  margin:6px 0 2px;
+}
+.radix-themes .signin-step input:focus { border-color:var(--accent-9); outline:none; box-shadow:0 0 0 3px var(--accent-a3); }
+.signin-step .form-error { color:var(--danger); }
+.signin-save {
+  margin-top:10px;
+  border-top:1px solid var(--line);
+  padding-top:12px;
+}
+.signin-save small { max-width:35ch; margin-inline:auto; text-wrap:balance; }
+.signin-save button, .signin-existing {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  color:var(--accent);
+  font-size:14px;
+  font-weight:550;
+  min-height:44px;
+  border-radius:var(--radius-4);
+}
+.signin-save button:hover,.signin-existing:hover { color:var(--accent-12); }
+.signin-wait { display:grid; min-height:220px; place-items:center; color:var(--muted); }
+.signin-spinner { animation:signin-turn .85s linear infinite; }
+@keyframes signin-turn { to { transform:rotate(360deg); } }
+@media (max-height:520px) {
+  .radix-themes .modal:has(.signin-body) > .modal-header { padding-top:12px; gap:6px; }
+  .signin-step { padding-block:14px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .signin-spinner,.radix-themes .modal:has(.signin-body) { animation:none; }
+}
+
+/* A phone keyboard can leave less space than the layout viewport suggests. */
+.modal-backdrop[data-editing]:has(.signin-body) { container-type:size; }
+@container (max-height:430px) {
+  .radix-themes .modal:has(.signin-body) > .modal-header { padding:14px 54px 0; }
+  .signin-mark { display:none; }
+  .radix-themes .signin-mark + div h2 { font-size:17px; }
+  .signin-step { padding-block:12px; gap:8px; }
+  .signin-step input { margin:2px 0; }
+}

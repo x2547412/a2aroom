@@ -37,6 +37,19 @@ export async function eventually(check,timeout=28000) {
   throw Error('The isolated host did not converge')
 }
 
+// On a CLI-only host, the address step must not request an email.
+export async function enterCodeStep(page,email){
+  const dialog=page.locator('dialog[open]')
+  await dialog.locator('[data-access=email]').click()
+  assert.equal(await dialog.locator('#request-code, [name=code]').count(),0)
+  const address=dialog.locator('[name=email]')
+  await address.fill(email)
+  await address.press('Enter')
+  await dialog.locator('[name=code]').waitFor()
+  assert.equal(await dialog.locator('[name=email]').count(),0)
+  return dialog
+}
+
 export async function sharedFixture(){
   const home=mkdtempSync(join(tmpdir(),'web-shared-'))
   const faults=[], hosts={}, original=Socket.prototype.connect
@@ -151,8 +164,7 @@ export async function sharedFixture(){
   async function signIn(p,name,email,admin=false){
     assert.equal(new URL(p.url()).origin,hosts[name].origin)
     await p.locator('#account[data-signed-in="false"]').click()
-    const login=p.locator('form').filter({has:p.locator('[name=email]')})
-    await login.locator('[name=email]').fill(email)
+    const login=await enterCodeStep(p,email)
     const {code}=control(name,'web-code',{email,admin})
     try { await login.locator('[name=code]').fill(code) }
     catch { throw Error('Could not fill the single-use login code') }

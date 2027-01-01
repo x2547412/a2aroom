@@ -20,6 +20,7 @@ const cases = [
   [local,'independent'],
   [official,'official'],
   [official,'visitor'],
+  [official,'visitor','legacy'],
   [local.replace('data-app="independent"', ''), 'reject'],
   [local.replace('/web.js','/app.js'), 'reject'],
   [official.replace('/app.js','/web.js'), 'reject'],
@@ -28,7 +29,7 @@ const cases = [
   [local.replace('/web.js','https://other.example.test/web.js'), 'reject'],
 ]
 
-async function check(browser, html, expected) {
+async function check(browser, html, expected, provider) {
   const page = await browser.newPage({serviceWorkers:'block', reducedMotion:'reduce'})
   const entries = [], failures = []
   page.setDefaultTimeout(7000)
@@ -69,7 +70,7 @@ async function check(browser, html, expected) {
       if (path === '/browse' || path === '/federation/list') return route.fulfill({json:[]})
       if (path === '/guest-rooms') return route.fulfill({json:{enabled:false}})
       if (path === '/auth/access' && request.postData() === '{"action":"methods"}')
-        return route.fulfill({json:{google:true,passkey:true,email:false}})
+        return route.fulfill(provider === 'legacy' ? {status:404} : {json:{google:true,passkey:true,email:false}})
     }
     entries.push(path)
     if (path === '/api/list') {
@@ -84,7 +85,13 @@ async function check(browser, html, expected) {
   if (expected === 'visitor') {
     // Public visitors use settings without an independent account adapter.
     await page.locator('.directory-login').click()
-    await page.locator('dialog[open] .link-button').click()
+    const dialog = page.locator('dialog[open]')
+    await dialog.locator('.google-login').waitFor()
+    const supported = provider !== 'legacy' && await page.evaluate(() =>
+      !!(window.isSecureContext && window.PublicKeyCredential?.prototype.toJSON))
+    assert.equal(await dialog.locator('[data-passkey=login]').count(), +supported)
+    assert.equal(await dialog.locator('[data-passkey=signup], [data-access=email], input').count(),0)
+    await dialog.locator('.link-button[aria-label]').click()
     for (const field of ['appearance','language']) await page.locator('[data-page='+field+'] select').waitFor()
     assert.deepEqual(entries,[])
   } else if (expected === 'reject') {

@@ -377,6 +377,8 @@ async function browserFlow() {
       await page.locator('#account:not(:empty)').waitFor()
       assert.equal(await page.evaluate(()=>document.documentElement.lang),locale)
       await page.locator('#account').click()
+      await page.locator('dialog[open] [data-access=email]').click()
+      assert.equal(await page.locator('dialog [name=code]').count(),0)
       await page.locator('[name=email]').fill(email)
       await screen(page,'mail-login')
       return page
@@ -384,7 +386,16 @@ async function browserFlow() {
     const desktop=await open(1280,'ja','light')
     const phone=await open(390,'en','dark')
     const firstCode=await receive(desktop)
+    const deliveries=mail.length
+    await phone.locator('[data-access=existing]').click()
+    await phone.locator('dialog [name=code]').waitFor()
+    assert.equal(mail.length,deliveries)
+    assert.equal(await phone.locator('dialog [name=email]').count(),0)
     await use(phone,firstCode,'login',401)
+    await phone.locator('dialog [role=alert]').waitFor()
+    await phone.locator('[data-access=back]').click()
+    assert.equal(await phone.locator('[name=email]').inputValue(),email)
+    assert.equal(await phone.locator('dialog [name=code]').count(),0)
     const a=await use(desktop,firstCode,'login',200)
     const b=await use(phone,await receive(phone),'login',200)
     assert(a.user.kind==='email' && !a.user.admin && b.user.id===a.user.id)
@@ -415,6 +426,7 @@ async function browserFlow() {
       assert.equal(await page.locator('#logout, [data-page=withdraw]').count(),0)
       assert.equal(await page.getByText(email,{exact:true}).count(),0)
       await signIn.click()
+      await page.locator('dialog[open] [data-access=email]').click()
       await page.locator('[name=email]').waitFor()
     }
     assert(!query('SELECT 1 FROM accounts').length && !query('SELECT 1 FROM sessions').length)

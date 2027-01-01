@@ -3,7 +3,7 @@ import { ui } from './language';
 import { useEffect, useRef, type RefObject, type ReactNode } from 'react';
 import { ChevronLeft, X } from 'lucide-react';
 
-export function Modal({ title, subtitle, children, onClose, initialFocus, page = false, closeDisabled = false }: { title: string; subtitle?: string; initialFocus?: RefObject<HTMLElement | null>; page?: boolean; closeDisabled?: boolean; children: ReactNode; onClose: () => void }) {
+export function Modal({ title, subtitle, headerStart, children, onClose, initialFocus, page = false, closeDisabled = false }: { title: string; subtitle?: string; headerStart?: ReactNode; initialFocus?: RefObject<HTMLElement | null>; page?: boolean; closeDisabled?: boolean; children: ReactNode; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -62,7 +62,7 @@ export function Modal({ title, subtitle, children, onClose, initialFocus, page =
     onCancel={(event) => { event.stopPropagation(); event.preventDefault(); if (!closeDisabled) onClose(); }}
     onClick={(event) => { if (!closeDisabled && event.target === event.currentTarget) onClose(); }}>
     <section ref={panel} className="modal" tabIndex={-1}>
-      <header className="modal-header">{page && <button type="button" className="icon-button" disabled={closeDisabled} aria-label={ui("会話に戻る", "Back to chat")} onClick={onClose}><ChevronLeft size={23} /></button>}<div><Heading as="h2" size="4" weight="medium">{title}</Heading>{subtitle && <p>{subtitle}</p>}</div>{!page && <IconButton type="button" variant="ghost" color="gray" className="icon-button" disabled={closeDisabled} aria-label={ui("閉じる", "Close")} onClick={onClose}><X size={18} /></IconButton>}</header>
+      <header className="modal-header">{headerStart}{page && <button type="button" className="icon-button" disabled={closeDisabled} aria-label={ui("会話に戻る", "Back to chat")} onClick={onClose}><ChevronLeft size={23} /></button>}<div><Heading as="h2" size="4" weight="medium">{title}</Heading>{subtitle && <p>{subtitle}</p>}</div>{!page && <IconButton type="button" variant="ghost" color="gray" className="icon-button" disabled={closeDisabled} aria-label={ui("閉じる", "Close")} onClick={onClose}><X size={18} /></IconButton>}</header>
       {children}
     </section>
   </dialog>;

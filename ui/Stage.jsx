@@ -217,11 +217,11 @@ const hostingGuide = { ...guide, href:landingOrigin+'/guide.html#hosting', 'aria
 const guideLabel = ui('A2aroomの仕組みを見る', 'How A2aroom works')
 
 function GoogleLogin({ api, inviteLink, dm, cancel, preferences }) {
-  const [methods,update]=useState({google:true})
+  const [methods,update]=useState(null)
   useEffect(()=>{
     let active=true
-    api('auth/access',{action:'methods'}).then(result=>{if(active && typeof result?.google==='boolean')update(result)})
-      .catch(()=>{/* An older gateway supports only Google. */})
+    api('auth/access',{action:'methods'}).then(result=>{if(active)update(typeof result?.google==='boolean'?result:{google:true})})
+      .catch(()=>{if(active)update({google:true})}) // Legacy Google-only gateway.
     return ()=>{active=false}
   },[api])
   function remember() {
@@ -472,7 +472,7 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink,
   const groupProps=service?.groups && {groups:service.groups,ready:service.ready,enable:service.enablePrivate,t:service.props.t}
   const accountDialog = joining && service.account ?
     <InvitationDialog {...groupProps} initial={hash.startsWith('#join=')?hash.slice(6):''} close={()=>back('','rooms')}/>
-    : Credentials ? (accountAction || joining) && <Credentials {...service.props} mode={accountAction || 'login'} dm={loginDM}
+    : Credentials ? (accountAction || joining) && <Credentials {...service.props} mark={service.brand?.mark} mode={accountAction || 'login'} dm={loginDM}
     onSuccess={()=>showAccount('')} close={()=>{service.props.cancelReview?.();return joining?back('','public'):showAccount('')}} preferences={hash!=='#settings' && preferences}/>
     : login && <GoogleLogin api={api} inviteLink={inviteLink} dm={loginDM ? 'inbox' : undefined}
       preferences={hash!=='#settings' && preferences}

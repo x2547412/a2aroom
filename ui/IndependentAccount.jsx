@@ -115,7 +115,7 @@ export function BrowserSettings({ view = {}, show, back, t = translate, api, ref
   </SettingsPage>
 }
 
-export function AccountDialog({ mode, view, t, api, close, reset, preferences, onSuccess, dm, cancelReview }) {
+export function AccountDialog({ mode, mark, view, t, api, close, reset, preferences, onSuccess, dm, cancelReview }) {
   const { user } = view
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -148,7 +148,7 @@ export function AccountDialog({ mode, view, t, api, close, reset, preferences, o
     sessionStorage.setItem('independent-return',location.hash)
     location.assign(result.redirect)
   }
-  if(!removing && !logout)return <SignInMethods methods={view.methods || {email:view.smtp,cli:true}}
+  if(!removing && !logout)return <SignInMethods mark={mark} methods={view.methods || {email:view.smtp,cli:true}}
     {...{dm,api,close,preferences}} google={()=>google('login')} done={async saved=>{
       if(saved)location.hash='rooms'
       if(typeof BroadcastChannel!=='undefined'){

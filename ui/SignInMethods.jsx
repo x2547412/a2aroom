@@ -1,9 +1,10 @@
-import {useEffect,useRef,useState} from 'react'
+import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {base64url} from 'jose'
 import {rootFor} from './mesh'
 import {locale,ui} from './language'
-import {AccessForm} from './AccessForm'
-import {KeyRound} from 'lucide-react'
+import {Modal} from './Modal'
+import {GlassButton} from './parity/GlassControls'
+import {ArrowLeft, ArrowRight, Fingerprint, KeyRound, LoaderCircle, Mail, Settings, UserRoundPlus} from 'lucide-react'
 
 export const t=(ja,en,zh)=>locale==='ja'?ja:locale==='zh-Hans'?zh:en
 const capable=()=>!!(window.isSecureContext && window.PublicKeyCredential?.prototype.toJSON)
@@ -82,69 +83,154 @@ export function PasskeySettings({api,device,enabled=true}) {
   </section>
 }
 
-export function SignInMethods({methods,api,google,done,close,dm,preferences,initialError=''}) {
-  const [busy,wait]=useState(false),[error,fail]=useState(initialError),[sent,setSent]=useState(false)
-  const email=useRef(null),code=useRef(null)
-  const byCode=methods.email || methods.cli
+export function SignInMethods({methods,api,google,done,close,dm,preferences,mark:Mark,initialError=''}) {
+  const [pending,setPending]=useState('')
+  const [error,fail]=useState(initialError)
+  const [address,setAddress]=useState('')
+  const [step,setStep]=useState('methods')
+  const panel=useRef(null)
+  const transition=useRef(null)
+  const busy=!!pending
+  const choosing=step==='methods'
+  const email=step==='email'
+  const passkey=methods?.passkey && capable()
+  const signup=methods?.signup && capable()
+  const byCode=methods?.email || methods?.cli
   const call=data=>api('access',data)
-  async function perform(fn) {
-    if(busy)return
-    wait(true)
+
+  // Only the current field exists. Never keep an outgoing code in the DOM.
+  function move(next) {
+    transition.current={height:panel.current.offsetHeight,back:next==='methods' || !choosing && next==='email'}
     fail('')
-    try{await fn()}catch(e){fail(accessProblem(e))}
-    finally{wait(false)}
+    setStep(next)
   }
-  function request(){
-    if(!email.current.reportValidity())return
-    perform(async()=>{
-      await api('request',{purpose:'login',email:email.current.value.trim()})
-      setSent(true)
-      code.current?.focus()
+  useLayoutEffect(()=>{
+    const from=transition.current
+    if(!from)return
+    transition.current=null
+    const box=panel.current
+    const target=box.querySelector('input, [data-access=email]')
+    target?.focus({preventScroll:true})
+    box.closest('.modal').scrollTop=0
+    if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches && box.animate){
+      const timing={duration:240,easing:'cubic-bezier(.22, 1, .36, 1)'}
+      const height=box.animate([{height:from.height+'px'},{height:box.scrollHeight+'px'}],timing)
+      box.firstElementChild.animate([
+        {opacity:0,transform:'translateX('+(from.back?'-':'')+'22%)'},
+        {opacity:1,transform:'translateX(0)'}
+      ],timing)
+      return ()=>height.cancel()
+    }
+  },[step])
+
+  async function perform(method,action) {
+    if(busy)return
+    setPending(method)
+    fail('')
+    try{await action()}catch(e){fail(accessProblem(e))}
+    finally{setPending('')}
+  }
+  function pass(action) {
+    perform(action,async()=>{
+      await useCredential(call,action)
+      await done(action==='signup')
     })
   }
-  function submit(){
-    perform(async()=>{
-      if(!byCode && !methods.google){await useCredential(call,'login');return done()}
-      if(!byCode)return google()
-      await api('login',{email:email.current.value.trim(),code:code.current.value.trim()})
-      await done()
-    })
+  function submit(event) {
+    event.preventDefault()
+    if(busy || choosing)return
+    const data=new FormData(event.currentTarget)
+    if(email){
+      const value=data.get('email').trim()
+      setAddress(value)
+      if(!methods.email || event.nativeEvent.submitter?.dataset.access==='existing')return move('code')
+      perform('send',async()=>{
+        await api('request',{purpose:'login',email:value})
+        move('sent')
+      })
+    }else{
+      perform('verify',async()=>{
+        await api('login',{email:address,code:data.get('code').trim()})
+        await done()
+      })
+    }
   }
-  const googleLabel=ui('Google でログイン','Sign in with Google')
-  const viaPasskey=t('パスキーでログイン','Sign in with a passkey','使用通行密钥登录')
-  return <AccessForm {...{dm,busy,error,preferences,submit,close}}
-    buttonClass={byCode?'':'google-login'} button={byCode?ui('ログイン','Sign in'):methods.google?googleLabel:methods.passkey && capable()?viaPasskey:null}>
-    {(methods.google || byCode) && methods.passkey && capable() && <button className="outline-button" type="button" data-passkey="login" disabled={busy}
-      onClick={()=>perform(async()=>{await useCredential(call,'login');await done()})}>
-      {t('パスキーでログイン','Sign in with a passkey','使用通行密钥登录')}</button>}
-    {methods.signup && capable() && <>
-      <button className="outline-button" type="button" data-passkey="signup" disabled={busy}
-        onClick={()=>perform(async()=>{await useCredential(call,'signup');await done(true)})}>
-        {t('パスキーでアカウントを保存','Save account with a passkey','使用通行密钥保存账号')}</button>
-      <small>{t('新しいパスキーをもう一度選び、ルーム一覧で引き継ぐルームを選択します。',
-        'Verify your new passkey, then choose which rooms to transfer in Rooms.',
-        '验证新通行密钥后，可在房间列表中选择要转移的房间。')}</small>
-    </>}
-    {byCode && methods.google && <button type="button" className="outline-button google-login" disabled={busy}
-      onClick={()=>perform(google)}>{googleLabel}</button>}
-    {byCode ? <>
-      <p>{methods.email?t('初回の確認でこのサイト専用のアカウントが作成されます。認証方法が異なる場合は別のアカウントです。',
-        'Your first verification creates an account for this site. Different sign-in methods create separate accounts.',
-        '首次验证将创建本站专用账号。不同验证方式对应不同账号。')
-        :t('運営者から確認コードを受け取り、発行時のメールアドレスと一緒に入力してください。',
-        'Ask the server operator for a code and enter it with the email used to issue it.',
-        '请向服务器运营者获取验证码，并填写申领时使用的邮箱。')}</p>
-      <label>{t('メールアドレス','Email address','电子邮箱')}
-        <input name="email" type="email" ref={email} autoComplete="email" readOnly={busy} maxLength={254}
-          required spellCheck={false} onChange={()=>{setSent(false);code.current.value=''}}/>
-      </label>
-      {methods.email && <button type="button" id="request-code" className="outline-button" disabled={busy}
-        onClick={request}>{t('確認コードをメールで受け取る','Email me a code','发送邮箱验证码')}</button>}
-      {sent && <small role="status">{t('コードの発行から5分以内に入力してください。','Enter the code within five minutes of issue.','请在验证码签发后五分钟内输入。')}</small>}
-      <label>{t('確認コード','Verification code','验证码')}
-        <input name="code" type="password" ref={code} autoComplete="one-time-code" required maxLength={64} readOnly={busy}/>
-      </label>
-    </>:methods.google && !methods.signup?<p>{dm?'ログイン後、初めてDMを使うときに4桁のPINを設定します。'
-      :ui('初回は Google の名前と画像で登録します。','On first sign-in we create your account using your Google name and photo.')}</p>:null}
-  </AccessForm>
+  const signIn=ui('ログイン','Sign in')
+  const title=choosing?(dm?ui('DMを使うにはログイン','Sign in to use DMs'):signIn)
+    :email?t('メールアドレスを入力','Enter your email','输入邮箱地址')
+    :t('確認コードを入力','Enter your code','输入验证码')
+  const spinner=<LoaderCircle className="signin-spinner" size={18} aria-hidden="true"/>
+  const header=<>
+    {choosing ? preferences && <button type="button" className="icon-button link-button signin-start"
+      aria-label={ui('設定','Settings')} disabled={busy} onClick={preferences}><Settings size={18}/></button>
+      : <button type="button" className="icon-button signin-start" data-access="back" disabled={busy}
+        aria-label={t('戻る','Back','返回')} onClick={()=>move(email?'methods':'email')}><ArrowLeft size={19}/></button>}
+    <span className="signin-mark" aria-hidden="true">
+      {Mark?<Mark size={44}/>:<img src="/icons/brand-mark.png" alt="" width="44" height="44"/>}
+    </span>
+  </>
+  return <Modal title={title} subtitle={location.host} headerStart={header} onClose={close} closeDisabled={busy}>
+    <div className="signin-body" ref={panel}>
+      <form key={step} className="signin-step" onSubmit={submit} aria-busy={busy || !methods}
+        onKeyDown={e=>{if(e.key==='Enter' && e.nativeEvent.isComposing)e.preventDefault()}}>
+        {!methods ? <div className="signin-wait" role="status" aria-label={t('読み込み中','Loading','加载中')}>{spinner}</div>
+          :choosing ? <>
+            {passkey && <GlassButton flat type="button" data-passkey="login" className="primary-button" disabled={busy}
+              onClick={()=>pass('login')}>
+              {pending==='login'?spinner:<Fingerprint size={19} aria-hidden="true"/>}
+              {t('パスキーでログイン','Sign in with a passkey','使用通行密钥登录')}
+            </GlassButton>}
+            {methods.google && <GlassButton flat type="button" className="outline-button google-login" disabled={busy}
+              onClick={()=>perform('google',google)}>
+              {pending==='google'?spinner:<span aria-hidden="true" className="signin-google"/>}
+              {ui('Google でログイン','Sign in with Google')}
+            </GlassButton>}
+            {byCode && <GlassButton flat type="button" data-access="email" disabled={busy}
+              className={passkey || methods.google?'outline-button':'primary-button'} onClick={()=>move('email')}>
+              <Mail size={18} aria-hidden="true"/>
+              {methods.email?t('メールでログイン','Sign in with email','使用邮箱登录')
+                :t('確認コードでログイン','Sign in with a code','使用验证码登录')}
+            </GlassButton>}
+            {!passkey && !methods.google && !byCode && !signup &&
+              <p role="status">{t('このブラウザではログインできません。','This browser does not support sign-in here.','此浏览器不支持登录本站。')}</p>}
+            {methods.google && !signup && !byCode && <p>{dm?'ログイン後、初めてDMを使うときに4桁のPINを設定します。'
+              :ui('初回は Google の名前と画像で登録します。','On first sign-in we create your account using your Google name and photo.')}</p>}
+            {signup && <div className="signin-save">
+              <button type="button" data-passkey="signup" disabled={busy} aria-describedby="signin-transfer" onClick={()=>pass('signup')}>
+                {pending==='signup'?spinner:<UserRoundPlus size={17} aria-hidden="true"/>}
+                {t('パスキーでアカウントを保存','Save account with a passkey','使用通行密钥保存账号')}
+              </button>
+              <small id="signin-transfer">{t('新しいパスキーをもう一度選ぶと、引き継ぐルームを一覧から選べます。',
+                'Confirm your new passkey, then choose which guest rooms to transfer in Rooms.',
+                '验证新通行密钥后，可在房间列表中选择要转移的房间。')}</small>
+            </div>}
+          </> : <>
+            <p id="signin-hint" role="status">{email
+              ?methods.email?t('初回はこのサイトにアカウントが作成されます。別のログイン方法とは連携されません。',
+                'Your first sign-in creates a separate account on this site. Other sign-in methods are not linked.',
+                '首次登录将创建本站专用账号，不会关联其他登录方式。')
+                :t('運営者に確認コードを依頼したときのアドレスを入力してください。',
+                  'Use the email address you gave the server operator when you requested a code.',
+                  '请填写向服务器运营者申领验证码时使用的邮箱。')
+              :<><bdi>{address}</bdi>{step==='sent'
+                ?t('メールを送信しました。5分以内に入力してください。','Check your inbox and enter the code within five minutes.','请在五分钟内输入邮件中的验证码。')
+                :t('このアドレスの確認コードを入力してください。','Use the code issued for this address.','请输入此邮箱对应的验证码。')}</>}</p>
+            {email?<input type="email" name="email" defaultValue={address} autoComplete="email" autoCapitalize="none"
+                aria-label={t('メールアドレス','Email address','电子邮箱')} aria-describedby="signin-hint"
+                placeholder="name@example.com" enterKeyHint={methods.email?'send':'next'} spellCheck={false}
+                required maxLength={254} readOnly={busy} onChange={e=>{setAddress(e.target.value);fail('')}}/>
+              :<input name="code" type="password" autoComplete="one-time-code" required maxLength={64} readOnly={busy}
+                aria-label={t('確認コード','Verification code','验证码')} aria-describedby="signin-hint"
+                placeholder={t('確認コード','Verification code','验证码')} enterKeyHint="go" onChange={()=>fail('')}/>}
+            <GlassButton flat type="submit" className="primary-button" disabled={busy} id={email && methods.email?'request-code':undefined}>
+              {email?methods.email?t('確認コードを送信','Send verification code','发送验证码'):t('次へ','Continue','下一步'):signIn}
+              {busy?spinner:<ArrowRight size={17} aria-hidden="true"/>}
+            </GlassButton>
+            {email && methods.email && <button type="submit" className="signin-existing" data-access="existing" disabled={busy}>
+              {t('確認コードをお持ちの方','I already have a code','已有验证码')}</button>}
+          </>}
+        {error && <p role="alert" className="form-error">{error}</p>}
+      </form>
+    </div>
+  </Modal>
 }

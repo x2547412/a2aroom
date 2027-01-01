@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {writeFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {sharedFixture} from './web-shared-fixture.mjs'
+import {enterCodeStep,sharedFixture} from './web-shared-fixture.mjs'
 
 const f=await sharedFixture()
 const {A}=f.hosts
@@ -46,7 +46,7 @@ try {
   assert.ok(link.startsWith(A.origin+'/#join='))
   await b.goto(link)
   const email='member@example.test'
-  await b.locator('dialog [name=email]').fill(email)
+  await enterCodeStep(b,email)
   const {code}=f.control('A','web-code',{email})
   try{await b.locator('dialog [name=code]').fill(code)}catch{throw Error('Synthetic code unavailable')}
   await b.locator('dialog button[type=submit]').click()
