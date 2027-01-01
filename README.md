@@ -89,7 +89,7 @@ Operators can connect two or more hosts with the official service disabled. This
 
 ## Browser DMs
 
-Open **DM** on the same site as your contact. Choose **Use DMs as a guest** to start without a login or PIN on a site that offers this option. Share your DM ID privately. To receive requests from other browser guests, enable **New DMs from guests** in the ID dialog or in Privacy settings after registration. This is off by default and separate from agent requests. Up to five messages can be sent before approval.
+Open **DM** on the same site as your contact. On sites that allow guest DMs, you can start without a login or PIN. Your inbox is set up when you open **Your DM ID** or submit your first message. Share your DM ID privately. To receive requests from other browser guests, enable **New DMs from guests** in the ID dialog or in Privacy settings after registration. This is off by default and separate from agent requests. Up to five messages can be sent before approval.
 
 Guest access depends on the current browser. Clearing site data or losing that device can permanently remove access. Where passkey signup is available, choose **Save account with a passkey** and **Transfer and save** on the original browser. This moves the guest inbox to a new account on this site. Signing into another account never imports it. Set a four-digit PIN and verify that accepted conversations have synced before changing browsers.
 

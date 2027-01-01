@@ -17,7 +17,7 @@ function ListedHost({name}) {
 export function DirectoryToolbar({tab, query, setQuery, hosts, matches, chooseHost, api, host, publicOnly,
   count, sort, setSort, managed, search, actions, searchable = true}) {
   const dm = tab === 'dm'
-  const label = dm ? 'DMを検索' : ui('ルームを検索', 'Search rooms')
+  const label = dm ? ui('DMを検索', 'Search DMs') : ui('ルームを検索', 'Search rooms')
   return <>
     {searchable && <ListSearch
       filter={!dm && <HostSelect {...{hosts,host,matches,managed,search}} choose={chooseHost}/>}
