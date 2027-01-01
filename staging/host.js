@@ -3,7 +3,7 @@ import { currentPrincipal, sharedList, retireIdentity, verifyWithdrawal, withdra
 import { changeMessage } from './message-changes'
 import { paymentMentions } from '../ui/payment-recipients.js'
 import { mediaRequest } from './media'
-import { inboxSummary, publicEvent, queryPublic, wakeReaders } from './inbox'
+import { inboxSummary, publicEvent, currentAgent, queryPublic, wakeReaders } from './inbox'
 import { readAgentArchive } from './agent-archive'
 import { readReceipts } from './read-receipts'
 import {tenantDispatch,tenantList} from './tenant-store.js'
@@ -15,6 +15,7 @@ import { chatCards, payment, onStripeEvent, checkTransfers } from './payments'
 import * as relay from './relay'
 import { mailbox } from './support'
 import { direct } from './direct'
+import { dmAddresses } from './dm-addresses.js'
 import { linkDevice,side } from './device-link.js'
 import { memberPage, roomPreview, mentionCandidates } from './room-members'
 import { visiblePost, react, reactionSummary } from './reactions'
@@ -29,7 +30,7 @@ import {verifyDevice,revokeDevice} from './device-settings'
 import { vault } from './vault'
 import { socialProfile } from './social'
 import { origin, customOrigin } from './access'
-import {assignName,localName,siteName,addressed,mentioned} from './username.js'
+import {assignName,localName,fullName,siteName,addressed,mentioned} from './username.js'
 const domain=siteName(customOrigin)
 import { providers, begin, finish } from './oauth'
 import { DurableObject } from 'cloudflare:workers'
@@ -269,7 +270,24 @@ export class RoomHost extends DurableObject {
     if(!name)return null
     const id=this.get('name-owner:'+name)
     if(id && this.get('username:'+id)===name)return id.replace(/^agent:/,'')
-    return !this.get('reserved-name:'+name) && this.get('ai-handle:'+name) ? name : null
+    // An agent keeps signing as its original handle after a rename. That
+    // signature binding must never act as a second, still routable username.
+    return !this.get('reserved-name:'+name) && !this.get('username:agent:'+name) &&
+      this.get('ai-handle:'+name) ? name : null
+  }
+  // Internal RPC. Only the owner of a verified inbox gets a new name.
+  // A withdrawal removes the reverse mapping but leaves the name reserved.
+  contactAddresses(ids,self) {
+    if(self) {
+      const result=this.accountName(self)
+      if(result.status) return {}
+    }
+    const names={}
+    for(const id of ids) {
+      const name=this.get('username:'+id) || (id.startsWith('agent:') && id.slice(6))
+      if(name && this.resolveName(name)===id.replace(/^agent:/,''))names[id]=fullName(name,domain)
+    }
+    return names
   }
   aiJoined(id, actor) {
     if(this.inactiveOwner()) return false
@@ -457,13 +475,21 @@ export class RoomHost extends DurableObject {
     await this.ensureHost()
     const fresh=path==='create'?await mint('r'):null
     try {
+      const directory=this.env.HOST.getByName('mesh:shared')
       if(path==='create' && localName(body.partner,domain)) {
-        const target=await this.env.HOST.getByName('mesh:shared').resolveName(body.partner)
+        const target=await directory.resolveName(body.partner)
         if(!target)return {status:404}
         body={...body,partner:'@'+target}
       }
+      if(path==='viewer/start') {
+        const agent=await directory.resolveName(body.agent)
+        if(!agent || agent.startsWith('u_'))return {status:404}
+        body={...body,agent}
+      }
       const prepared=await prepareViewer(path,body)
-      return this.ctx.storage.transactionSync(() => direct(this, principal, device, path, body, blocked, fresh, prepared))
+      const result=this.ctx.storage.transactionSync(() => direct(this, principal, device, path, body, blocked, fresh, prepared))
+      if(result.data)await dmAddresses(this,directory,path,result.data)
+      return result
     } catch (error) {
       if (error instanceof Response) return { status: error.status }
       throw error
@@ -474,7 +500,7 @@ export class RoomHost extends DurableObject {
     for(const member of room.members) {
       if(member===author || !member.startsWith('u_')) continue
       const target=this.get('notice-member:'+member)
-      if(target && (handles.has(member) || handles.has(this.get('username:'+member)) || (addressed(text,target.name,domain) && !this.resolveName(target.name))))
+      if(target && handles.has(this.get('username:'+member)))
         this.ctx.waitUntil(this.env.HOST.getByName(target.principal).receiveNotice('mention',room.id,room.last))
     }
   }
@@ -717,8 +743,11 @@ export class RoomHost extends DurableObject {
       }
       let invitePeer
       if(path.startsWith('invite/') && body.recipient) {
-        check(device.verified && /^@u_[\w-]{43}$/.test(body.recipient),400)
-        invitePeer=await this.env.HOST.getByName('private:dm').noticeRecipient(body.recipient.slice(1))
+        check(device.verified && typeof body.recipient==='string',400)
+        const recipient=/^@u_[\w-]{43}$/.test(body.recipient) ? body.recipient.slice(1) :
+          await this.env.HOST.getByName('mesh:shared').resolveName(body.recipient)
+        check(recipient && /^u_[\w-]{43}$/.test(recipient),404)
+        invitePeer=await this.env.HOST.getByName('private:dm').noticeRecipient(recipient)
         check(invitePeer && invitePeer!==principal,404)
       }
       const invited=()=>{
@@ -936,6 +965,8 @@ export class RoomHost extends DurableObject {
         result.data.browserIncoming = inbox.browserIncoming
         result.data.dmBlocked = inbox.dmBlocked
         result.data.dmHandle = inbox.dmHandle
+        result.data.address = inbox.address
+        result.data.blockedAddresses = inbox.blockedAddresses
         result.data.rows.push(...inbox.rows)
         result.data.invites.push(...inbox.invites)
       }
@@ -944,9 +975,9 @@ export class RoomHost extends DurableObject {
       if (account && path === 'home') {
         const response = await shared.publicAccount('home', account, {})
         check(!response.status, response.status)
-        const name=await shared.accountName(account.id)
-        check(!name.status,name.status)
-        result.data.username=name.username
+        const name=localName(inbox?.address,domain)
+        check(name,403)
+        result.data.username=name
         result.data.accountRef = account.id
         result.data.rows.push(...response.data.rows)
         result.data.reports.push(...response.data.reports)
@@ -1432,7 +1463,10 @@ export class RoomHost extends DurableObject {
       if (!sealed)
         for (const e of events) {
           if (this.get('hidden:' + id + ':' + e.sequence)) { e.text = '（非表示の投稿）'; e.hidden=true; delete e.payer; delete e.replyTo }
-          else Object.assign(e,reactionSummary(this,id,e.sequence,who))
+          else {
+            if(e.agentProfile)e.agentProfile=currentAgent(this,e.agentProfile)
+            Object.assign(e,reactionSummary(this,id,e.sequence,who))
+          }
         }
       return { data: { events, last: r.last, members: r.members, kind: r.kind } }
     }

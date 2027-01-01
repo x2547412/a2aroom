@@ -12,6 +12,7 @@ import {PinField} from './PinField'
 import {GlassButton} from './parity/GlassControls'
 import {t} from './SignInMethods'
 import {ui} from './language'
+import {usernameLabel} from './Username'
 
 // Only accepted DMs can sponsor a fresh leaf. Invitations are history only.
 // Do not copy browser keys, pending frames, invitations or unused packages.
@@ -43,7 +44,7 @@ async function readRecords(id,rows,partial) {
         state:{name:state.name,snapshot:state.snapshot,joined:true,after:state.after,
           log:history.map(({sequence,author,postedAt,text,revision,editedAt,deleted,replyTo,missing})=>
             ({sequence,author,postedAt,text:deleted?'':text,revision,editedAt,deleted,replyTo,missing}))}}
-      records.push({kind:row.kind,name:row.partner || row.name,messages,restore})
+      records.push({kind:row.kind,name:row.kind==='dm' ? row.partnerAddress : row.name,messages,restore})
     }
     return records
   }finally{db.close()}
@@ -350,7 +351,7 @@ export function IndependentRecovery({api,user,back}) {
     {records?<><button className="outline-button" onClick={()=>{show(null);back()}}>{ui('閉じる','Close')}</button>
       {!info.writer && records.some(row=>row.restore) && <button type="button" className="primary-button" data-link-dm="" disabled={busy} onClick={link}>
         {t('この端末でもDMを続ける','Continue DMs on this device','在此设备上继续私信')}</button>}
-      {records.map((row,i)=><details key={i}><summary><bdi>{row.name}</bdi> · {row.messages.length}</summary>
+      {records.map((row,i)=><details key={i}><summary><bdi>{row.kind==='dm'?usernameLabel(row.name):row.name}</bdi> · {row.messages.length}</summary>
         {row.messages.map(m=><p key={m.sequence} style={{overflowWrap:'anywhere'}}>
           <small>{m.own?t('自分','You','你'):t('参加者','Participant','成员')}</small> <bdi>{m.deleted?ui('このメッセージは削除されました。','This message was deleted.'):m.text}</bdi></p>)}
       </details>)}</>:<>

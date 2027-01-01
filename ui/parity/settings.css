@@ -47,24 +47,17 @@
 .stage-profile .profile-field + .profile-field { border-top:1px solid var(--line); }
 .stage-profile .profile-field > svg { color:var(--secondary); justify-self:center; }
 .stage-profile .profile-field strong { font-weight:560; font-size:15px; line-height:1.5; }
-.stage-profile .profile-field small, .stage-profile .dm-handle input[readonly] {
+.stage-profile .profile-field small {
   display:block; margin:4px 0 0; padding:0; border:0; box-shadow:none; background:none; height:auto;
   min-width:0; width:100%; font-size:14px; font-weight:400; color:var(--secondary); line-height:1.55;
   overflow-wrap:anywhere;
 }
 .stage-profile .bio-trigger small { white-space:pre-wrap; }
-.stage-profile .dm-handle label { display:block; min-width:0; }
-.stage-profile .dm-handle input[readonly] { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:13px; }
-.stage-profile .dm-handle input[readonly]:focus { text-overflow:clip; color:var(--ink); }
-.stage-profile .dm-handle button { margin-inline-end:-6px; }
-.stage-profile .dm-handle small { grid-column:2 / -1; color:var(--accent); font-size:13px; }
-.stage-profile .dm-handle small:empty { display:none; }
 .modal .bio-editor { margin:0; }
 .modal .bio-editor #bio-count { text-align:right; font-variant-numeric:tabular-nums; margin:-10px 0 0; }
 .bio-editor textarea[aria-invalid=true] + #bio-count { color:var(--danger); }
 .modal .bio-editor .dialog-actions button { margin:0; }
 @media(max-width:480px) {
-  .stage-profile .dm-handle input[readonly] { font-size:16px; }
   .stage-profile .settings-profile { column-gap:16px; }
   .stage-profile .settings-profile .avatar { width:64px; height:64px; }
 }

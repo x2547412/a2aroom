@@ -1,11 +1,34 @@
-import {useEffect,useState} from 'react'
+import {useEffect,useId,useState} from 'react'
 import {t} from './SignInMethods'
 import {ProfileHandle} from './RoomMembers'
 import {GlassButton} from './parity/GlassControls'
 import {Modal} from './Modal'
+import {dmAddress} from './dm-address'
 import {fullName,siteName} from '../staging/username.js'
 
 export const addressOf=name=>fullName(name,siteName(location.origin))
+
+export function usernameLabel(address) {
+  return dmAddress(address) || t('ユーザーネーム不明','Username unavailable','用户名不可用')
+}
+
+export function RecipientField({value,change,busy,mine}) {
+  const hint=useId()
+  const normalized=dmAddress(value)
+  const self=normalized && normalized===mine
+  const invalid=value.trim() && !normalized && (value.trim().replace(/^@/,'').includes('@') || /[_\s.]/.test(value.trim()))
+  return <>
+    <label>{t('相手のユーザーネーム','Recipient username','对方的用户名')}
+      <input name="partner" value={value} onChange={event=>change(event.target.value)}
+        dir="ltr" required maxLength={320} placeholder="@username" readOnly={busy}
+        autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
+        aria-invalid={!!(invalid || self)} aria-describedby={hint}/>
+    </label>
+    <small id={hint}>{self ? t('自分には送信できません。','You can’t message yourself.','不能给自己发送私信。')
+      : invalid ? t('同じサーバーのユーザーネームを入力してください。','Enter a username on this server.','请输入本服务器上的用户名。')
+      : t('同じサーバーの相手に、承認前は5通まで送れます。','You can send up to five messages before approval on this server.','在对方同意之前，可向本服务器上的联系人发送最多五条消息。')}</small>
+  </>
+}
 
 export function Username({value,api,refresh}) {
   const [open,show]=useState(false), [busy,wait]=useState(false), [error,fail]=useState('')

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Ban, Copy, LoaderCircle, LockKeyhole, UserRound } from 'lucide-react'
-import { independentDM, localHandle, watchLock } from '../cli/web-dm-client.mjs'
+import { Ban, LoaderCircle, LockKeyhole, UserRound } from 'lucide-react'
+import { independentDM, watchLock } from '../cli/web-dm-client.mjs'
 import { GlassButton } from './parity/GlassControls'
 import { privateHistory } from './ChatResponses'
 import { changeControl } from './message-controls'
@@ -12,8 +12,11 @@ import { Loading } from './Loading'
 import { GuestRequests, DMReport } from './DMSafety'
 import { t as phrase } from './SignInMethods'
 import { IndependentPin } from './IndependentRecovery'
-import { guestStatus, enableGuest, officialGuest, officialDMID } from './browser-inbox'
+import { guestStatus, enableGuest, officialGuest } from './browser-inbox'
 import { Modal } from './Modal'
+import { ProfileHandle } from './RoomMembers'
+import { RecipientField, usernameLabel } from './Username'
+import { dmAddress } from './dm-address'
 
 function failure(t, error) {
   if (error.message === '429') return t('しばらく待ってから再度お試しください。', 'Please try again later.', '请稍后再试。')
@@ -108,12 +111,12 @@ export default function IndependentDM({ guest=false,local=true,view, api, t, Thr
   if (locked) return <main className="main-panel"><EmptyState icon={LockKeyhole}
     text={t('この端末ではDMを開けません。登録した端末でログインしてください。', 'Sign in on the device registered for DMs.', '请在已注册私信的设备上登录。')}/></main>
   if (!instance)return <Loading/>
-  const inbox=<Inbox key={instance.key} guest={guest} initial={instance.client} activate={instance.activate} official={!local} {...{t,Thread,request:compose,setCanDM,setReading,onComposed}}/>
+  const inbox=<Inbox key={instance.key} guest={guest} initial={instance.client} activate={instance.activate} {...{t,Thread,request:compose,setCanDM,setReading,onComposed}}/>
   return guest ? inbox : <IndependentPin key={instance.key} {...{api,user,session}} client={instance.client}
     close={()=>{location.hash='rooms'}}>{inbox}</IndependentPin>
 }
 
-function Inbox({ guest, initial, activate, official, t, Thread, request, setCanDM, setReading, onComposed }) {
+function Inbox({ guest, initial, activate, t, Thread, request, setCanDM, setReading, onComposed }) {
   const [client, setClient] = useState(initial)
   const [home, setHome] = useState(null)
   const [id, setId] = useState('')
@@ -186,7 +189,7 @@ function Inbox({ guest, initial, activate, official, t, Thread, request, setCanD
     setBusy(true)
     setError('')
     try {
-      // Only a validated send or an explicit request for our ID reaches
+      // Only a validated send or an explicit request for our username reaches
       // this point without a client. Keep the same operation ID across retries.
       const current = client || await activate()
       if (!client) {
@@ -214,11 +217,11 @@ function Inbox({ guest, initial, activate, official, t, Thread, request, setCanD
     : <Loading/>}</main>
   const alert = error && <p role="alert">{error}</p>
   const compose = t('新しいDM', 'New DM', '新私信')
-  const contact = t('自分のDM ID', 'Your DM ID', '我的私信 ID')
+  const contact = t('自分のユーザーネーム', 'Your username', '我的用户名')
   const block = t('ブロック', 'Block', '屏蔽')
-  const openingID = !client && busy && !modal
-  const showID = () => client ? show('contact') : run(null, 'contact')
-  const rows = (home?.rows || []).filter(r => r.partner.includes(query.trim()))
+  const openingName = !client && busy && !modal
+  const showName = () => client ? show('contact') : run(null, 'contact')
+  const rows = (home?.rows || []).filter(r => usernameLabel(r.partnerAddress).toLowerCase().includes(query.trim().toLowerCase()))
   async function blockUser(partner, undo = false) {
     if(await run(()=>client.call(undo ? 'unblock' : 'block', {partner})))setId('')
   }
@@ -227,8 +230,8 @@ function Inbox({ guest, initial, activate, official, t, Thread, request, setCanD
   return <main className="main-panel"><section className="settings-page inbox" translate="no">
     <DirectoryToolbar tab="dm" query={query} setQuery={setQuery} searchable={available}
       actions={available && <>
-        <button type="button" className="toolbar-button" aria-label={contact} disabled={busy} aria-busy={openingID} onClick={showID}>
-          {openingID ? <LoaderCircle className="signin-spinner" size={20} aria-hidden="true"/> : <UserRound size={20}/>}
+        <button type="button" className="toolbar-button" aria-label={contact} disabled={busy} aria-busy={openingName} onClick={showName}>
+          {openingName ? <LoaderCircle className="signin-spinner" size={20} aria-hidden="true"/> : <UserRound size={20}/>}
         </button>
       </>}/>
     {!modal && alert}
@@ -245,19 +248,20 @@ function Inbox({ guest, initial, activate, official, t, Thread, request, setCanD
         'Guest DMs are only available in this browser. Clearing site data removes access.',
         '访客私信仅限此浏览器。清除网站数据后将无法恢复。'
       )}</small>}
-      {!query && <button type="button" className="outline-button" disabled={busy} aria-busy={openingID} onClick={showID}>{openingID ? ui('読み込み中', 'Loading') : contact}</button>}
+      {!query && <button type="button" className="outline-button" disabled={busy} aria-busy={openingName} onClick={showName}>{openingName ? ui('読み込み中', 'Loading') : contact}</button>}
     </EmptyRooms> : <RoomRows open={id => {show(''); setId(id)}} rooms={rows.map(r => ({
-      id:r.id,kind:r.kind,lastPostAt:r.lastPostAt,faces:[{name:r.partner}],
-      ...dmRow(r,{api:client.call, me:home.device || home.me, storage:client.storage,partner:r.partner}),
+      id:r.id,kind:r.kind,lastPostAt:r.lastPostAt,faces:[{name:usernameLabel(r.partnerAddress)}],
+      ...dmRow(r,{api:client.call, me:home.device || home.me, storage:client.storage}),
     }))}/>}
     {modal === 'contact' && <Modal title={contact} onClose={() => show('')} closeDisabled={busy}>
       <div className="modal-form stage-form">
-        <Address {...{home,t,contact}}/>
+        {dmAddress(home.address) ? <ProfileHandle handle={dmAddress(home.address)}/>
+          : <p role="alert">{usernameLabel(null)}</p>}
         <GuestRequests enabled={home.guestDMs} busy={busy}
           change={enabled=>run(()=>client.call('guest-dm-policy',{enabled}))}/>
         {home.blocked.length > 0 && <strong>{t('ブロック中','Blocked contacts','已屏蔽联系人')}</strong>}
         {home.blocked.map(partner => <div className="stage-line" key={partner}>
-          <span dir="ltr">{partner}</span>
+          <span dir="ltr">{usernameLabel(home.blockedAddresses?.[partner])}</span>
           <button type="button" className="outline-button" disabled={busy} onClick={() => blockUser(partner,true)}>
             {t('解除','Unblock','取消屏蔽')}</button>
         </div>)}
@@ -265,32 +269,17 @@ function Inbox({ guest, initial, activate, official, t, Thread, request, setCanD
       </div>
     </Modal>}
     {modal === 'compose' && <Modal title={compose} onClose={() => show('')} closeDisabled={busy}>
-      <Write {...{t,busy,alert,run,official}} mine={home?.dmHandle} enter={setId}/>
+      <Write {...{t,busy,alert,run}} mine={home?.address} enter={setId}/>
     </Modal>}
   </section></main>
 }
 
-export function Address({home,t,contact}) {
-  const [copied,setCopied] = useState(false)
-  const field = useRef(null)
-  return <>
-    <p>{t('同じサーバーでDMを受け取りたい相手にだけ共有してください。','Share this ID only with people on this server you want to hear from.','请仅与本服务器上允许向您发送私信的联系人分享。')}</p>
-    <textarea rows={2} aria-label={contact} ref={field} value={home.dmHandle} dir="ltr" readOnly onClick={e => e.target.select()}/>
-    <button type="button" className="outline-button" onClick={async () => {
-      try {
-        await navigator.clipboard.writeText(home.dmHandle)
-        setCopied(true)
-      } catch { field.current?.select() }
-    }}><Copy size={16}/>{copied ? t('コピーしました','Copied','已复制') : t('IDをコピー','Copy ID','复制 ID')}</button>
-  </>
-}
-
-function Write({t,busy,alert,run,official,mine,enter}) {
+function Write({t,busy,alert,run,mine,enter}) {
   const [address, setAddress] = useState('')
   const [text, setText] = useState('')
   const op = useRef(null)
-  const partner = address.trim()
-  const disabled = busy || !text.trim() || !(official?officialDMID:localHandle).test(partner) || partner === mine
+  const partner = dmAddress(address)
+  const disabled = busy || !text.trim() || !partner || partner === mine
   const send = t('送信','Send','发送')
   const message = t('メッセージ','Message','消息')
   function submit(e) {
@@ -308,12 +297,8 @@ function Write({t,busy,alert,run,official,mine,enter}) {
     maxLength={2000} autoCorrect="off" autoComplete="off" readOnly={busy} spellCheck={false} value={text}
     onChange={e => {op.current = null;setText(e.target.value)}}/>
   return <form className="modal-form stage-form" onSubmit={submit}>
-    <label>{t('相手のDM ID','Recipient DM ID','对方的私信 ID')}
-      <input autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} required dir="ltr"
-        value={address} onChange={e => {op.current = null;setAddress(e.target.value)}} placeholder={official?"@u_…":"@dm_…"} readOnly={busy}/>
-    </label>
+    <RecipientField value={address} change={value => {op.current = null;setAddress(value)}} {...{busy,mine}}/>
     <label>{message}{field}</label>
-    <small>{t('同じサーバーの相手に、承認前は5通まで送れます。','You can send up to five messages before approval on this server.','在对方同意之前，可向本服务器上的联系人发送最多五条消息。')}</small>
     {alert}
     <GlassButton flat type="submit" className="primary-button" disabled={disabled} aria-busy={busy}>
       {busy && <LoaderCircle className="signin-spinner" size={18} aria-hidden="true"/>}{send}
@@ -326,12 +311,13 @@ function Conversation({client,room,t,Thread,back,run,busy,block,alert,onBlock}) 
   const [confirm,setConfirm]=useState(false)
   const safety=t('通報とブロック','Report and block','举报与屏蔽')
   const {id,partner}=room
+  const username=usernameLabel(room.partnerAddress)
   const control=text=>client.send({id,partner,text,reaction:true,op:crypto.randomUUID()})
   const stage={
     room,revision:room.timelineVersion,me:room.self,
-    author:member=>member===room.self ? ui('自分','You') : partner,
+    author:member=>member===room.self ? ui('自分','You') : username,
     sealed:true,textOnly:true,requireIntro:true,pushHistory:true,maxLength:2000,
-    path:<strong className="dm-title" dir="ltr">{partner}</strong>,
+    path:<strong className="dm-title" dir="ltr">{username}</strong>,
     settings:<button type="button" className="toolbar-button" aria-label={safety}
       disabled={busy} onClick={()=>setConfirm(true)}><Ban size={19}/></button>,
     read:async()=>({messages:privateHistory(await client.open(room),room.self),people:2}),
@@ -347,7 +333,7 @@ function Conversation({client,room,t,Thread,back,run,busy,block,alert,onBlock}) 
     <Thread {...{id,draft,setDraft,stage}} back={busy?undefined:back} warning={!confirm && alert}/>
     {confirm && <Modal title={safety} closeDisabled={busy} onClose={() => setConfirm(false)}>
       <div className="modal-form stage-form">
-        <strong dir="ltr" className="message-body">{room.partner}</strong>
+        <strong dir="ltr" className="message-body">{username}</strong>
         <DMReport send={()=>client.call('report/'+id)}/>
         <p>{t('ブロックすると会話が終了します。解除してもこの履歴は再表示できません。',
           'Blocking ends this conversation. Unblocking won’t restore its history.',

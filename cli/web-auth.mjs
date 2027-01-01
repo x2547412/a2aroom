@@ -6,7 +6,7 @@ import {closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, writ
 import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 import {mailbox, smtpSender} from './web-smtp.mjs'
-import {username,randomName} from '../staging/username.js'
+import {webName} from './web-names.mjs'
 import {webAccess,googleConfig} from './web-access.mjs'
 import {retireWebDM} from './web-dm.mjs'
 
@@ -205,21 +205,11 @@ export function openWebAuth({root, origin, smtp,google:settings,passkeys=true,si
     return {...user,admin:!!user.admin}
   }
   function accountName(input,desired) {
-    return transaction(()=>{
-      const {id}=session(input)
-      const old=one('SELECT * FROM web_names WHERE account=?',id)
-      if(old && desired===undefined)return old.name
-      const name=desired===undefined?randomName():username(desired)
-      enforce(name,400)
-      if(old?.name===name)return name
-      const changes=old?JSON.parse(old.changes).filter(t=>Date.now()-t<86400000):[]
-      enforce(changes.length<5,429)
-      if(old)changes.push(Date.now())
-      enforce(run('INSERT OR IGNORE INTO reserved_names VALUES(?)',name).changes,409)
-      run('INSERT INTO web_names VALUES(?,?,?) ON CONFLICT(account) DO UPDATE SET name=excluded.name,changes=excluded.changes',
-        id,name,JSON.stringify(changes))
-      return name
-    })
+    return transaction(()=>webName(db,session(input).id,desired))
+  }
+  function allowDMInvite(account) {
+    // Charge unsuccessful name lookups too, outside the DM transaction.
+    return transaction(()=>take('dm-invite-attempt',account,30,minute))
   }
   // Unlinkable local seats, derived only after verifying a current session.
   function seat(input,room) {
@@ -356,5 +346,5 @@ export function openWebAuth({root, origin, smtp,google:settings,passkeys=true,si
     secret.fill(0)
     db.close()
   }
-  return {accountName,seat,access:provider.access,callbackGoogle:provider.callbackGoogle,request,verify,session,sessionID,activeToken,logout,withdraw,issue,revoke,allowGuest,browserDM,allowBrowserDM,close}
+  return {accountName,seat,access:provider.access,callbackGoogle:provider.callbackGoogle,request,verify,session,sessionID,activeToken,logout,withdraw,issue,revoke,allowGuest,browserDM,allowBrowserDM,allowDMInvite,close}
 }

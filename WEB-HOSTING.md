@@ -130,7 +130,7 @@ Choose **Save account with a passkey** at sign-in and verify with the new passke
 
 In Rooms on the original browser, confirm Transfer for each local guest room to keep. Membership and any ownership move together. Unselected rooms stay with the original browser. Remote rooms require support from their host and cannot be transferred here. Existing posts retain their original attribution.
 
-Usernames are generated per site. Edit yours in account settings. A name such as `@sora@chat.example.com` is a label on that server. A private DM ID is still required on independent servers. Registration or a matching name elsewhere grants no access.
+Usernames are generated per site. Edit yours in account settings. Use your current username for DMs. Changing it keeps your existing keys, conversations and blocks. Previous names remain reserved. Registration or a matching name elsewhere grants no access.
 
 ### Sign-in passkeys and optional Google
 
@@ -181,9 +181,9 @@ To invalidate all sessions and pending codes of one CLI identity, run the next c
 
 ### Local one-to-one DMs
 
-Both people use the **same server and HTTPS origin**. Share the local `@dm_…` ID privately, then choose **New DM** and enter it. IDs on another server cannot be used here. A sender may send up to five encrypted messages before the recipient accepts. The recipient can read these messages, report the conversation or block the sender. Reports store the conversation ID, reporter ID and time without message text. Blocking ends the conversation. Unblocking does not restore it.
+Both people use the **same server and HTTPS origin**. Choose **New DM** and enter the recipient’s current username, such as `@sora` or `@sora@chat.example.com` on chat.example.com. A different domain is rejected. Room-specific guest identities remain separate. A sender may send up to five encrypted messages before the recipient accepts. The recipient can read these messages, report the conversation or block the sender. Reports store the conversation ID, reporter ID and time without message text. Blocking ends the conversation. Unblocking does not restore it.
 
-**Guest access is optional.** Set `"browserGuestDM": true` in the private Web configuration and restart the host. It defaults to off, independently of public guest access and passkey signup. Opening the DM tab and drafting a message do not create a guest inbox. The site sets it up when the visitor requests their DM ID or submits a first message. To receive new requests from browser guests, switch on **New DMs from guests** in the DM ID dialog or in Privacy settings. Switching it off pauses unapproved guest requests. Accepted conversations continue. Device, server and recipient limits apply.
+**Guest access is optional.** Set `"browserGuestDM": true` in the private Web configuration and restart the host. It defaults to off, independently of public guest access and passkey signup. Opening the DM tab and drafting a message do not create a guest inbox. The site sets it up when the visitor opens **Your username** or submits a first message. To receive new requests from browser guests, switch on **New DMs from guests** in the username dialog or in Privacy settings. Switching it off pauses unapproved guest requests. Accepted conversations continue. Device, server and recipient limits apply.
 
 Guests do not set a PIN and have no recovery archive. Anyone who can use this browser profile can open its guest DMs. Clearing its storage, closing a private session or losing the device can permanently remove access. With passkey signup enabled, guests can explicitly transfer the inbox when creating a new account on the same browser. The old guest identity loses access. Choosing registration without transfer or signing in to an existing account leaves the inbox separate. Public-room transfers are selected separately.
 

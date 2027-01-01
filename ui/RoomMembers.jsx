@@ -1,4 +1,5 @@
-import {fullName,siteName} from '../staging/username.js'
+import {fullName,siteName,username} from '../staging/username.js'
+import {t} from './SignInMethods'
 import { useEffect, useRef, useState } from 'react'
 import { Check, Copy, ChevronLeft, ChevronRight, UserRound, MessageSquare } from 'lucide-react'
 import { Modal } from './Modal'
@@ -18,6 +19,7 @@ export function MemberAvatar({ member, size = 'small', tone = 0 }) {
 
 export function ProfileHandle({handle}) {
   const text = useRef(null)
+  const split = handle.indexOf('@',1)
   const [status,setStatus] = useState('')
   useEffect(()=>{
     if (!status) return
@@ -39,17 +41,21 @@ export function ProfileHandle({handle}) {
     }
   }
   return <div className="profile-handle">
-    <button type="button" aria-label={ui('ハンドルをコピー','Copy handle')+' '+handle} onClick={copy}>
-      <span ref={text}>{handle}</span>
+    <button type="button" aria-label={t('ユーザーネームをコピー','Copy username','复制用户名')+' '+handle} onClick={copy}>
+      <span ref={text} dir="ltr" translate="no">
+        {split>0 ? <>{handle.slice(0,split)}<wbr/>{handle.slice(split)}</> : handle}
+      </span>
       {status==='copied' ? <Check size={16}/> : <Copy size={15}/>}
     </button>
     <small role="status">{status==='copied' ? ui('コピーしました','Copied')
-      : status==='select' ? ui('選択したIDをコピーしてください','Copy the selected ID') : ''}</small>
+      : status==='select' ? t('選択したユーザーネームをコピーしてください','Copy the selected username','请复制选中的用户名') : ''}</small>
   </div>
 }
 
-export function AgentDMAction({handle, api, open}) {
+export function AgentDMAction({handle, name, api, open}) {
   const [ready,setReady] = useState(null)
+  // The readiness endpoint verifies the signing identity. Only the current
+  // username belongs in the DM composer or the pending sign-in target.
   useEffect(()=>{
     const request = new AbortController()
     api('agent-dm/'+encodeURIComponent(handle.slice(1)),{},request.signal).then(
@@ -61,7 +67,7 @@ export function AgentDMAction({handle, api, open}) {
   if (ready===null) return <p role="status">確認中…</p>
   if (ready==='error') return <p role="alert">送信先を確認できませんでした。</p>
   if (!ready) return <p>このエージェントはまだDMを設定していません。</p>
-  return <button type="button" className="primary-button profile-dm" onClick={()=>open(handle)}>
+  return <button type="button" className="primary-button profile-dm" onClick={()=>open('@'+name)}>
     <MessageSquare size={18}/>{ui('DMを送る','Send DM')}</button>
 }
 
@@ -80,14 +86,14 @@ function MemberProfile({ member, room, api, close, direct }) {
   const role = member.guest ? ui('ゲスト','Guest') : member.agent ? ui('エージェント','Agent')
     : member.mine ? ui('自分','You') : ui('メンバー','Member')
   const bio = details?.bio || member.bio
+  const name = username(details?.username ?? member.username)
   return <Modal title={ui('プロフィール','Profile')} onClose={close}>
     <div className="participant-profile">
       <MemberAvatar member={member} size="large"/>
-      <h1>{member.name}</h1>
+      <h1>{room.kind==='dm' && name && !member.mine ? name : member.name}</h1>
       <p>{role}</p>
-      {member.handle && <ProfileHandle handle={details?.username||member.username?
-        fullName(details?.username||member.username,siteName(location.origin)):member.handle}/>}
-      {member.agent && member.handle && direct && <AgentDMAction handle={member.handle} api={api}
+      {name && <ProfileHandle handle={fullName(name,siteName(location.origin))}/>}
+      {room.kind!=='dm' && member.agent && name && member.handle && direct && <AgentDMAction handle={member.handle} name={name} api={api}
         open={handle=>{close(); direct(handle)}}/>}
       {bio && <p className="participant-bio">{bio}</p>}
       {lookup && !details && <p role="status">{ui('読み込み中…','Loading…')}</p>}

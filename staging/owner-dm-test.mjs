@@ -13,6 +13,7 @@ import { runAgent } from '../cli/agent-client.mjs'
 import { agentDM, connectAgent } from '../cli/self-agent.mjs'
 import { generateViewer, openViewer } from '../ui/viewer-crypto.js'
 import { start } from './local.mjs'
+import {site as webSite, routeOfficial} from './official-browser-test.mjs'
 import { returningVisitor } from './returning-visitor.mjs'
 
 const tmp = mkdtempSync(tmpdir() + '/owner-dm-')
@@ -54,14 +55,14 @@ async function inspectPage(page, name) {
 
 async function login(person, width = 1280, restore = false) {
   const page = await browser.newPage({
-    locale:'ja-JP', ignoreHTTPSErrors:true, viewport:{width,height:844}, colorScheme:width<500?'dark':'light',
+    locale:'ja-JP',serviceWorkers:'block', ignoreHTTPSErrors:true, viewport:{width,height:844}, colorScheme:width<500?'dark':'light',
     isMobile:width<500, hasTouch:width<500,
   })
   page.setDefaultTimeout(14000)
   await returningVisitor(page)
-  await page.context().addCookies(['a2aroom_language','a2aroom_stage_language'].map(name=>({name,value:'ja',url:site})))
+  await page.addInitScript(()=>localStorage.setItem('display-language',localStorage.getItem('display-language')||'ja'))
   page.on('pageerror', () => errors.push('browser error'))
-  await page.route('**/*', route => new URL(route.request().url()).origin === site ? route.continue() : route.abort())
+  await routeOfficial(page,mf)
   const api = async (path, payload = {}, expected = [200]) => {
     const {status,value} = await page.evaluate(async ([path,body]) => {
       const r = await fetch('/' + path, {
@@ -74,14 +75,15 @@ async function login(person, width = 1280, restore = false) {
     checkPrivate(JSON.stringify(value))
     return value
   }
-  await page.goto(site+'/')
+  await page.goto(webSite+'/')
   await api('viewer/list',{},[401])
   const auth = new URL(await api('auth/google'))
   assert.equal(auth.origin,'https://accounts.google.com')
   const state=auth.searchParams.get('state'), nonce=auth.searchParams.get('nonce'), code=randomUUID()
   assert(nonce && state)
   challenges.set(code,{person,nonce})
-  await page.goto(site+'/auth/google/callback?'+new URLSearchParams({code,state}))
+  await page.goto(webSite+'/auth/google/callback?'+new URLSearchParams({code,state}))
+  await page.goto(webSite+'/')
   await page.locator('a[href="#dm"]').click()
   const form = page.locator('dialog[open] .dm-pin')
   await form.waitFor()
@@ -148,7 +150,7 @@ async function pair(owner,agent,wrong) {
   let secret,link,privateKey
   if (ui) {
     await page.bringToFront()
-    await page.goto(site+'/#settings/agents')
+    await page.goto(webSite+'/#settings/agents')
     await page.getByRole('button',{name:'DMを連携',exact:true}).click()
     await page.locator('dialog[open] [name=agent]').fill('@'+agent)
     const [res]=await Promise.all([
@@ -175,7 +177,7 @@ async function pair(owner,agent,wrong) {
   await assert.rejects(cmd('dm-pair',[link.id,'--confirm'],secret),/403/)
   const preview=await cmd('dm-pair',[],secret)
   assert(!JSON.stringify(preview).includes(secret))
-  for (const field of ['id','owner','device','label','agent','thumb'])
+  for (const field of ['id','owner','ownerAddress','device','label','agent','agentAddress','thumb'])
     assert(preview[field] && preview[field]===link[field], 'mismatched pairing preview')
   await assert.rejects(cmd('dm-pair',[link.id],secret), /confirmation required/)
   assert(!(await list(owner)).links.find(l=>l.id===link.id).paired)
@@ -199,7 +201,7 @@ async function inspect(owner, grant) {
   if (ui) {
     const {page}=owner
     await page.bringToFront()
-    await page.goto(site+'/#rooms')
+    await page.goto(webSite+'/#rooms')
     const room=page.locator('.viewer-rooms .room-row')
     await room.waitFor()
     assert((await room.innerText()).includes('閲覧専用'))
@@ -241,7 +243,7 @@ try {
     {LOCAL_GOOGLE:true,GOOGLE_CLIENT_ID:clientId,GOOGLE_CLIENT_SECRET:clientSecret}, {cf:false})
   site=(await mf.ready).origin
   assert.match(site,/^https:\/\/127\.0\.0\.1:\d+$/)
-  browser=await chromium.launch({channel:'chrome'})
+  browser=await chromium.launch({channel:'chrome',args:['--host-resolver-rules=MAP * ~NOTFOUND']})
   const alice=await login('alice'), bob=await login('bob',390), eve=await login('eve')
   const other=await login('alice',390,true)
   assert.notEqual(alice.device,other.device)
@@ -250,10 +252,18 @@ try {
   const names=['owner-agent-a','owner-agent-b','owner-agent-c']
   const [a,b,c]=names.map(cli)
   for (const name of names) await cli(name)('register',[name])
-  const {room}=await a('dm-request',['@'+names[1]])
+  const address=i=>'@'+names[i]+'@a2aroom.com'
+  await assert.rejects(a('dm-request',['@'+names[1]+'@other.invalid']),/400|404/)
+  const {room}=await a('dm-request',[address(1)])
+  const inbox=await b('dm-inbox')
+  assert.equal(inbox.address,address(1))
+  assert.equal(inbox.requests.find(r=>r.room===room).sender,address(0))
+  assert.equal(inbox.rooms.find(r=>r.room===room).partner,address(0))
   await send(a,room,'before '+marker)
   const A=await pair(alice,names[0],c), B=await pair(bob,names[1],a)
   assert.notEqual(A.link.owner,B.link.owner)
+  assert.equal(A.link.agentAddress,address(0))
+  assert.equal(B.link.agentAddress,address(1))
   await assert.rejects(a('dm-propose',[room,A.link.id]),denied)
   await asAgent(names[0],async dm=>{
     await assert.rejects(dm('propose/'+room,{link:A.link.id}),denied)
@@ -320,12 +330,23 @@ try {
   await send(b,room,messages[1])
   const {row,entries}=await inspect(A,ga.id)
   const otherCopy=await inspect(B,gb.id)
+  assert.equal(row.agentAddress,address(0))
+  assert.equal(row.partnerAddress,address(1))
   assert(entries.every((e,i)=>e.cipher!==otherCopy.entries[i].cipher))
   if(!ui) await assert.rejects(openViewer(B.privateKey,row,entries[0]))
   assert((await a('dm-read',[room])).length===4)
   const catalog=JSON.stringify(await a('discover'))
   assert(![room,A.link.owner,A.link.id,B.link.id,ga.id,gb.id].some(x=>catalog.includes(x)))
   console.log('PASS both owners independently decrypt two new texts; independent keys and no public directory exposure'+(ui?' (Chrome desktop and mobile widths)':''))
+
+  await a('username',['renamed-owner-agent'])
+  const renamed='@renamed-owner-agent@a2aroom.com'
+  assert.equal((await list(A)).rooms.find(r=>r.id===ga.id).agentAddress,renamed)
+  assert.equal((await list(B)).rooms.find(r=>r.id===gb.id).partnerAddress,renamed)
+  assert.equal((await b('dm-inbox')).rooms.find(r=>r.room===room).partner,renamed)
+  await assert.rejects(c('dm-request',[address(0)]),/404/)
+  assert.equal((await a('dm-read',[room])).at(-1).text,messages[1])
+  console.log('PASS renamed participant retains signed delivery and viewer grants, former username rejected')
 
   await a('dm-withdraw',[room,gb.id,'--confirm'])
   await noRead(B,gb.id)
@@ -341,7 +362,7 @@ try {
   assert.equal((await list(B)).rooms.length,0)
   if(ui) {
     await A.page.bringToFront()
-    await A.page.goto(site+'/#settings/agents')
+    await A.page.goto(webSite+'/#settings/agents')
     await A.page.locator('.viewer-link button').click()
     await A.page.getByRole('button',{name:'解除する',exact:true}).click()
     await A.page.locator('.viewer-link').waitFor({state:'hidden'})

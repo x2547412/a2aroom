@@ -1,6 +1,8 @@
 // Local transport for ui/private.js. The browser uses the existing OpenMLS
 // client, single-use KeyPackages and Welcome handshake from staging/direct.js.
 // This module has no network client, public-directory adapter or decryption key.
+import {localName,fullName} from '../staging/username.js'
+import {webName} from './web-names.mjs'
 import {externalJoin} from '../staging/device-link.js'
 import {privateGroups} from './web-groups.mjs'
 import {createHash,randomBytes,randomUUID} from 'node:crypto'
@@ -111,6 +113,10 @@ export function openWebDM(db,origin,allowCreate=false,browserGuestDM=false) {
   const run=(q,...p)=>db.prepare(q).run(...p)
   const one=(q,...p)=>db.prepare(q).get(...p)
   const all=(q,...p)=>db.prepare(q).all(...p)
+  const domain=new URL(origin).host
+  // Reuse the existing namespace even for older contacts without an assigned
+  // name. The authenticated home transaction lazily fills only missing names.
+  const address=(id,name)=>fullName(name || webName(db,id),domain)
   const pair=(a,b)=>[a,b].sort().join(':')
   const acceptsGuests=account=>browserGuestDM && !!one('SELECT 1 FROM web_dm_guest_optin WHERE account=?',account)
   const paused=r=>r.waiting && one('SELECT 1 FROM web_dm_guest_requests WHERE room=?',r.id) && !acceptsGuests(r.recipient)
@@ -215,8 +221,11 @@ export function openWebDM(db,origin,allowCreate=false,browserGuestDM=false) {
       path.startsWith('read/') || path.startsWith('post/') || path==='block' || path==='unblock'))
     const enabled=profile.state==='ready'
     function settings(){
-      const denied=all('SELECT c.handle FROM web_dm_blocks b JOIN web_dm_contacts c ON c.account=b.other WHERE b.account=?',account)
-      return {me:leaf,enabled,dmHandle:profile.handle,blocked:denied.map(r=>r.handle),
+      const denied=all(`SELECT c.handle,c.account,n.name FROM web_dm_blocks b
+        JOIN web_dm_contacts c ON c.account=b.other LEFT JOIN web_names n ON n.account=c.account
+        WHERE b.account=? AND c.origin=?`,account,origin)
+      return {me:leaf,enabled,dmHandle:profile.handle,address:address(account),blocked:denied.map(r=>r.handle),
+        blockedAddresses:Object.fromEntries(denied.map(r=>[r.handle,address(r.account,r.name)])),
         ...(browserGuestDM && {guestDMs:acceptsGuests(account)})}
     }
     if(path==='settings'){
@@ -232,17 +241,17 @@ export function openWebDM(db,origin,allowCreate=false,browserGuestDM=false) {
       const remaining=poolSize-one('SELECT count(*) AS n FROM web_dm_keys WHERE leaf=? AND package IS NOT NULL',leaf).n
       if(path==='home'){
         fields(body,'')
-        const rows=all(`SELECT r.*,c.handle,a.kind AS partner_kind,
+        const rows=all(`SELECT r.*,c.handle,c.account,n.name,a.kind AS partner_kind,
           (SELECT count(*) FROM web_dm_events e WHERE e.room=r.id AND json_extract(e.event,'$.reaction')=1) AS controls
           FROM web_dm_rooms r JOIN web_dm_contacts c
           ON c.account=CASE WHEN r.owner=? THEN r.recipient ELSE r.initiator END
-          JOIN accounts a ON a.id=c.account
-          WHERE r.closed=0 AND (r.owner=? OR (r.target=? AND r.seq>0))
-          ORDER BY r.updated DESC`,leaf,leaf,leaf).filter(r=>!paused(r)).map(r=>({...r,linked:links(r.id)}))
+          JOIN accounts a ON a.id=c.account LEFT JOIN web_names n ON n.account=c.account
+          WHERE c.origin=? AND r.closed=0 AND (r.owner=? OR (r.target=? AND r.seq>0))
+          ORDER BY r.updated DESC`,leaf,origin,leaf,leaf).filter(r=>!paused(r)).map(r=>({...r,linked:links(r.id)}))
           .filter(r=>!linked || r.linked.some(e=>e.device===linked && e.author===leaf)).map(r=>({
             ...(r.linked.length && {links:r.linked.map(({device,author,sequence})=>({device,author,sequence}))}),
             id:r.id,kind:'dm',guestDM:false,connected:true,owner:r.owner===leaf,self:leaf,
-            partnerGuest:r.partner_kind==='browser-dm',
+            partnerGuest:r.partner_kind==='browser-dm',partnerAddress:address(r.account,r.name),
             partner:r.handle,members:r.seq?[r.owner,r.target]:[r.owner],target:r.target,
             pending:!r.seq?[r.target]:[],intro:{id:r.group_id,waiting:!!r.waiting},
             last:Math.max(0,r.seq-1),messageCount:Math.max(0,r.seq-1-r.controls-r.linked.length),timelineVersion:r.seq,lastPostAt:r.seq>1?r.updated:null,
@@ -280,8 +289,16 @@ export function openWebDM(db,origin,allowCreate=false,browserGuestDM=false) {
     if(path.startsWith('group/'))return group(account,leaf,path.slice(6),body,allowCreate)
     if(['create','block','unblock'].includes(path)){
       fields(body,path==='create'?(body?.kind==='dm'?'intro,kind,partner':'intro,partner'):'partner')
-      check(identifier(body.partner),400)
-      const contact=one('SELECT account,kind FROM web_dm_contacts JOIN accounts ON id=account WHERE origin=? AND handle=?',origin,body.partner)
+      // Resolve a current local name inside the same write transaction that
+      // reserves the recipient's KeyPackage. Never treat a domain as a route.
+      // Older clients and block actions use the immutable contact reference.
+      const legacy=identifier(body.partner)
+      const name=!legacy && path==='create' && localName(body.partner,domain)
+      check(name || legacy,400)
+      const contact=legacy
+        ? one('SELECT account,kind FROM web_dm_contacts JOIN accounts ON id=account WHERE origin=? AND handle=?',origin,body.partner)
+        : one(`SELECT c.account,a.kind FROM web_dm_contacts c JOIN accounts a ON a.id=c.account
+          JOIN web_names n ON n.account=c.account WHERE c.origin=? AND n.name=?`,origin,name)
       check(contact && contact.account!==account,404)
       const other=contact.account, key=pair(account,other)
       if(path==='block') {

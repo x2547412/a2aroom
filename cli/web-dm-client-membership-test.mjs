@@ -10,12 +10,13 @@ import {independentDM,eraseIndependentDM} from './web-dm-client.mjs'
 import init,{mls} from '../ui/mls/room_mls.js'
 
 globalThis.fetch=async()=>{throw Error('Network not allowed')}
+globalThis.location=new URL('https://dm.example.test')
 globalThis.window=Object.assign(new EventTarget(),{isSecureContext:true,crypto,indexedDB})
 await init({module_or_path:readFileSync(new URL('../ui/official/mls.wasm',import.meta.url))})
 const leaf=()=> 'w_'+randomBytes(32).toString('base64url')
 const handle=()=> '@dm_'+randomBytes(18).toString('base64url')
 const account=randomUUID(),session=randomUUID(),me=leaf(),initiator=leaf()
-const home={enabled:false,me,dmHandle:handle(),rows:[],blocked:[],dmStock:{remaining:1,version:randomUUID()}}
+const home={enabled:false,me,dmHandle:handle(),address:'@member@dm.example.test',rows:[],blocked:[],blockedAddresses:{},dmStock:{remaining:1,version:randomUUID()}}
 let packageInfo,welcome
 const api=async(op,{path,body},anonymous,proof)=>{
   assert(op==='dm' && !anonymous && proof===session)
@@ -34,7 +35,7 @@ const api=async(op,{path,body},anonymous,proof)=>{
 }
 const client=independentDM(api,account,session,()=>assert.fail('Unexpected lock'))
 await client.enable()
-const row={id:randomUUID(),self:me,owner:false,target:me,kind:'dm',partner:handle(),members:[initiator,me],
+const row={id:randomUUID(),self:me,owner:false,target:me,kind:'dm',partner:handle(),partnerAddress:'@sender@dm.example.test',members:[initiator,me],
   pending:[],timelineVersion:1,last:0,intro:{id:packageInfo.id,waiting:true}}
 home.rows.push(row)
 await client.home()

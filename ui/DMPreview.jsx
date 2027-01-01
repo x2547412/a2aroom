@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { privateRoom } from './private'
 import { excerpt, privateHistory } from './ChatResponses'
 import { ui } from './language'
+import { usernameLabel } from './Username'
 
 // The list never receives plaintext from the server. Resolve only rows
 // entering the viewport, using the same device key and lock as the thread.
@@ -43,10 +44,10 @@ export function DMPreview({ api, room, me, storage, blocked }) {
 }
 
 // The same identity, status, timestamp and decrypted preview for both inboxes.
-export function dmRow(room, {api,me,blocked,storage,partner}) {
+export function dmRow(room, {api,me,blocked,storage}) {
   const prefix=room.partnerGuest || (room.guestDM && !room.agentHandle) ? ui('DM · ゲスト ','DM · Guest ') : ui('DM · ','DM · ')
   return {
-    name:prefix+partner,
+    name:prefix+usernameLabel(room.partnerAddress),
     label:room.closed ? '終了' : room.intro?.waiting ?
       (room.owner ? '承認待ち' : 'メッセージリクエスト') : ui('DM · E2EE','DM · E2EE'),
     preview:<DMPreview key={me+':'+room.id} {...{api,me,blocked,storage,room}}/>,

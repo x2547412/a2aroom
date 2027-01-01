@@ -1,4 +1,4 @@
-import { privateRoom, beginDM } from './private'
+import { privateRoom, beginNamedDM } from './private'
 
 // A prepublished key establishes encryption only. Consent remains a
 // separate recipient action. Older devices still send a key on acceptance.
@@ -25,9 +25,9 @@ export function ProfileDM({ Thread, api, me, target, draft, setDraft, back, open
     hint: <>承認前に暗号化したメッセージを5通まで送れます。</>,
     async firstDM(post) {
       const body = { kind: 'dm', partner: target }
-      const id = await beginDM(api, me, body)
+      const {id,partner} = await beginNamedDM(api, me, body)
       const room = (await api('home')).rows.find((r) => r.id === id)
-      if (!room || room.closed) throw Error('403')
+      if (!room || room.closed || room.partner !== partner || room.partnerAddress !== target) throw Error('403')
       // Legacy recipients first need to supply a key. Keep the unsent
       // text in memory, never send it automatically after acceptance.
       const ready = room.members.length === 2

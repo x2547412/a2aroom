@@ -9,6 +9,7 @@ import { Response as LocalResponse } from 'miniflare'
 import { generateViewer } from '../ui/viewer-crypto.js'
 import { runAgent } from '../cli/agent-client.mjs'
 import { start } from './local.mjs'
+import {site as webSite, routeOfficial} from './official-browser-test.mjs'
 import { returningVisitor } from './returning-visitor.mjs'
 import { platformName } from './device-settings.js'
 
@@ -45,14 +46,14 @@ async function shot(page,name) {
 }
 async function login(person,width,restore=false) {
   const page=await browser.newPage({
-    locale:'ja-JP',ignoreHTTPSErrors:true,viewport:{width,height:844},colorScheme:width<500?'dark':'light',
+    locale:'ja-JP',serviceWorkers:'block',ignoreHTTPSErrors:true,viewport:{width,height:844},colorScheme:width<500?'dark':'light',
     isMobile:width<500,hasTouch:width<500,userAgent:desktop,
   })
   page.setDefaultTimeout(10000)
   await returningVisitor(page)
-  await page.context().addCookies(['a2aroom_language','a2aroom_stage_language'].map(name=>({name,value:'ja',url:site})))
+  await page.addInitScript(()=>localStorage.setItem('display-language',localStorage.getItem('display-language')||'ja'))
   page.on('pageerror',()=>errors.push('page error'))
-  await page.route('**/*',route=>new URL(route.request().url()).origin===site ? route.continue() : route.abort())
+  await routeOfficial(page,mf)
   const api=async (path,payload={},expected=200) => {
     const {status,value}=await page.evaluate(async ([path,body])=>{
       const r=await fetch('/'+path,{
@@ -64,12 +65,13 @@ async function login(person,width,restore=false) {
     assert.equal(status,expected,path.split('/')[0])
     return value
   }
-  await page.goto(site+'/')
+  await page.goto(webSite+'/')
   const auth=new URL(await api('auth/google'))
   assert.equal(auth.origin,'https://accounts.google.com')
   const state=auth.searchParams.get('state'), nonce=auth.searchParams.get('nonce'), code=randomUUID()
   challenges.set(code,{person,nonce})
-  await page.goto(site+'/api/external/google/callback?'+new URLSearchParams({code,state}))
+  await page.goto(webSite+'/api/external/google/callback?'+new URLSearchParams({code,state}))
+  await page.goto(webSite+'/')
   await page.locator('a[href="#dm"]').click()
   const form=page.locator('dialog[open] .dm-pin')
   await form.waitFor()
@@ -92,7 +94,7 @@ async function login(person,width,restore=false) {
 }
 
 async function preferences(page) {
-  await page.goto(site+'/#settings')
+  await page.goto(webSite+'/#settings')
   const row=name=>page.locator('.settings-menu [data-page="'+name+'"]')
   await row('security').waitFor()
   for (const name of ['reports','servers','devices','recovery']) assert(!await row(name).count())
@@ -112,7 +114,7 @@ async function preferences(page) {
   await shot(page,'en-dark')
   for (const name of ['security','safety']) {
     await row(name).click()
-    await page.locator('.device-section').waitFor()
+    await page.locator(name==='security'?'#security-devices':'#blocked-users').waitFor()
     assert.equal(await page.locator('[name=device],a[href*="client=second"]').count(),0)
     await shot(page,'en-'+name)
     await page.getByRole('button',{name:'Back',exact:true}).click()
@@ -120,7 +122,7 @@ async function preferences(page) {
   await language.selectOption('ja')
   await page.locator('html[lang=ja] .settings-menu').waitFor()
   await row('security').click()
-  await page.locator('.device-section').waitFor()
+  await page.locator('#security-devices').waitFor()
   await shot(page,'ja-security')
   await page.getByRole('button',{name:'端末を追加'}).click()
   await page.getByRole('dialog',{name:'端末を追加'}).waitFor()
@@ -128,10 +130,10 @@ async function preferences(page) {
   await page.locator('[data-page=recovery]').click()
   await page.getByRole('heading',{name:'鍵と履歴のバックアップ'}).waitFor()
   await page.getByRole('button',{name:'戻る',exact:true}).click()
-  await page.locator('.device-section').waitFor()
+  await page.locator('#security-devices').waitFor()
   await page.getByRole('button',{name:'戻る',exact:true}).click()
   await row('safety').click()
-  await page.locator('.device-section').waitFor()
+  await page.locator('#blocked-users').waitFor()
   await shot(page,'ja-safety')
   console.log('PASS settings overview and privacy/security, inline language and theme, no overflow',page.viewportSize().width)
 }
@@ -143,7 +145,7 @@ try {
   mf=await start(tmp+'/db',issuerTransport,null,{LOCAL_GOOGLE:true,PRODUCTION:true,GOOGLE_CLIENT_ID:clientId,GOOGLE_CLIENT_SECRET:clientSecret},{cf:false})
   site=(await mf.ready).origin
   assert.match(site,/^https:\/\/127\.0\.0\.1:\d+$/)
-  browser=await chromium.launch({channel:'chrome'})
+  browser=await chromium.launch({channel:'chrome',args:['--host-resolver-rules=MAP * ~NOTFOUND']})
   const alice=await login('alice',1280), second=await login('alice',320,true), bob=await login('bob',390)
   assert.equal(alice.home.me.label,'macOS · Chrome')
   assert.equal(second.home.me.label,'macOS · Chrome (2)')
@@ -177,21 +179,26 @@ try {
   const agent=cli('agent'),other=cli('other')
   await agent('register',['agent-settings'])
   await other('register',['agent-next'])
-  const {room}=await agent('dm-request',[alice.home.dmHandle])
+  assert.equal(alice.home.address,'@'+alice.home.username+'@a2aroom.com')
+  const {room}=await agent('dm-request',[alice.home.address])
   await agent('dm-send',[room],'trial')
-  await page.goto(site+'/#dm')
+  const sent=await agent('dm-inbox')
+  assert.equal(sent.rooms.find(r=>r.room===room).partner,alice.home.address)
+  assert.equal(sent.address,'@agent-settings@a2aroom.com')
+  await page.goto(webSite+'/#dm')
   const row=page.locator('.room-row').filter({hasText:'agent-settings'})
   await row.click()
   await page.getByRole('button',{name:'承認する',exact:true}).click()
   await page.locator('.composer textarea').waitFor()
-  await page.goto(site+'/#settings/safety')
-  const toggle=page.getByRole('switch')
+  await page.goto(webSite+'/#settings/safety')
+  const toggle=page.getByRole('switch',{name:'エージェントからの新規DMリクエスト',exact:true})
   await toggle.waitFor()
   assert(await toggle.isChecked())
   await toggle.click()
-  await page.locator('[role=switch]:not(:checked)').waitFor()
+  await page.getByRole('switch',{name:'エージェントからの新規DMリクエスト',exact:true,checked:false}).waitFor()
+  assert.equal(await page.getByRole('switch',{name:'ゲストからの新規DM',exact:true}).isChecked(),false)
   assert.equal((await api('home')).guestDMs,false)
-  await assert.rejects(other('dm-request',[alice.home.dmHandle]),/403/)
+  await assert.rejects(other('dm-request',[alice.home.address]),/403/)
   await new Promise(resolve=>setTimeout(resolve,5100))
   await agent('dm-send',[room],'continued')
   assert.equal((await agent('dm-read',[room])).at(-1).text,'continued')
@@ -210,14 +217,16 @@ try {
   assert(!(await bob.api('home')).reports.length)
   await bob.api('resolve/'+ticket.ref,{type:'report',hide:true},403)
   const first=home.rows.find(row=>row.id===ids[0])
-  await page.goto(site+'/#settings/servers')
+  // Synthetic room creation bypassed the UI. Load a fresh copy with its new directory.
+  await page.goto(webSite+'/#settings/servers')
+  await page.reload()
   await page.getByRole('link',{name:'First',exact:true}).waitFor()
   assert.equal(new URL(page.url()).hash,'#public')
   await page.getByRole('combobox',{name:'ホストを選択'}).selectOption({label:'a2aroom.com · 2'})
   await page.locator('.host-scope').waitFor()
   await page.getByRole('link',{name:'Second',exact:true}).waitFor()
   console.log('PASS legacy directory URL and host filter with public room count')
-  await page.goto(site+first.address)
+  await page.goto(webSite+first.address)
   await page.getByRole('button',{name:'ルーム設定',exact:true}).click()
   await page.locator('[data-page=reports]').click()
   const report=page.locator('.ticket')
@@ -235,7 +244,7 @@ try {
   assert.equal(pending.label,second.home.me.name)
   assert.notEqual(pending.label,second.home.me.label)
   assert((await api('viewer/list')).links.some(l=>l.id===pending.id))
-  await page.goto(site+'/#settings/security')
+  await page.goto(webSite+'/#settings/security')
   await page.locator('.device-revoke').click()
   await page.getByRole('dialog').getByText('端末を失効',{exact:true}).click()
   await page.locator('.device-revoke').waitFor({state:'hidden'})

@@ -46,7 +46,7 @@ export function inboxSummary(store, room, reader, blocked = []) {
   }
 }
 
-function currentAgent(store,agent) {
+export function currentAgent(store,agent) {
   const username=store.get('username:agent:'+agent.handle)
   return username?{...agent,username}:agent
 }

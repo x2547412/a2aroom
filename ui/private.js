@@ -191,13 +191,26 @@ export async function replenishDM(api, me, home, storage = {}) {
 }
 
 export async function beginDM(api, me, body, storage = {}) {
+  return (await createDM(api, me, body, storage, false)).id
+}
+
+// Only the server can resolve a username. Confirm the requested local address
+// before sending a Welcome, then bind subsequent sends to the immutable partner.
+export async function beginNamedDM(api, me, body, storage = {}) {
+  if (typeof body.partner !== 'string' || !body.partner) throw Error('400')
+  return (await createDM(api, me, body, storage, true)).room
+}
+
+async function createDM(api, me, body, storage, named) {
   await prepareDMKey()
   const id = await api('create', { ...body, intro: true })
   const room = (await api('home')).rows.find((r) => r.id === id)
+  if (named && (room?.kind !== 'dm' || room.closed || !room.partner || room.partnerAddress !== body.partner))
+    throw Error('403')
   if (room?.intro && room.pending.length)
     await privateRoom(api, me, room, 'approve', { device: room.target, automatic: true }, storage)
   else if (room && !room.guestDM && !room.intro) await privateRoom(api, me, room, 'sync', {}, storage)
-  return id
+  return { id, room }
 }
 
 // Serialize ratchet updates across tabs. Persist both the advanced snapshot and

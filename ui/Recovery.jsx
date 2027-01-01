@@ -111,7 +111,7 @@ export function Recovery({ api, me, rows, archives, author, reload, openDM, open
         history.records.map((r, i) => (
           <section className="detail-section" key={i}>
             <strong style={{ overflowWrap: 'anywhere' }}>
-              {rows.find((room) => room.id === r.id)?.name || r.name}
+              {rows.find((room) => room.id === r.id)?.name || (r.kind==='dm' ? 'DM' : r.name)}
             </strong>
             {r.active && (
               <GlassButton className="outline-button" onClick={() => openDM(r.id)}>

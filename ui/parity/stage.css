@@ -431,15 +431,6 @@
 .guest-transfer small { color: var(--secondary); line-height: 1.5; font-size: 13px; }
 .guest-transfer strong { font-size: 15px; }
 
-.dm-identity { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; color: var(--secondary); font-size: 14px; }
-.conversation-create .dm-identity .text-button {
-  max-width: 100%;
-  padding-inline: 0;
-  overflow-wrap: anywhere;
-  text-align: start;
-  color: var(--accent);
-}
-.stage-form #dm-help { margin-top: -10px; }
 .dm-invite { padding: 12px 0; border-bottom: 1px solid var(--line); }
 .dm-invite > :last-child { flex: none; }
 

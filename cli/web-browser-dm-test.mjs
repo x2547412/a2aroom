@@ -59,6 +59,9 @@ async function enable(x){
   assert.equal(home.guestDMs,false)
   x.me=home.me
   x.handle=home.dmHandle
+  x.address=home.address
+  assert.match(x.address,/^@user-[a-f0-9]{16}@/)
+  assert.equal(x.address.split('@')[2],new URL(A.origin).host)
   await replenishDM(x.api,x.me,home,x.storage)
   assert.equal((await x.home()).enabled,true)
   return x
@@ -66,7 +69,7 @@ async function enable(x){
 const row=async(x,id)=>(await x.home()).rows.find(r=>r.id===id)
 const preview=async(x,id)=>privateRoom(x.api,x.me,await row(x,id),'preview',{},x.storage)
 const post=async(x,id,Text)=>privateRoom(x.api,x.me,await row(x,id),'post',{ID:randomUUID(),Text},x.storage)
-const begin=(x,y)=>beginDM(x.api,x.me,{kind:'dm',partner:y.handle},x.storage)
+const begin=(x,y)=>beginDM(x.api,x.me,{kind:'dm',partner:y.address},x.storage)
 const read=async(x,id)=>x.api('read/'+id,{after:0})
 
 async function virtualPasskey(){
@@ -145,10 +148,13 @@ try {
     await denied(a.api(op),403)
   console.log('PASS independent guest DM opt-in, device/origin binding, replay rejection and scope')
 
+  await denied(begin(a,{address:b.address.replace(new URL(A.origin).host,new URL(B.origin).host)}),400)
   await denied(begin(a,b),404)
   assert(await b.policy(true))
   const id=await begin(a,b),message='secret-'+randomUUID()
   assert((await row(b,id)).partnerGuest)
+  assert.equal((await row(b,id)).partnerAddress,a.address)
+  assert.equal((await row(a,id)).partnerAddress,b.address)
   assert((await row(b,id)).intro.waiting)
   await post(a,id,message)
   assert.equal((await preview(b,id))[0].text,message)
@@ -185,7 +191,7 @@ try {
   }finally{db.close()}
   for(const name of ['A','B']){
     const list=JSON.stringify((await f.inspect(name)).data)
-    for(const value of [a.handle,b.handle,a.id,b.id,a.me,b.me,id,message])assert(!list.includes(value))
+    for(const value of [a.handle,b.handle,a.address,b.address,a.id,b.id,a.me,b.me,id,message])assert(!list.includes(value))
   }
   assert(!readFileSync(file).includes(Buffer.from(message)))
   console.log('PASS OpenMLS, 5 pre-consent messages, opt-out, reporting, no plaintext or public metadata')
@@ -215,6 +221,8 @@ try {
   assert(!(await row(b,id)).partnerGuest)
   assert.equal((await a.home()).me,a.me)
   assert.equal((await a.home()).dmHandle,a.handle)
+  assert.equal((await a.home()).address,a.address)
+  assert.equal((await row(b,id)).partnerAddress,a.address)
   await denied(read(a,id),403)
   await denied(a.api('create',{partner:c.handle,intro:true}),403)
   const setup=await a.vault({action:'status'})
@@ -229,7 +237,7 @@ try {
   await denied(a.home(),403)
   await denied(read(a,id),403)
   const settings=await a.api('settings')
-  assert.deepEqual(Object.keys(settings).sort(),['blocked','dmHandle','enabled','guestDMs','me'])
+  assert.deepEqual(Object.keys(settings).sort(),['address','blocked','blockedAddresses','dmHandle','enabled','guestDMs','me'])
   const locked=await a.vault({action:'status'})
   assert.equal(locked.unlocked,false)
   const scope={owner:locked.owner,previous:locked.generation}
@@ -239,6 +247,9 @@ try {
   await post(a,id,'after unlock')
   assert.equal((await preview(b,id)).at(-1).text,'after unlock')
   assert(await b.api('block',{partner:a.handle}))
+  assert.equal((await b.home()).blockedAddresses[a.handle],a.address)
+  sameStatus(await a.request('username',{username:'registered-after-guest'},a.session,a.cookie),200,'rename')
+  assert.equal((await b.home()).blockedAddresses[a.handle],'@registered-after-guest@'+new URL(A.origin).host)
   await denied(read(a,id),404)
   await denied(begin(a,b),404)
   assert(await b.api('unblock',{partner:a.handle}))

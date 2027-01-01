@@ -253,7 +253,7 @@ export async function startWeb({root,h,cfg,domains}) {
       const {events,last}=await dispatch(row,'messages',{after})
       return send({last,events:events.map(event=>{
         const {sequence,guestName,text,postedAt}=event
-        return {sequence,guestName,postedAt,...publicFields(event),
+        return {sequence,guestName,postedAt,...publicFields(event,row.source==='official'),
           ...(event.deleted ? {text:''} : text?.startsWith('[添付]') ? {attachment:true,text:''} : {text})}
       })})
     }
@@ -358,6 +358,7 @@ export async function startWeb({root,h,cfg,domains}) {
     }
     if(path==='/api/vault')return send(vault.request({token,device,body}))
     if(path==='/api/dm'){
+      if(body.path==='create')check(auth.allowDMInvite(account.id),429)
       // Recheck the vault grant in the same SQLite transaction as the DM.
       // Group membership is separate. Restore paths check an archive proof.
       const authorized=()=>{

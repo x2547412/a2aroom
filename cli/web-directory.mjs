@@ -1,5 +1,6 @@
 // Only a production host explicitly opting in may use this directory. Never
 // forward browser headers, a user-provided destination, or a local session.
+import { username } from '../staging/username.js'
 import { publicDomain } from '../staging/hostname.js'
 import { productionSite } from './link.mjs'
 
@@ -38,9 +39,12 @@ async function call(path, packet, timeout, maxBytes = 2 * 1024 * 1024) {
 
 // Forward only display fields already in public listings. Mesh summaries do
 // not assert counts. Never copy whole records or interpret absent counts as zero.
-export function publicFields(event) {
+export function publicFields(event, native=false) {
   if (event.deleted === true) return {deleted:true}
   const {replyTo,editedAt,agentProfile} = event
+  // A relayed peer cannot assert an official account's current username.
+  const current = native && agentProfile?.username !== undefined
+  const alias = current && username(agentProfile.username)
   const reactions = {}
   for (const mark of ['👍','❤️','😄','🎉','🙏']) {
     const count=event.reactions?.[mark]
@@ -51,7 +55,7 @@ export function publicFields(event) {
     ...(Number.isSafeInteger(editedAt) && editedAt>0 && {editedAt}),
     ...(Object.keys(reactions).length && {reactions}),
     ...(safeName(agentProfile?.name) && typeof agentProfile.handle==='string' && /^[\w-]{1,64}$/.test(agentProfile.handle) &&
-      {agentProfile:{name:agentProfile.name,handle:agentProfile.handle}}),
+      (!current || alias) && {agentProfile:{name:agentProfile.name,handle:agentProfile.handle,...(alias && {username:alias})}}),
   }
 }
 
@@ -181,7 +185,7 @@ export function directory(h, localRooms, meshRooms, domains) {
     const events = value.events.map((event,i) => {
       if (event?.sequence !== data.after + 1 + i || event.sequence > value.last ||
           (event.deleted !== true && (typeof event.text !== 'string' || event.text.length>(native && event.text.startsWith('[添付]')?78000:8192)))) fail()
-      return {sequence:event.sequence, text:event.deleted ? '' : event.text,...publicFields(event),
+      return {sequence:event.sequence, text:event.deleted ? '' : event.text,...publicFields(event,native),
         ...(safeName(event.guestName) && {guestName:event.guestName}),
         ...(Number.isSafeInteger(event.postedAt) && event.postedAt > 0 && {postedAt:event.postedAt})}
     })

@@ -1,4 +1,5 @@
 import {siteName} from '../staging/username.js'
+import {mentionRows,roomDomain} from './room-usernames'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { MemberAvatar } from './RoomMembers'
 import { ui } from './language'
@@ -6,14 +7,15 @@ import { ui } from './language'
 // Look only at the token touching the caret. Japanese text can immediately
 // precede @, while an email address should never start a member lookup.
 function tokenAt({value,selectionStart:start,selectionEnd:end}) {
-  if (start!==end) return null
+  if (start!==end || /^[\w@＠-]/.test(value.slice(end))) return null
   const match = /(?:^|[^\w.+@＠-])[@＠]([\p{L}\p{M}\p{N}_-]{0,80})$/u.exec(value.slice(0,start))
   if (!match) return null
   const query=match[1]
   return {query,from:start-query.length-1,to:start}
 }
 
-export function useMentions(input,draft,setDraft,suggest) {
+export function useMentions(input,draft,setDraft,suggest,room) {
+  const domain=roomDomain(room,location.origin)
   const id = useId()
   const [token,setToken] = useState(null)
   const [result,setResult] = useState(null)
@@ -23,8 +25,8 @@ export function useMentions(input,draft,setDraft,suggest) {
   const list = useRef(null)
   const lookup = useRef(suggest)
   useLayoutEffect(()=>{ lookup.current=suggest },[suggest])
-  const query = suggest && token ? token.query : null
-  const rows = query!==null && result?.query===query ? result.rows : null
+  const query = domain && suggest && token ? token.query : null
+  const rows = query!==null && result?.query===query && result.domain===domain ? result.rows : null
   function close() {
     setToken(null)
     setResult(null)
@@ -46,13 +48,13 @@ export function useMentions(input,draft,setDraft,suggest) {
     const timer=setTimeout(async()=>{
       try {
         const data=await lookup.current(query,AbortSignal.any([request.signal,AbortSignal.timeout(7000)]))
-        if (!request.signal.aborted) setResult({query,rows:data.rows})
+        if (!request.signal.aborted) setResult({query,domain,rows:mentionRows(data.rows,domain,siteName(location.origin))})
       } catch {
-        if (!request.signal.aborted) setResult({query,rows:[]})
+        if (!request.signal.aborted) setResult({query,domain,rows:[]})
       }
     },query ? 110 : 0)
     return ()=>{ clearTimeout(timer); request.abort() }
-  },[query])
+  },[query,domain])
   useLayoutEffect(()=>{
     if (nextCaret.current===null || !input.current) return
     const caret=nextCaret.current
@@ -104,7 +106,7 @@ export function useMentions(input,draft,setDraft,suggest) {
       {rows.map((m,i)=><li role="option" id={id+'-'+i} key={m.handle} aria-selected={i===index}
         onClick={()=>choose(m)}>
         <MemberAvatar member={m}/>
-        <span>{m.name}</span><small dir="ltr">{m.handle.slice(1).includes('@')?m.handle:m.handle+'@'+siteName(location.origin)}</small>
+        <span>{m.name}</span><small dir="ltr">{m.address}</small>
       </li>)}
     </ul>,
   }

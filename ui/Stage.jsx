@@ -1,6 +1,9 @@
 import {BrowserDM} from './IndependentDM'
 import {DMReport,DMBlock} from './DMSafety'
-import {Username} from './Username'
+import {Username, RecipientField, usernameLabel} from './Username'
+import {dmAddress} from './dm-address'
+import {agentName} from './room-usernames'
+import {addressed,localName,siteName} from '../staging/username.js'
 import {SignInMethods,t as authText} from './SignInMethods'
 import { InvitationDialog, PrivateThread, CreatePrivate } from './IndependentGroups'
 import { RoomKind, InvitationFields } from './ConversationFields'
@@ -58,7 +61,10 @@ import { ArrowRight, BookOpen, ChevronRight } from 'lucide-react'
 import { Recovery, DMPin } from './Recovery'
 import { hasBackupKey, refreshArchive, syncLinkedDMs } from './backup'
 import { Shield, Palette, LockKeyhole } from 'lucide-react'
-import { privateRoom, beginDM } from './private'
+import { privateRoom, beginNamedDM } from './private'
+
+const domain=siteName(location.origin)
+const unavailableDM=authText('この相手にはDMを送れません。ユーザーネームをご確認ください。','Cannot send a DM to this person. Check the username.','无法给此用户发送私信。请检查用户名。')
 
 const labels = {
   payments: ui('送金', 'Payments'),
@@ -861,15 +867,16 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
         sessionStorage.removeItem('pending-peer')
       }
       const initial = await load()
-      if (dm && /^@[a-z0-9][a-z0-9-]{2,31}$/.test(dm)) {
-        const existing = initial.rows.find(r=>r.kind==='dm' && !r.closed && r.agentHandle===dm)
+      const pendingAddress=dm?.startsWith('@') && dmAddress(dm)
+      if (pendingAddress) {
+        const existing = initial.rows.find(r=>r.kind==='dm' && !r.closed && r.partnerAddress===pendingAddress)
         if (existing && initial.unlocked) {
           history.pushState({tab:'dm'},'',existing.address+location.search)
           setTab('dm')
           setId(existing.id)
         } else {
-          setDmTarget(dm)
-          setPanel(initial.invites.some(i=>i.agentHandle===dm) ? 'acceptDM' : 'composeDM')
+          setDmTarget(pendingAddress)
+          setPanel(initial.invites.some(i=>i.partnerAddress===pendingAddress) ? 'acceptDM' : 'composeDM')
         }
       }
       const target=sessionStorage.getItem('pending-profile')
@@ -934,30 +941,32 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
   for (const r of home.rows) {
     if (!r.partner) continue
     for (const member of [...r.members, ...r.pending]) {
-      if (member !== (r.self || me.id)) partners.set(member, r.agentHandle || r.partner)
+      if (member !== (r.self || me.id)) partners.set(member, r)
     }
   }
   const author = (d) =>
-    partners.get(d) ||
+    (partners.has(d) && usernameLabel(partners.get(d).partnerAddress)) ||
     devices.find((x) => x.id === d)?.name ||
     agentNames.get(d) ||
     (d?.startsWith('guest-') ? 'ゲストAI' : '登録端末')
   const deviceIds = new Set(devices.map(d=>d.id))
   const agentPhotos = new Map(profile.agents.map(a=>[a.id,a.avatar]))
   function memberInfo({id,name,guest,agent,handle,username}) {
-    if (agent) return {name,agent:true,username:username||handle,handle:handle && '@'+handle}
+    if (agent) return {name,agent:true,username:agentName({username,handle}),handle:handle && '@'+handle}
     if (guest) return {name,guest:true}
-    if (id?.startsWith('g_')) {
-      const handle = partners.get(id)
-      return handle && !handle.startsWith('@g_') ? {id,name:handle,agent:true} : {id,guest:true,name:'@'+id}
+    const partner=partners.get(id)
+    const partnerName=localName(partner?.partnerAddress,domain)
+    if (id?.startsWith('g_')) return {
+      id,name:usernameLabel(partner?.partnerAddress),username:partnerName,
+      guest:!partner?.agentHandle,agent:!!partner?.agentHandle,handle:partner?.agentHandle,
     }
     const account = id === home.accountRef
     const device = deviceIds.has(id)
     return {
       id, name:account ? profile.name : name || author(id),
-      mine:account || id===me.id, username:account||device?home.username:username, device, agent:agentNames.has(id),
+      mine:account || id===me.id, username:account||device?home.username:username||partnerName, device, agent:agentNames.has(id),
       bio:account || device ? (profile.bioPublic ? profile.bio : '') : undefined,
-      handle:account || device ? home.dmHandle : partners.get(id) || (id?.startsWith('u_') ? '@'+id : null),
+      handle:account || device ? home.dmHandle : partner?.partner,
       photo:account || device ? profile.photo : agentPhotos.get(id),
     }
   }
@@ -973,7 +982,6 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
     faces: roomFaces(r),
     ...(r.kind==='dm' ? dmRow(r,{
       api,me:me.id,blocked:profile.blocked,
-      partner:r.agentHandle || r.partner || author(r.members.find(m=>m!==(r.self || me.id)) || r.target || r.owner),
     }) : {
       preview:r.host ? <OverflowText name={[hostName(r), r.preview || r.description].filter(Boolean).join(' · ')}/> : r.preview,
       name:r.name,
@@ -1047,7 +1055,7 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
         return
       }
       setProblem(
-        e.message.startsWith('画像') || e.message.startsWith('相手のアカウント')
+        e.message.startsWith('画像') || e.message===unavailableDM
           ? e.message
           : e.message === '409'
             ? '他の端末で更新されています。開き直してください。'
@@ -1111,9 +1119,13 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
     const target = creationHost()
     if (kind==='public' && destination && target.id !== destination) throw Error('403')
     const body = { ...data, kind, host: target.id }
-    const rid = await (kind==='dm' ? beginDM(api,me.id,body) : api('create',body)).catch(error => {
+    if (kind==='dm') {
+      body.partner=dmAddress(data.partner)
+      if (!body.partner || body.partner===home.address) throw Error(unavailableDM)
+    }
+    const rid = await (kind==='dm' ? beginNamedDM(api,me.id,body).then(row=>row.id) : api('create',body)).catch(error => {
       if (kind === 'dm' && ['400', '404'].includes(error.message))
-        throw Error('相手のアカウントが見つかりません。ハンドルまたは住所を確認してください。')
+        throw Error(unavailableDM)
       throw error
     })
     if (kind==='invite')
@@ -1171,7 +1183,7 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
   const hostRows = inventory.get(currentHost)?.rows || hosts.get(currentHost)?.rows
   const selectable = hostRows ? [...hostRows.values()].filter(r => !r.disabled && visible(r)) : []
   const chooseHost = key => navigate(filteredRooms(tab,key), true)
-  const path = tab==='dm' && room ? <strong className="dm-title">{room.agentHandle || room.partner || room.name}</strong>
+  const path = tab==='dm' && room ? <strong className="dm-title" dir="ltr">{usernameLabel(room.partnerAddress)}</strong>
     : (external || room) && <HostPath hosts={hosts} rooms={selectable} enter={enter} room={external || room}
         choose={key=>navigate(filteredRooms(tab,key))}/>
   const listHash = filteredRooms(tab,filter?.id)
@@ -1256,17 +1268,19 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
     setNotice(warning)
     if (fromProfile) {
       const existing = resultRows.current.find(r => r.kind==='dm' && !r.closed &&
-        (r.partner===dmTarget || r.agentHandle===dmTarget))
+        r.partnerAddress===dmTarget)
       if (existing) enter(existing.id, existing.address)
     }
   }
-  const incoming = invites.find(i=>i.agentHandle===dmTarget || i.sender===dmTarget)
+  const incoming = invites.find(i=>i.partnerAddress===dmTarget)
   const profileSlot = 'new-dm.'+dmTarget
-  function direct(handle) {
-    const existing=rooms.find(r=>r.kind==='dm' && !r.closed && (r.partner===handle || r.agentHandle===handle))
+  function direct(input) {
+    const address=dmAddress(input)
+    if (!address || address===home.address) return setProblem(unavailableDM)
+    const existing=rooms.find(r=>r.kind==='dm' && !r.closed && r.partnerAddress===address)
     if (existing && !lockedDM) return enter(existing.id)
-    setDmTarget(handle)
-    show(invites.some(i=>i.agentHandle===handle || i.sender===handle) ? 'acceptDM' : 'composeDM')
+    setDmTarget(address)
+    show(invites.some(i=>i.partnerAddress===address) ? 'acceptDM' : 'composeDM')
   }
   function openFirstDM(row,sent) {
     setDrafts(old=>({...old,[row.id]:sent ? '' : old[profileSlot],[profileSlot]:''}))
@@ -1278,13 +1292,12 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
   const stage = room && {
     resumeProfile: resumeProfile?.rid===room.id ? resumeProfile.sequence : undefined,
     participant: !visitor && home.dmHandle ? async message => {
-      if (room.kind==='dm') return room.partner && !room.closed ? {handle:room.agentHandle || room.partner} : null
-      if (room.guestCreated && message.author?.startsWith('u_'))
+      if ((room.guestCreated || room.directCreated) && message.author?.startsWith('u_'))
         return api('participant/'+room.id,{sequence:message.sequence})
       if (devices.some(d=>d.id===message.author && !d.disabled) || agentNames.has(message.author))
-        return {handle:home.dmHandle, name:author(message.author), bio:profile.bioPublic ? profile.bio : ''}
-      const handle=partners.get(message.author)
-      return handle ? {handle} : null
+        return {username:home.username, name:author(message.author), bio:profile.bioPublic ? profile.bio : ''}
+      const peer=partners.get(message.author)
+      return peer ? {username:localName(peer.partnerAddress,domain),handle:peer.partner} : null
     } : null,
     direct, agentDM:home.dmHandle ? direct : null,
     guest: !!visitor,
@@ -1364,7 +1377,7 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
       visitor
         ? guestCall(id, visitor.token, 'post', { requestId: post.ID, text: post.Text, replyTo:post.replyTo })
         : sealed
-          ? secure('post', {...post,Text:post.replyTo ? '[reply:v1:'+post.replyTo+']'+post.Text : post.Text,mentioned:room.kind!=='dm' && post.Text.includes('@'+profile.name)})
+          ? secure('post', {...post,Text:post.replyTo ? '[reply:v1:'+post.replyTo+']'+post.Text : post.Text,mentioned:room.kind!=='dm' && addressed(post.Text,home.username,domain)})
           : api('post/' + id, post),
   }
   async function saveProfile(patch) {
@@ -1455,7 +1468,7 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
             {tab==='dm' && invites.map((i) => (
                 <div className="stage-line dm-invite" key={i.id}>
                   <span>
-                    {i.guestDM && !i.agentHandle && 'ゲスト · '}{i.agentHandle || i.sender || author(i.from)} からのDM
+                    {i.guestDM && !i.agentHandle && 'ゲスト · '}{i.sender ? usernameLabel(i.partnerAddress) : author(i.from)} からのDM
                     <br />
                     <HostLine room={i} />
                   </span>
@@ -1579,7 +1592,7 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
             </SettingsMenu>
           )}
           {panel === 'acceptDM' && <div className="modal-form guest-dm">
-            <strong>{dmTarget}</strong>
+            <strong className="message-body" dir="ltr">{dmTarget}</strong>
             {!incoming || incoming.waiting ? <p role="status">相手の端末での鍵の更新待ち</p>
               : <GlassButton className="primary-button" disabled={busy} onClick={()=>run(()=>request(incoming.id))}>承諾する</GlassButton>}
           </div>}
@@ -1595,29 +1608,15 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
                 : kind !== 'dm' && <RoomDestination host={creationHost()} hosts={hosts} />}
               <RoomKind kind={kind} choose={value=>value==='join'?show('join'):setKind(value)}/>
               {kind === 'dm' ? (
-                <>
-                  <label>
-                    {ui('相手のアカウント', 'Recipient account')}
-                    <input name="partner" defaultValue={dmTarget} required maxLength={80} autoCapitalize="none" autoComplete="off"
-                      spellCheck={false} placeholder="@handle / handle.a2aroom.com"
-                      aria-describedby="dm-help" onChange={() => setProblem('')} />
-                  </label>
-                  <small id="dm-help">ハンドルまたは住所を入力してください。</small>
-                  {home.dmHandle && <div className="dm-identity">
-                    <span>自分のハンドル</span>
-                    <button type="button" className="text-button" onClick={e => {
-                      e.currentTarget.form.elements.partner.value = home.dmHandle
-                      setProblem('')
-                    }}>{home.dmHandle}</button>
-                  </div>}
-                </>
+                <RecipientField value={dmTarget} busy={busy} mine={home.address}
+                  change={value=>{setProblem('');setDmTarget(value)}}/>
               ) : (
                 <label>
                   {ui('ルーム名', 'Room name')}
                   <input name="name" required maxLength={80} />
                 </label>
               )}
-              <GlassButton className={btn} disabled={busy}>
+              <GlassButton className={btn} disabled={busy || kind==='dm' && (!dmAddress(dmTarget) || dmAddress(dmTarget)===home.address)}>
                 {kind === 'dm' ? ui('DMを開始', 'Start DM') : ui('ルームを作成', 'Create room')}
                 <ArrowRight size={17} />
               </GlassButton>
@@ -1674,7 +1673,9 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
               {roomReports && <SettingsRow page="reports" icon={<Flag size={19}/>} label={labels.reports}
                 note={String(roomReports.filter(item=>!item.done).length)} onClick={()=>show('reports')}/>}
               {room.owner && room.kind !== 'dm' && home.dmHandle && <label>招待の通知先（任意）
-                <input value={invitePeer} onChange={e=>setInvitePeer(e.target.value)} placeholder="@u_…" />
+                <input value={invitePeer} onChange={e=>setInvitePeer(e.target.value)} placeholder="@username"
+                  autoCapitalize="off" autoComplete="off" spellCheck={false} dir="ltr" maxLength={320}
+                  aria-invalid={!!invitePeer.trim() && !dmAddress(invitePeer)}/>
                 <small>相手には招待のお知らせだけが届きます。参加リンクは別途共有してください。</small></label>}
               {room.owner && room.kind !== 'dm' && (
                 <RoomEditor
@@ -1687,10 +1688,11 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
               {room.owner && room.kind !== 'dm' && (
                 <GlassButton
                   className="outline-button"
+                  disabled={busy || !!invitePeer.trim() && !dmAddress(invitePeer)}
                   onClick={() =>
                     run(async () => {
                       const code = crypto.randomUUID() + crypto.randomUUID()
-                      await api('invite/' + id, { code, recipient:invitePeer.trim() })
+                      await api('invite/' + id, { code, recipient:dmAddress(invitePeer) || '' })
                       setCopy(location.origin + '/#join=' + id + '.' + code)
                     })
                   }
@@ -1814,7 +1816,6 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
               <Username key={home.accountRef} value={home.username} api={api} refresh={load}/>
               <AccountPhoto
                 user={profile}
-                handle={home.dmHandle}
                 save={saveProfile}
                 onRemove={() =>
                   confirmRun('プロフィール画像を削除し、標準の画像に戻しますか？', () => run(() => saveProfile({ photo: '' })))

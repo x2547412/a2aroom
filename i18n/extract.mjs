@@ -27,7 +27,7 @@ function translate(file) {
     // Translating a Chinese literal again would treat it as a Japanese key.
     if(n.type==='CallExpression' && n.arguments.length===3 &&
       (((n.callee.name==='t' || n.callee.name==='authText') &&
-        /[/](?:Independent[^/]*|SignInMethods|Withdrawal|Stage|Username|Guest|IntroDialog|DMSafety)[.]jsx$/.test(file)) ||
+        /[/](?:Independent[^/]*|SignInMethods|Withdrawal|Stage|Username|RoomMembers|OwnerDM|Guest|IntroDialog|DMSafety)[.]jsx$/.test(file)) ||
        (n.callee.name==='phrase' && file.endsWith('/IndependentDM.jsx'))))return
     if(n.type==='CallExpression' && n.callee.name==='ui') {
       const [a,b]=n.arguments

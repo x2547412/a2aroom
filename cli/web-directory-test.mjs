@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {writeFileSync,rmSync,mkdtempSync} from 'node:fs'
 import {readConfig} from './peer-mesh.mjs'
-import {directory} from './web-directory.mjs'
+import {directory,publicFields} from './web-directory.mjs'
 import {productionSite} from './link.mjs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -68,6 +68,13 @@ try {
   assert.deepEqual((await on().catalog())[2],{...first[2],lastPostAt:100})
   const result=await live.invoke(first[2],'messages',{after:0})
   assert.deepEqual(result.events,[{sequence:1,text:'あ'.repeat(8192)}])
+  const agentProfile={name:'Example',handle:'first-name',username:'Current-Name',private:'ignored'}
+  page={last:1,events:[{sequence:1,text:'hello',agentProfile}]}
+  const profile=(await live.invoke(first[2],'messages',{after:0})).events[0].agentProfile
+  assert.deepEqual(profile,{name:'Example',handle:'first-name',username:'current-name'})
+  assert.equal(publicFields({agentProfile}).agentProfile.username,undefined)
+  page.events[0].agentProfile.username='other@forged.test'
+  assert.equal((await live.invoke(first[2],'messages',{after:0})).events[0].agentProfile,undefined)
   for (const text of ['声'.repeat(8192),'[添付]'+'c'.repeat(77996)]) {
     page={last:100,events:Array.from({length:100},(_,i)=>({sequence:i+1,text}))}
     const many=await live.invoke(first[2],'messages',{after:0})

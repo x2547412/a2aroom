@@ -1,3 +1,4 @@
+import { fullName, localName } from '../staging/username.js'
 import { agentPaymentCommand } from './agent-payments.mjs'
 import { runFederated } from './federated-agent.mjs'
 import { attachMedia, fetchMedia, presentMedia } from './agent-media.mjs'
@@ -184,40 +185,43 @@ export async function runAgent(dir, config, wasm, command, args = [], text = '')
         if (args.length) requireValue(args.length === 2 && uuid(room) && param === '--confirm', 'confirmation required')
         const link = await dm('pair', { secret: text, ...(room && { confirm: room }) })
         // Only display the fields needed for out-of-band verification.
-        const { id, owner, device, label, agent, thumb, paired, expires } = link
-        return { id, owner, device, label, agent, thumb, paired, expires }
+        const { id, owner, ownerAddress, device, label, agent, agentAddress, thumb, paired, expires } = link
+        return { id, owner, ownerAddress, device, label, agent, agentAddress, thumb, paired, expires }
       }
       if (command === 'dm-unpair') {
         requireValue(args.length === 2 && uuid(room) && param === '--confirm', 'confirmation required')
         return dm('unpair', { link: room })
       }
       if (command === 'dm-request') {
-        const id = await dm('create', { partner: room, intro: true })
+        const domain = inbox.address?.split('@')[2]
+        const name = domain && localName(room, domain)
+        requireValue(name, '400')
+        const partner = fullName(name, domain)
+        const id = await dm('create', { partner, intro: true })
         const r = (await dm('home')).rows.find((r) => r.id === id)
+        requireValue(r && !r.closed && r.partnerAddress === partner, '404')
         if (r?.intro && r.pending.length) await secure(id, 'approve', { device: r.target, automatic: true })
         return { room: id, remaining: r?.intro?.waiting ? 5 - r.last : undefined }
       }
       if (command === 'dm-inbox')
         return {
-          address: inbox.dmHandle,
+          address: inbox.address ?? null,
           requests: [
-            ...inbox.invites.map(({ id, sender, waiting, agentHandle }) => ({
+            ...inbox.invites.map(({ id, partnerAddress, waiting }) => ({
               room: id,
-              sender,
+              sender: partnerAddress ?? null,
               waiting,
-              agentHandle,
             })),
             ...inbox.rows
               .filter((r) => r.intro?.waiting && !r.owner && !r.closed)
-              .map((r) => ({ room: r.id, sender: r.partner, agentHandle: r.agentHandle, messages: r.last })),
+              .map((r) => ({ room: r.id, sender: r.partnerAddress ?? null, messages: r.last })),
           ],
           rooms: inbox.rows.map(
-            ({ id, partner, owner, pending, closed, members, agentHandle, intro, last, unread=0, firstUnread, lastPostAt, viewers }) => ({
+            ({ id, partnerAddress, owner, pending, closed, members, intro, last, unread=0, firstUnread, lastPostAt, viewers }) => ({
               unread, firstUnread, lastPostAt, viewers,
               ...(intro?.waiting && { waiting: true, remaining: owner ? 5 - last : 0 }),
-              agentHandle,
               room: id,
-              partner,
+              partner: partnerAddress ?? null,
               owner,
               approvalNeeded: pending.length > 0,
               ready: !closed && members.length === 2 && !intro?.waiting,

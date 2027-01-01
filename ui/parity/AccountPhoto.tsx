@@ -5,7 +5,7 @@ import { GlassButton, GlassCheckbox } from './GlassControls';
 import { ui } from '../language';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ProfileEditor } from './ProfileEditor'
-import { Camera, Minus, Plus, Copy, Check, ChevronRight, TextAlignStart, AtSign } from 'lucide-react';
+import { Camera, Minus, Plus, ChevronRight, TextAlignStart } from 'lucide-react';
 import { Modal } from '../Modal';
 
 type Crop = { x: number; y: number; zoom: number };
@@ -130,38 +130,6 @@ export function PhotoPicker({ children, disabled, onSave }: { children: React.Re
 type Profile = {name:string; bio:string; bioPublic:boolean; photo?:string; social?:Record<string,string>}
 type Save = (patch:Record<string,unknown>) => Promise<void>
 
-function DirectHandle({handle}:{handle:string}) {
-  const input = useRef<HTMLInputElement>(null)
-  const [status, setStatus] = useState('')
-  useEffect(()=>{
-    if (!status) return
-    const timer = setTimeout(()=>setStatus(''), 2500)
-    return ()=>clearTimeout(timer)
-  },[status])
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(handle)
-      setStatus('copied')
-    } catch {
-      input.current?.focus()
-      input.current?.select()
-      setStatus('manual')
-    }
-  }
-  return <div className="dm-handle profile-field">
-    <AtSign size={19} aria-hidden="true"/>
-    <label>
-      <strong>{ui('DM用ハンドル','DM handle')}</strong>
-      <input ref={input} readOnly value={handle} onFocus={e=>e.target.select()} onClick={e=>e.currentTarget.select()}/>
-    </label>
-    <button type="button" className="icon-button" aria-label={ui('ハンドルをコピー','Copy handle')} onClick={copy}>
-      {status==='copied' ? <Check size={19}/> : <Copy size={17}/>}
-    </button>
-    <small role="status">{status==='copied' ? ui('コピーしました','Copied')
-      : status==='manual' ? ui('選択した文字列をコピーしてください。','Copy the selected text.') : ''}</small>
-  </div>
-}
-
 function BioEditor({user, save, close}:{user:Profile; save:Save; close:()=>void}) {
   const [bio,setBio] = useState(user.bio ?? '')
   const [isPublic,setPublic] = useState(Boolean(user.bioPublic))
@@ -201,8 +169,8 @@ function BioEditor({user, save, close}:{user:Profile; save:Save; close:()=>void}
   </ProfileEditor>
 }
 
-export function AccountPhoto({ user, handle, save, onRemove }: {
-  user: Profile; handle?: string; save:Save; onRemove:()=>void
+export function AccountPhoto({ user, save, onRemove }: {
+  user: Profile; save:Save; onRemove:()=>void
 }) {
   const [editing,setEditing] = useState(false)
   const photo = user.photo?.startsWith('data:image/') ? user.photo : undefined
@@ -219,7 +187,6 @@ export function AccountPhoto({ user, handle, save, onRemove }: {
         )}
       </div>
     </div>
-    {handle && <DirectHandle handle={handle}/>}
     <button type="button" className="profile-field bio-trigger" aria-haspopup="dialog" onClick={()=>setEditing(true)}>
       <TextAlignStart size={19} aria-hidden="true"/>
       <span>

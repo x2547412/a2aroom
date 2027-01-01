@@ -8,7 +8,6 @@ import { clearAccount, message } from '../cli/web-client.mjs'
 import { eraseIndependentDM, lockIndependentDM } from '../cli/web-dm-client.mjs'
 import { ui } from './language'
 import {AccessForm} from './AccessForm'
-import {Address} from './IndependentDM'
 import {PrivacySettings} from './AccountPreferences'
 import { PreferenceRow } from './AccountPreferences'
 import { SettingsPage } from './parity/SettingsPage'
@@ -54,7 +53,7 @@ export function BrowserSettings({ view = {}, show, back, t = translate, api, ref
       if(request!==serial.current)return
       const info=await api('dm',{path:'settings',body:{}})
       if(request!==serial.current)return
-      setHome({browserIncoming:info.guestDMs,blocked:info.blocked,me:info.me,dmHandle:info.dmHandle})
+      setHome({browserIncoming:info.guestDMs,dmBlocked:info.blocked,blockedAddresses:info.blockedAddresses,me:info.me})
     } catch(e){
       if(request===serial.current){setHome(null);setProblem(message(e))}
     } finally {if(request===serial.current)setBusy(false)}
@@ -65,7 +64,7 @@ export function BrowserSettings({ view = {}, show, back, t = translate, api, ref
     setHome(null)
     setProblem('')
     setBusy(false)
-    if(registered && (panel==='external' || panel==='safety'))run()
+    if(registered && panel==='safety')run()
     return ()=>{serial.current++}
   },[panel,registered,run])
   const resolved=view.groups!==undefined
@@ -75,9 +74,7 @@ export function BrowserSettings({ view = {}, show, back, t = translate, api, ref
     {panel==='external' && <>
       <Username key={user.id} value={user.username} api={api} refresh={refresh}/>
       {user.email && <strong><bdi>{user.email}</bdi></strong>}
-      {['passkey','google'].includes(user.kind) && <small>{user.id}</small>}
       <small>{location.host} · {user.kind==='cli'?'CLI':user.kind==='google'?'Google':user.kind==='passkey'?'Passkey':t('メール','Email','邮箱')}</small>
-      {registered && home && <Address {...{home,t}} contact={t('自分のDM ID','Your DM ID','我的私信 ID')}/>}
     </>}
     {panel==='recovery' && <IndependentRecovery key={view.session} api={api} user={user} back={()=>setPanel('security')}/>}
     {panel==='security' && <>
@@ -92,8 +89,8 @@ export function BrowserSettings({ view = {}, show, back, t = translate, api, ref
       <button type="button" className="outline-button" onClick={()=>show('logout')}>{ui('ログアウト','Sign out')}</button>
     </>}
     {panel==='safety' && registered && home && <PrivacySettings busy={busy} run={run}
-      home={{browserIncoming:home.browserIncoming,me:{id:home.me},devices:[],profile:{blocked:home.blocked}}}
-      api={(path,body)=>api('dm',path==='guest-incoming'?{path:'guest-dm-policy',body}:{path:'unblock',body:{partner:path.slice('block/'.length)}})}/>}
+      home={{...home,me:{id:home.me},devices:[],profile:{blocked:[]}}}
+      api={(path,body)=>api('dm',path==='guest-incoming'?{path:'guest-dm-policy',body}:{path:'unblock',body})}/>}
     {problem && <p role="alert">{problem}</p>}
   </SettingsPage>
   return <SettingsPage page overview title={ui('設定', 'Settings')} onClose={back}>

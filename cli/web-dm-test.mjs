@@ -11,11 +11,13 @@ import {beginDM,privateRoom,replenishDM} from '../ui/private.js'
 import {openWebAuth} from './web-auth.mjs'
 import {foldHistory,changeControl} from '../ui/message-controls.js'
 import {openWebDM} from './web-dm.mjs'
+import {independentDM} from './web-dm-client.mjs'
 
 process.umask(0o077)
 globalThis.fetch=async()=>{ throw Error('Unexpected network request') }
 await init({module_or_path:readFileSync(new URL('../ui/official/mls.wasm',import.meta.url))})
 const origin='https://dm.example.test',ip='127.0.0.1'
+globalThis.location=new URL(origin)
 mkdirSync('build',{recursive:true})
 const root=mkdtempSync('build/dm-test-')
 const file=join(root,'web-auth.sqlite')
@@ -80,9 +82,28 @@ try {
   deny(400,()=>a.api('create',{partner:b.handle,intro:true,target:c.me}))
   deny(400,()=>a.api('create',{partner:b.handle,intro:false}))
   deny(400,()=>a.api('home',{includeAll:true}))
-  const id=await begin(a,b)
-  assert.equal(await begin(a,b),id)
+  const previous=b.home().address
+  assert.equal(previous,'@'+auth.accountName(b)+'@dm.example.test')
+  assert.equal(auth.accountName(b,'Beta-20'),'beta-20')
+  const create=partner=>a.api('create',{partner,intro:true})
+  for(const target of ['@beta-20@other.example.test','@beta-20@dm.example.test:1234',
+    '@beta-20@dm.example.test@dm.example.test','@beta-20@','@@beta-20','@bad_name'])deny(400,()=>create(target))
+  deny(404,()=>create(a.home().address))
+  deny(404,()=>create(previous))
+  deny(409,()=>auth.accountName(c,previous.split('@')[1]))
+  assert.equal(b.home().dmStock,null)
+  const id=await beginDM(a.api,a.me,{kind:'dm',partner:'@Beta-20@DM.EXAMPLE.TEST'},a.storage)
+  assert.equal(await begin(a,b),id) // a previous client still has its fixed reference
+  assert.equal(create('@beta-20'),id)
   assert.equal(row(b,id).partner,a.handle)
+  assert.equal(row(a,id).partnerAddress,'@beta-20@dm.example.test')
+  assert.equal(row(b,id).partnerAddress,a.home().address)
+  auth.accountName(b,'beta-21')
+  deny(404,()=>create('@beta-20'))
+  deny(409,()=>auth.accountName(c,'beta-20'))
+  assert.equal(create('@beta-21'),id)
+  assert.equal(row(a,id).partnerAddress,b.home().address)
+  assert.equal(row(a,id).target,b.me)
   assert.equal(row(b,id).intro.waiting,true)
   assert.equal(b.home().dmStock.remaining,1)
   assert.equal(a.api('approve/'+id,a.saved.approve),1)
@@ -167,6 +188,10 @@ try {
   console.log('PASS encrypted reply, reaction, author-only edit/delete, counts, consent and replay')
   b.api('block',{partner:again.handle})
   assert.equal(b.home().blocked[0],again.handle)
+  auth.accountName(again,'renamed-contact')
+  assert.equal(b.home().blockedAddresses[again.handle],'@renamed-contact@dm.example.test')
+  deny(404,()=>b.api('create',{partner:'@renamed-contact',intro:true}))
+  deny(404,()=>again.api('create',{partner:b.home().address,intro:true}))
   assert.equal(again.home().rows.length,0)
   deny(404,()=>again.api('read/'+id,{after:0}))
   deny(404,()=>again.api('create',{partner:b.handle,intro:true}))
@@ -195,6 +220,8 @@ try {
   assert.equal(db.prepare('SELECT count(*) AS n FROM web_dm_events').get().n,0)
   const registered=await enable(login('a',replacement.device))
   assert.notEqual(registered.handle,replacement.handle)
+  deny(404,()=>b.api('create',{partner:'@renamed-contact',intro:true}))
+  deny(409,()=>auth.accountName(registered,'renamed-contact'))
   assert.notEqual(registered.account.id,replacement.account.id)
   deny(404,()=>registered.api('read/'+last,{after:0}))
   deny(404,()=>b.api('create',{partner:replacement.handle,intro:true}))
@@ -229,6 +256,37 @@ try {
   assert.equal(d2.home().dmStock.remaining,4)
   await enable(d2)
   assert.equal(d2.home().dmStock,null)
+  console.log('PASS local names, domain rejection, legacy interoperability, renamed contacts, stable blocks and withdrawal')
+
+  const sender=login('named-sender'),recipient=await enable(login('named-recipient'))
+  auth.accountName(recipient,'before-change')
+  let rename=true
+  const client=independentDM((op,{path,body},anonymous,session)=>{
+    assert(op==='dm' && !anonymous && session===sender.token)
+    const result=sender.api(path,body)
+    if(path==='create' && rename) {
+      rename=false
+      auth.accountName(recipient,'after-change')
+    }
+    return result
+  },sender.account.id,sender.token,()=>assert.fail('unexpected lock'))
+  sender.storage=client.storage
+  await enable(sender)
+  const send=partner=>client.send({partner,text:'hello',op:randomUUID()})
+  await assert.rejects(send('@before-change@other.example.test'),/400/)
+  await assert.rejects(send(recipient.handle),/400/)
+  assert.equal(sender.home().rows.length,0)
+  await assert.rejects(send('@before-change'),/403/)
+  assert(!sender.saved.approve && !sender.saved.post)
+  await assert.rejects(send('@before-change'),/404/)
+  const {id:sent}=await send('@After-Change')
+  assert.equal((await open(recipient,sent))[0].text,'hello')
+  auth.accountName(recipient,'third-change')
+  await assert.rejects(send('@after-change'),/404/)
+  assert.equal((await send('@third-change@dm.example.test')).id,sent)
+  assert.equal((await open(recipient,sent)).length,2)
+  client.stop()
+  console.log('PASS local browser checks recipient before Welcome and post, handles rename during send, retains OpenMLS pair')
   console.log('PASS independent DM: real OpenMLS, five-message consent, isolation, restart, block, revoke, withdrawal')
 } finally {
   stop()

@@ -11,13 +11,13 @@ import {sharedFixture} from './web-shared-fixture.mjs'
 const marker='synthetic-DM-'+randomUUID()
 const email='alice@example.test'
 const requests=[]
-const handlePattern=/^@dm_[\w-]{24}$/
+const handlePattern=/^@[a-z0-9-]{3,32}@[^@]+$/
 const contact='.inbox-heading button.toolbar-button'
 const newDM='.directory-actions a[href="#create"]'
 const dm='.primary-nav a[href="#dm"]'
 const row='.independent-dm .room-row'
 const chat='.chat-inner .message-body'
-const address='dialog textarea[readonly]'
+const address='dialog .profile-handle button span'
 const outbox='.composer textarea'
 const faults=[]
 const f=await sharedFixture()
@@ -32,7 +32,7 @@ async function layout(page,title) {
   })
   assert.deepEqual(report.csp,[])
   assert(report.fit,'horizontal overflow at '+title)
-  if(process.env.WEB_DM_SHOTS)await page.screenshot({path:join(process.env.WEB_DM_SHOTS,title+'.png')})
+  if(process.env.WEB_DM_SHOTS)await page.screenshot({animations:'disabled',path:join(process.env.WEB_DM_SHOTS,title+'.png')})
 }
 
 async function browser(host,user,width,language,theme,enabled=true) {
@@ -62,8 +62,10 @@ async function browser(host,user,width,language,theme,enabled=true) {
   await setupPIN(p)
   await p.locator(contact).click()
   await layout(p,language+'-contact-'+width)
-  const handle=await p.locator(address).inputValue()
+  const handle=await p.locator(address).textContent()
   assert(handlePattern.test(handle))
+  assert.equal(handle.split('@')[2],new URL(p.url()).host)
+  assert.equal(await p.locator('dialog textarea[readonly]').count(),0)
   await p.keyboard.press('Escape')
   await p.locator('dialog').waitFor({state:'detached'})
   return {p,handle,account}
@@ -173,7 +175,7 @@ try {
   assert.equal(new Set([alice,bob,third]).size,3)
   assert.equal(await c.locator('html').getAttribute('lang'),'zh-Hans')
   console.log('Three synthetic accounts enabled local OpenMLS DMs')
-  await start(a,bob,'first')
+  await start(a,bob.slice(0,bob.lastIndexOf('@')),'first')
   await seen(a,'first')
   await b.locator('.dm-preview').filter({hasText:marker}).waitFor()
   await b.locator(row+' time').waitFor()
@@ -270,8 +272,10 @@ try {
   console.log('PASS automatic PIN backup, linked browser unlock, reload and deleted messages')
   const {p:e,handle:elsewhere,account:other}=await browser('B',email,390,'en','light')
   assert(first!==other && elsewhere!==alice)
-  await start(e,bob,'cross-host')
-  await e.locator('dialog [role=alert]').waitFor()
+  await e.locator(newDM).click()
+  await e.locator('dialog input').fill(bob)
+  await e.locator('dialog textarea').fill(marker+' cross-host')
+  assert(await e.locator('dialog button[type=submit]').isDisabled())
   assert.equal(await e.locator(row).count(),0)
   await e.keyboard.press('Escape')
   console.log('Reload, search, logout, same-device restore, second-device PIN enforcement and domain separation passed')
@@ -295,7 +299,7 @@ try {
   await b.keyboard.press('Escape')
   await a.locator('#account').click()
   // Open the account details before the settings route knows whether
-  // this device is enrolled. The ID must appear without reopening the panel.
+  // this device is enrolled. The username must appear only once.
   await a.evaluate(()=>{
     const original=window.fetch
     const waiting=new Promise(resolve=>{
@@ -316,7 +320,11 @@ try {
     await a.locator('.settings-page p[role=status]').waitFor()
     assert.equal(await a.locator('.settings-page textarea').count(),0)
   } finally {await a.evaluate(()=>window.resumeList())}
-  assert.equal(await a.locator('.settings-page textarea').inputValue(),alice)
+  const username=a.locator('.settings-page .profile-handle button span')
+  assert.equal(await username.textContent(),alice)
+  assert.equal(await username.count(),1)
+  assert.equal(await a.locator('.settings-page textarea').count(),0)
+  await layout(a,'account-username')
   await a.locator('.back-to-rooms').click()
   await a.locator('[data-page=security]').click()
   await a.locator('.settings-page h2').waitFor()

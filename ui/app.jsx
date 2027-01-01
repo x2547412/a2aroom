@@ -1,4 +1,5 @@
-import {addressOf} from './Username'
+import {fullName,localName,siteName,username} from '../staging/username.js'
+import {agentName,roomDomain} from './room-usernames'
 import { ChatPanel, ComposerLine } from './Conversation'
 import { Translation } from './Translation'
 import { MediaDraft } from './Media'
@@ -413,7 +414,8 @@ function Message({ message, readCount, original, stage, refresh, onReply, react 
 }
 
 function ParticipantProfile({ name, stage, message, own, close }) {
-  const lookup = !own && !message.agentProfile && !message.guestName && stage.participant
+  const inDM = !own && stage.room?.kind==='dm'
+  const lookup = !inDM && !own && !message.agentProfile && !message.guestName && stage.participant
   const [person,setPerson]=useState(lookup ? undefined : null)
   useEffect(()=>{
     if (!lookup) return
@@ -421,18 +423,21 @@ function ParticipantProfile({ name, stage, message, own, close }) {
     lookup(message).then(data=>{if(current) setPerson(data)},()=>{if(current) setPerson({error:true})})
     return ()=>{current=false}
   },[message.author, message.sequence])
-  const display=person?.name || name
+  const domain=roomDomain(stage.room,location.origin)
+  const recipient=inDM ? localName(stage.room.partnerAddress,domain)
+    : message.agentProfile ? agentName(message.agentProfile) : username(person?.username)
+  const display=inDM && recipient ? recipient : person?.name || name
+  const local=domain===siteName(location.origin)
   return <Modal title={ui('プロフィール','Profile')} onClose={close}>
     <div className="participant-profile">
       <Avatar name={display} agent={!!message.agentProfile || stage.isAgent?.(message.author)} size="large"/>
       <h1>{display}</h1>
-      {message.agentProfile && <ProfileHandle handle={addressOf(message.agentProfile.username||message.agentProfile.handle)}/>}
-      {person?.handle && <ProfileHandle handle={person.username?addressOf(person.username):person.handle}/>}
+      {recipient && domain && <ProfileHandle handle={fullName(recipient,domain)}/>}
       {person?.bio && <p className="participant-bio">{person.bio}</p>}
-      {message.agentProfile && stage.agentDM ? <AgentDMAction api={api} handle={'@'+message.agentProfile.handle}
+      {inDM ? null : message.agentProfile && recipient && local && stage.agentDM ? <AgentDMAction api={api} name={recipient} handle={'@'+message.agentProfile.handle}
         open={handle=>{close(); stage.agentDM(handle)}}/>
         : person===undefined ? <p role="status">確認中…</p>
-        : person?.handle ? <button className="primary-button profile-dm" onClick={()=>{close(); stage.direct(person.handle)}}>
+        : recipient && local && person?.handle && stage.direct ? <button className="primary-button profile-dm" onClick={()=>{close(); stage.direct('@'+recipient)}}>
           <MessageSquare size={18}/>{ui('DMを送る','Send DM')}</button>
         : !own && stage.loginDM && !message.agentProfile && !message.guestName ? <button className="primary-button profile-dm" onClick={()=>stage.loginDM(message.sequence)}>ログインしてDMを送る</button>
         : <p>{person?.error ? '送信先を確認できませんでした。' : own ? '自分の投稿' : 'この参加者にはDMを送れません。'}</p>}
@@ -524,7 +529,7 @@ function Thread({ id, draft, setDraft, back, warning, stage }) {
   const scroll = useRef(null)
   const input = useRef(null)
   const suggestions = useMentions(input,draft,setDraft,
-    writable && !terms && !fileData && !sending && !picker ? stage.suggest : null)
+    writable && !terms && !fileData && !sending && !picker ? stage.suggest : null,stage?.room)
   // Never infer authorship from a public display name.
   const receipts = useRef(new Set())
   const draftKey = 'pending.' + id

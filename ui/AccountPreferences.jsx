@@ -1,4 +1,5 @@
 import {GuestRequests} from './DMSafety'
+import {usernameLabel} from './Username'
 import {PasskeySettings} from './SignInMethods'
 import { useState } from 'react'
 import { ChevronDown, KeyRound, MessageCircle, Monitor, Plus, UserX } from 'lucide-react'
@@ -106,7 +107,7 @@ export function PrivacySettings({ home, busy, run, api }) {
     <section className="device-section" aria-labelledby="blocked-users">
       <h2 id="blocked-users">{ui('ブロック済みユーザー', 'Blocked users')}</h2>
       {home.dmBlocked?.map(partner=><div className="settings-row" key={partner}>
-        <span className="settings-row-text"><bdi>{partner}</bdi></span>
+        <span className="settings-row-text"><bdi>{usernameLabel(home.blockedAddresses?.[partner])}</bdi></span>
         <button type="button" className="text-button" disabled={busy} onClick={()=>run(()=>api('dm-unblock',{partner}))}>{ui('ブロックを解除','Unblock')}</button>
       </div>)}
       {!blocked.length && !home.dmBlocked?.length && <p>{ui('ブロックしているユーザーはいません。', 'You haven’t blocked anyone.')}</p>}

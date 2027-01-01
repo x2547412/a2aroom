@@ -1,10 +1,11 @@
 // This adapter uses the same OpenMLS state machine as the official app. Only
 // signed same-origin requests cross the independent web boundary.
-import { beginDM, prepareDMKey, privateRoom, replenishDM } from '../ui/private.js'
+import { dmAddress } from '../ui/dm-address.js'
+import { beginNamedDM, prepareDMKey, privateRoom, replenishDM } from '../ui/private.js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const leaf = /^w_[a-zA-Z0-9_-]{43}$/
-export const localHandle = /^@dm_[a-zA-Z0-9_-]{24}$/
+const localHandle = /^@dm_[a-zA-Z0-9_-]{24}$/
 const accountStore = userId => 'independent-dm-mls:' + userId
 export const vaultStore = userId => 'independent-dm-vault:' + userId
 const lockEvent = 'independent-dm-lock'
@@ -51,6 +52,17 @@ function validate(home) {
   check(leaf.test(home.me) && typeof home.enabled === 'boolean' && localHandle.test(home.dmHandle) &&
     Array.isArray(home.rows) && (home.enabled || home.rows.length === 0) &&
     Array.isArray(home.blocked) && home.blocked.every(handle => localHandle.test(handle)))
+  // An inbox from before the update cannot safely resolve or display names.
+  if (!home.address) throw Error('503')
+  const addresses = new Set()
+  function uniqueAddress(address) {
+    check(address && dmAddress(address) === address && !addresses.has(address))
+    addresses.add(address)
+  }
+  uniqueAddress(home.address)
+  check(home.blockedAddresses && typeof home.blockedAddresses === 'object' &&
+    !Array.isArray(home.blockedAddresses) && Object.keys(home.blockedAddresses).length === home.blocked.length)
+  for (const partner of home.blocked) uniqueAddress(home.blockedAddresses[partner])
   if(home.device)check(UUID.test(home.device) && !home.dmStock)
   const partners = new Set()
   for (const row of home.rows) {
@@ -76,6 +88,7 @@ function validate(home) {
     if (!row.timelineVersion) {
       check(row.owner && row.members.length === 1 && row.pending.length === 1 && row.pending[0] === row.target)
     } else check(row.members.length === 2 && row.members[1] === row.target && !row.pending.length)
+    uniqueAddress(row.partnerAddress)
     partners.add(row.partner)
   }
   return home
@@ -178,26 +191,19 @@ export function independentDM(api, userId, session, onLock, guest=false) {
     if (reaction) check(id)
     const maxBytes = reaction && text.startsWith('[change:v1:') ? 8192+64 : 8192
     if (!text.trim() || new TextEncoder().encode(text).length > maxBytes || !UUID.test(op)) throw Error('400')
+    let destination
     if (!id) {
+      destination = dmAddress(partner)
+      if (!destination) throw Error('400')
       const current = await home()
-      check(!current.device && current.enabled && localHandle.test(partner) && current.dmHandle !== partner)
-      const existing = current.rows.find(r => r.partner === partner)
-      // Check the destination before beginDM can emit a Welcome, even when
-      // the same pair has just been created in a second tab.
-      let created
-      async function createCall(path, body) {
-        const data = await call(path, body)
-        if (path === 'create') {
-          check(UUID.test(data))
-          created = data
-        }
-        if (path === 'home' && created) check(data.rows.find(r => r.id === created)?.partner === partner)
-        return data
-      }
-      id = existing?.id || await beginDM(createCall, me, { kind:'dm', partner }, storage)
+      check(!current.device && current.enabled && current.address !== destination)
+      const contact = current.rows.find(r => r.partnerAddress === destination) ||
+        await beginNamedDM(call, me, { kind:'dm', partner:destination }, storage)
+      id = contact.id
+      partner = contact.partner
     }
     const row = await active(id)
-    check(row.partner === partner)
+    check(row.partner === partner && (!destination || row.partnerAddress === destination))
     // A lost response after create may leave the initial Welcome unsent.
     if (row.owner && row.pending.length) {
       await privateRoom(call, me, row, 'approve', {device:row.target, automatic:true}, storage)

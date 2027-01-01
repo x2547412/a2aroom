@@ -290,10 +290,7 @@ function publicActions(room,view,call,refresh,reset) {
     edit:local && room.owned && !!(view.accountCreate || view.browserGuests?.create),
     post:post && (entry=>send('post',{text:entry.Text,...(entry.replyTo && {replyTo:entry.replyTo})},entry.ID)),
     react:post && rich && (selection=>send('react',selection)),
-    suggest:post && rich && (async query=>{
-      const {rows}=await send('mentions',{query})
-      return {rows:rows.map(row=>source==='official'?{...row,handle:row.handle+'@a2aroom.com'}:row)}
-    }),
+    suggest:post && rich && (query=>send('mentions',{query})),
     receipts:post && rich && (sequences=>send('receipts',{sequences})),
     async read({signal}) {
       // Re-read the visible window: edits, moderation and reactions don't add

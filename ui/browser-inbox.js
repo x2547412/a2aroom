@@ -2,9 +2,10 @@
 // differs. Use the normal OpenMLS store so an explicit passkey claim can keep
 // both the device UUID and the ratchet, including pending ciphertext.
 import {browserCall,browserEnable,browserStatus,browserSignup} from './browser-direct'
-import {beginDM,privateRoom,replenishDM,prepareDMKey} from './private'
+import {beginNamedDM,privateRoom,replenishDM,prepareDMKey} from './private'
+import {dmAddress} from './dm-address'
 
-export const officialDMID=/^@u_[\w-]{43}$/
+const officialDMID=/^@u_[\w-]{43}$/
 export async function guestStatus(local,api) {
   const result=local?await api('browser-dm',{action:'status'}):await browserStatus()
   return result?.id || null
@@ -51,12 +52,22 @@ export function officialGuest(id,onLock) {
     return log
   }
   async function send({id:room,partner,text,op,reaction}){
-    if(!text.trim() || !officialDMID.test(partner) || !room && reaction)throw Error('400')
+    if(!text.trim() || !room && reaction)throw Error('400')
+    let destination
+    if(!room){
+      destination=dmAddress(partner)
+      if(!destination)throw Error('400')
+      const current=await home()
+      if(destination===current.address)throw Error('400')
+      const target=current.rows.find(r=>r.partnerAddress===destination)
+        || await beginNamedDM(call,id,{kind:'dm',partner:destination})
+      room=target.id
+      partner=target.partner
+    }
     const current=await home()
-    if(partner===current.dmHandle)throw Error('400')
-    room ||= current.rows.find(r=>r.partner===partner)?.id || await beginDM(call,id,{kind:'dm',partner})
-    const row=(await home()).rows.find(r=>r.id===room)
-    if(!row || row.partner!==partner || row.intro.waiting && (!row.owner || reaction))throw Error('403')
+    const row=current.rows.find(r=>r.id===room)
+    if(!row || !officialDMID.test(partner) || row.partner!==partner || partner===current.dmHandle ||
+      destination && row.partnerAddress!==destination || row.intro.waiting && (!row.owner || reaction))throw Error('403')
     if(row.owner && row.pending.length)await privateRoom(call,id,row,'approve',{device:row.target,automatic:true})
     await privateRoom(call,id,row,'post',{ID:op,Text:text,reaction})
     return {id:room}
