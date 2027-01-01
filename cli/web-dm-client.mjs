@@ -1,11 +1,12 @@
 // This adapter uses the same OpenMLS state machine as the official app. Only
-// authenticated same-origin /api/dm requests cross the independent web boundary.
+// signed same-origin requests cross the independent web boundary.
 import { beginDM, prepareDMKey, privateRoom, replenishDM } from '../ui/private.js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const leaf = /^w_[a-zA-Z0-9_-]{43}$/
 export const localHandle = /^@dm_[a-zA-Z0-9_-]{24}$/
 const accountStore = userId => 'independent-dm-mls:' + userId
+export const vaultStore = userId => 'independent-dm-vault:' + userId
 const lockEvent = 'independent-dm-lock'
 
 export function lockIndependentDM(userId) {
@@ -34,12 +35,12 @@ export function watchLock(userId, lock) {
 export async function eraseIndependentDM(userId) {
   if (!UUID.test(userId)) throw Error('400')
   lockIndependentDM(userId)
-  await new Promise((resolve, reject) => {
-    const request = indexedDB.deleteDatabase(accountStore(userId))
+  await Promise.all([accountStore(userId),vaultStore(userId)].map(name => new Promise((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(name)
     request.onsuccess = () => resolve()
     request.onerror = () => reject(request.error)
     request.onblocked = () => reject(Error('409'))
-  })
+  })))
 }
 
 function check(condition) {
@@ -80,8 +81,9 @@ function validate(home) {
   return home
 }
 
-export function independentDM(api, userId, session, onLock) {
-  check(UUID.test(userId) && session)
+export function independentDM(api, userId, session, onLock, guest=false) {
+  check(UUID.test(userId) && session && (!guest || session===userId))
+  let onTimeline
   let me, self, stopped = false, rooms = new Map()
   const assertActive = () => { if (stopped) throw Error('401') }
   const storage = {
@@ -122,7 +124,7 @@ export function independentDM(api, userId, session, onLock) {
   async function call(path, body = {}) {
     assertActive()
     try {
-      const result = await api('dm', { path, body }, false, session)
+      const result = await api(guest?'browser-dm':'dm', { path, body }, false, session)
       assertActive()
       if (path === 'home') {
         validate(result)
@@ -130,6 +132,7 @@ export function independentDM(api, userId, session, onLock) {
         self ??= result.me
         check(me === (result.device || result.me) && self===result.me)
         rooms = new Map(result.rows.map(r => [r.id, r]))
+        onTimeline?.(result)
       } else if (path.startsWith('read/')) {
         const row = rooms.get(path.slice(5))
         check(row && result.kind === 'dm' && !result.viewerTargets &&
@@ -221,7 +224,12 @@ export function independentDM(api, userId, session, onLock) {
   }
   return {
     call, storage, home, enable, send, accept,
-    stop: () => { stopped = true },
+    watchTimeline(listener) {
+      check(!guest)
+      onTimeline=listener
+      return () => { if(onTimeline===listener)onTimeline=null }
+    },
+    stop: () => { stopped = true; onTimeline=null },
     topUp: current => replenishDM(call, me, current, storage),
     async open(row) {
       // A preview cannot send a pending outgoing frame, create an MLS group,

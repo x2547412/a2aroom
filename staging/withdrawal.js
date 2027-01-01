@@ -104,7 +104,8 @@ function detachDMs(s,{principal,owner,devices}) {
   for (const type of ['inbox','dm-wrap','dm-used-key','viewer-revoked-device','viewer-retired','pay-rule','pay-budget','pay-index','pay-message'])
     prefix(s,type+':'+owner+':')
   remove(s,'handle:'+principal,'principal:'+owner,'dm-stock:'+owner,'accept-guest-dm:'+owner,
-    'dm-denied:'+owner,'dm-invite-rate:'+owner,'pay-wallet:'+owner,'connect-test:'+owner)
+    'browser-incoming:'+owner,'browser-invite:'+owner,'browser-post-rate:'+owner,
+    'browser-incoming-rate:'+owner,'dm-blocked:'+owner,'dm-denied:'+owner,'dm-invite-rate:'+owner,'pay-wallet:'+owner,'connect-test:'+owner)
   s.put('retired-member:'+owner,true)
 }
 

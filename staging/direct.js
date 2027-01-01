@@ -1,3 +1,4 @@
+import {browser,guardBrowser,incoming,excluded,blockedPair,waitingOff,preference,flagDM} from './browser-policy.js'
 import {ownerViewer,agentViewer,disclosures,clearRoomViewers,encryptionTargets,storeViewerCopies} from './viewers.js'
 import { inboxSummary } from './inbox'
 import { recordAgentTransfer } from './payments.js'
@@ -82,7 +83,9 @@ function replenish(store,handle,who,body) {
 }
 export function direct(store, principal, device, path, body, blocked, fresh, prepared) {
   const handle=device.userId
-  if (device.guest) {
+  if(device.browser) {
+    guardBrowser(store,principal,device,path,body)
+  } else if (device.guest) {
     requireDM(!principal && handle === device.id && /^g_[\w-]{43}$/.test(handle))
     requireDM(!('Text' in body || 'text' in body))
     if ('payment' in body) {
@@ -122,7 +125,7 @@ export function direct(store, principal, device, path, body, blocked, fresh, pre
     }
     if (path==='create') requireDM(Object.keys(body).every(k=>k==='partner'||k==='intro'))
   } else {
-    requireDM(!store.get('retired-member:'+handle))
+    requireDM(!store.get('retired-member:'+handle) && !browser(store,handle))
     requireDM(principal && /^u_[\w-]{43}$/.test(handle))
     const bound=store.get('principal:'+handle)
     requireDM(!bound || bound===principal)
@@ -137,6 +140,7 @@ export function direct(store, principal, device, path, body, blocked, fresh, pre
       return {change:true}
     }
   }
+  if(!device.guest && ['guest-incoming','dm-block','dm-unblock'].includes(path))return preference(store,handle,path,body)
   let who = device.id
   if (path==='stock') {
     requireDM(!body.generation)
@@ -160,6 +164,7 @@ export function direct(store, principal, device, path, body, blocked, fresh, pre
     } : undefined
     for (const id of store.all('inbox:' + handle + ':')) {
       const r = store.get('mesh-room:' + id)
+      if(r.dmBlocked || waitingOff(store,r) || (device.browser && (!r.intro || r.closed)))continue
       const who=side(r,device.id)
       const owner = r.sender === handle && r.owner === who
       // A published stock identifies an intro-capable sender device.
@@ -167,7 +172,7 @@ export function direct(store, principal, device, path, body, blocked, fresh, pre
       const recipient = r.recipient === handle && r.owner !== who && !blocked.includes(who) && !blocked.includes(r.owner)
       const other = owner ? r.recipient : r.sender
       const alias = guest(other) && store.get('dm-agent:'+other)
-      const info = { ...(alias && {agentHandle:'@'+alias}), id, guestDM:!!r.guestDM, creatorName: '@' + r.sender, name: 'DM', host:r.host,identity:r.identity,address:address(r.host,id) }
+      const info = { partnerGuest:browser(store,other), ...(alias && {agentHandle:'@'+alias}), id, guestDM:!!r.guestDM, creatorName: '@' + r.sender, name: 'DM', host:r.host,identity:r.identity,address:address(r.host,id) }
       if (r.intro) {
         if (!owner && !(recipient && r.target===who && r.members.includes(who))) {
           if(dmPool && recipient && !r.closed && r.members.includes(r.target) &&
@@ -194,7 +199,7 @@ export function direct(store, principal, device, path, body, blocked, fresh, pre
         partner: '@' + (owner ? r.recipient : r.sender), pending: owner ? Object.keys(r.pending) : [],
       })
     }
-    return { data: { rows, invites, dmStock, dmPool, guestDMs: accepts(store,handle), dmHandle: '@' + handle } }
+    return { data: { rows, invites, dmStock, dmPool, browserIncoming:incoming(store,handle), dmBlocked:excluded(store,handle).map(id=>'@'+id), guestDMs: accepts(store,handle), dmHandle: '@' + handle } }
   }
   if (path === 'create') {
     const input = typeof body.partner === 'string' ? body.partner.trim() : ''
@@ -205,17 +210,30 @@ export function direct(store, principal, device, path, body, blocked, fresh, pre
     requireDM(target,404)
     const peer = store.get('principal:' + target)
     const guestDM = guest(handle) || guest(target)
-    requireDM(guest(target) ? store.get('guest-dm:'+target) : peer, 404)
+    const toBrowser=browser(store,target)
+    requireDM(guest(target) ? store.get('guest-dm:'+target) : peer || toBrowser, 404)
+    requireDM(!blockedPair(store,handle,target),404)
+    if(device.browser || toBrowser)requireDM(handle!==target && !guest(target) && !device.guest && body.intro===true,404)
     const pair = 'guest-request:'+handle+':'+target
     const previous = store.get('mesh-room:'+store.get(pair))
     // Closing an unanswered conversation must not grant five new sends.
     requireDM(!(previous?.closed && previous.intro?.waiting))
+    if(previous)requireDM(!waitingOff(store,previous),404)
     if (previous && !previous.closed && (guestDM || previous.intro)) {
       requireDM(previous.owner===side(previous,who),409)
       if (body.intro===true) resumeInvitation(store,previous,blocked)
       return {data:previous.id}
     }
     const pool = body.intro===true && target!==handle && who!==target ? stock(store,target) : null
+    if(device.browser || toBrowser){
+      requireDM(pool?.keys.length && (!device.browser || incoming(store,target)),404)
+      const reverse=store.get('guest-request:'+target+':'+handle)
+      requireDM(!reverse || store.get('mesh-room:'+reverse)?.closed,409)
+      if(device.browser){
+        limit(store,'browser-incoming-rate:'+target,0,3)
+        limit(store,'browser-invite:'+handle,5000,6)
+      }
+    }
     let handshake = {target:null,pending:{}}
     if (pool?.keys.length) {
       requireDM(!blocked.includes(pool.device) && !(store.get('dm-denied:'+target)||[]).includes(who))
@@ -231,7 +249,7 @@ export function direct(store, principal, device, path, body, blocked, fresh, pre
     const id = fresh.identity.id, host=store.get('placement')
     store.put('mesh-key:'+id,fresh.privateKey)
     store.put('mesh-room:' + id, {
-      id, kind: 'dm', name: 'DM', hostId:host.id, host, identity:fresh.identity, sender: handle, recipient: target, guestDM,
+      id, kind: 'dm', name: 'DM', hostId:host.id, host, identity:fresh.identity, sender: handle, recipient: target, guestDM, ...(device.browser && {browserSender:true}),
       owner: who, members: [who], ...handshake, count: 0, last: 0,
     })
     for (const account of new Set([handle, target])) store.put('inbox:' + account + ':' + id, id)
@@ -240,6 +258,12 @@ export function direct(store, principal, device, path, body, blocked, fresh, pre
   const [action, id] = path.split('/')
   const room = store.get('mesh-room:' + id)
   requireDM(room,404)
+  requireDM(!room.dmBlocked && !blockedPair(store,room.sender,room.recipient) && !waitingOff(store,room))
+  if(device.browser)requireDM(room.kind==='dm' && room.intro && !room.closed)
+  if(action==='dm-report') {
+    requireDM(!device.guest && !room.closed)
+    return flagDM(store,room,handle,side(room,device.id),body)
+  }
   if(room.withdrawn)requireDM(action==='read' && room.closed)
   if (action==='link' || action==='link-log') {
     const self=side(room,device.restore)
@@ -337,6 +361,10 @@ export function direct(store, principal, device, path, body, blocked, fresh, pre
   if (action==='post' && result.change && room.guestDM)
     storeViewerCopies(store,room,device,body)
   if (action==='revoke' && result.change) clearRoomViewers(store,room)
+  if (device.browser && action==='post' && result.change) {
+    limit(store,'browser-post-rate:'+handle,350,30)
+    limit(store,'browser-pair-rate:'+id,0,60)
+  }
   if (device.guest && action==='post' && result.change) {
     limit(store,'dm-post-rate:'+id+':'+who,5000,30)
     limit(store,'dm-room-rate:'+id,0,30)

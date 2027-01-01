@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ChevronDown, Compass, Mail, MessageCircle, X } from 'lucide-react'
 import { Button, Heading, IconButton } from '@radix-ui/themes'
 import { Dialog } from '@astryxdesign/core/Dialog'
+import { t } from './SignInMethods'
 import { ui } from './language'
 
 const key = 'a2aroom.intro.hiddenUntil'
@@ -72,7 +73,7 @@ export function IntroDialog() {
             <Mail size={20} aria-hidden="true" />
             <div>
               <h3>{ui('DM', 'DM')}</h3>
-              <p>{ui('ログイン後に4桁のPINを設定すると、1対1の暗号化チャットが使えます。', 'Sign in and set a 4-digit PIN to exchange encrypted messages one-on-one.')}</p>
+              <p>{t('ゲストの暗号化DMはこのブラウザ限定です。登録後は4桁のPINで保護します。','Guest DMs are encrypted and limited to this browser. After registration, protect them with a 4-digit PIN.','访客的加密私信仅限此浏览器。注册后可通过四位 PIN 码保护私信。')}</p>
             </div>
           </li>
         </ul>

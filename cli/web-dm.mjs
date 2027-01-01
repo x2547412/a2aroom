@@ -42,13 +42,16 @@ export function retireWebDM(db,account) {
   db.prepare("UPDATE web_dm_rooms SET closed=1,package=NULL WHERE initiator=? OR recipient=?").run(account,account)
 }
 
-export function openWebDM(db,origin,allowCreate=false) {
+export function openWebDM(db,origin,allowCreate=false,browserGuestDM=false) {
   // Open on the existing web-auth connection only. There is no data in the
   // public room worker's records, catalog, notices or relay tables.
   db.exec(`
     CREATE TABLE IF NOT EXISTS web_dm_contacts(
       account TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
       origin TEXT NOT NULL, handle TEXT NOT NULL UNIQUE
+    );
+    CREATE TABLE IF NOT EXISTS web_dm_guest_optin(
+      account TEXT PRIMARY KEY REFERENCES web_dm_contacts(account) ON DELETE CASCADE
     );
     CREATE TABLE IF NOT EXISTS web_dm_devices(
       leaf TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES web_dm_contacts(account) ON DELETE CASCADE,
@@ -80,7 +83,18 @@ export function openWebDM(db,origin,allowCreate=false) {
       package TEXT, seq INTEGER NOT NULL DEFAULT 0, waiting INTEGER NOT NULL DEFAULT 1,
       closed INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL
     );
+    -- Retain the type of the original request even across a passkey upgrade.
+    CREATE TABLE IF NOT EXISTS web_dm_guest_requests(
+      room TEXT PRIMARY KEY REFERENCES web_dm_rooms(id) ON DELETE CASCADE
+    );
     CREATE UNIQUE INDEX IF NOT EXISTS web_dm_pairs ON web_dm_rooms(pair) WHERE closed=0;
+    -- Local operator queue. A report never includes message text, ciphertext,
+    -- email addresses, authentication proofs, arbitrary text or attachments.
+    CREATE TABLE IF NOT EXISTS web_dm_reports(
+      room TEXT NOT NULL REFERENCES web_dm_rooms(id) ON DELETE CASCADE,
+      reporter TEXT NOT NULL REFERENCES web_dm_contacts(account) ON DELETE CASCADE,
+      created INTEGER NOT NULL, PRIMARY KEY(room,reporter)
+    );
     CREATE INDEX IF NOT EXISTS web_dm_from ON web_dm_rooms(owner) WHERE closed=0;
     CREATE INDEX IF NOT EXISTS web_dm_to ON web_dm_rooms(target) WHERE closed=0;
     CREATE TABLE IF NOT EXISTS web_dm_events(
@@ -98,6 +112,8 @@ export function openWebDM(db,origin,allowCreate=false) {
   const one=(q,...p)=>db.prepare(q).get(...p)
   const all=(q,...p)=>db.prepare(q).all(...p)
   const pair=(a,b)=>[a,b].sort().join(':')
+  const acceptsGuests=account=>browserGuestDM && !!one('SELECT 1 FROM web_dm_guest_optin WHERE account=?',account)
+  const paused=r=>r.waiting && one('SELECT 1 FROM web_dm_guest_requests WHERE room=?',r.id) && !acceptsGuests(r.recipient)
   const blocked=(a,b)=>one('SELECT 1 FROM web_dm_blocks WHERE (account=? AND other=?) OR (account=? AND other=?)',a,b,b,a)
   function limit(scope,max) {
     const now=Date.now()
@@ -185,16 +201,28 @@ export function openWebDM(db,origin,allowCreate=false) {
     return {...current,handle:contact.handle}
   }
   const group=privateGroups(db,{one,all,run,limit,check,fields,digest,wire,uuid,blocked})
-  function process(account,browser,packet) {
+  function process(account,browser,packet,guest) {
     fields(packet,'body,path')
     const {path,body}=packet
     check(typeof path==='string' && path.length<=60,400)
+    if(guest)check(browserGuestDM &&
+      /^(?:home|stock|settings|create|block|unblock|guest-dm-policy|(?:report|consent|read|package|approve|post)\/[0-9a-f-]{36})$/.test(path))
     if(path==='group/list' && !one("SELECT 1 FROM web_dm_devices WHERE account=? AND browser=? AND state='ready'",account,browser))return null
     const profile=deviceFor(account,browser,path==='home',path.startsWith('link-log/') || path.startsWith('link/'))
     const {leaf,version,linked}=profile
-    if(linked)check(path==='home' || path.startsWith('link-log/') || path.startsWith('link/') ||
-      path.startsWith('read/') || path.startsWith('post/') || path==='block' || path==='unblock')
+    if(linked)check(!guest && (path==='home' || path.startsWith('link-log/') || path.startsWith('link/') ||
+      path.startsWith('report/') || path==='guest-dm-policy' || path==='settings' ||
+      path.startsWith('read/') || path.startsWith('post/') || path==='block' || path==='unblock'))
     const enabled=profile.state==='ready'
+    function settings(){
+      const denied=all('SELECT c.handle FROM web_dm_blocks b JOIN web_dm_contacts c ON c.account=b.other WHERE b.account=?',account)
+      return {me:leaf,enabled,dmHandle:profile.handle,blocked:denied.map(r=>r.handle),
+        ...(browserGuestDM && {guestDMs:acceptsGuests(account)})}
+    }
+    if(path==='settings'){
+      fields(body,'')
+      return settings()
+    }
     // A sender that never uploaded a Welcome cannot permanently reserve a
     // conversation. Its one-time package is burned, never returned to stock.
     run(`UPDATE web_dm_rooms SET closed=1,package=NULL WHERE closed=0 AND seq=0
@@ -204,21 +232,22 @@ export function openWebDM(db,origin,allowCreate=false) {
       const remaining=poolSize-one('SELECT count(*) AS n FROM web_dm_keys WHERE leaf=? AND package IS NOT NULL',leaf).n
       if(path==='home'){
         fields(body,'')
-        const rows=all(`SELECT r.*,c.handle,
+        const rows=all(`SELECT r.*,c.handle,a.kind AS partner_kind,
           (SELECT count(*) FROM web_dm_events e WHERE e.room=r.id AND json_extract(e.event,'$.reaction')=1) AS controls
           FROM web_dm_rooms r JOIN web_dm_contacts c
           ON c.account=CASE WHEN r.owner=? THEN r.recipient ELSE r.initiator END
+          JOIN accounts a ON a.id=c.account
           WHERE r.closed=0 AND (r.owner=? OR (r.target=? AND r.seq>0))
-          ORDER BY r.updated DESC`,leaf,leaf,leaf).map(r=>({...r,linked:links(r.id)}))
+          ORDER BY r.updated DESC`,leaf,leaf,leaf).filter(r=>!paused(r)).map(r=>({...r,linked:links(r.id)}))
           .filter(r=>!linked || r.linked.some(e=>e.device===linked && e.author===leaf)).map(r=>({
             ...(r.linked.length && {links:r.linked.map(({device,author,sequence})=>({device,author,sequence}))}),
             id:r.id,kind:'dm',guestDM:false,connected:true,owner:r.owner===leaf,self:leaf,
+            partnerGuest:r.partner_kind==='browser-dm',
             partner:r.handle,members:r.seq?[r.owner,r.target]:[r.owner],target:r.target,
             pending:!r.seq?[r.target]:[],intro:{id:r.group_id,waiting:!!r.waiting},
             last:Math.max(0,r.seq-1),messageCount:Math.max(0,r.seq-1-r.controls-r.linked.length),timelineVersion:r.seq,lastPostAt:r.seq>1?r.updated:null,
           }))
-        const denied=all('SELECT c.handle FROM web_dm_blocks b JOIN web_dm_contacts c ON c.account=b.other WHERE b.account=?',account)
-        return {me:leaf,enabled,...(linked && {device:linked}),dmHandle:profile.handle,rows,invites:[],blocked:denied.map(r=>r.handle),
+        return {...settings(),...(linked && {device:linked}),rows,invites:[],
           dmStock:!linked && remaining?{remaining,version}:null}
       }
       fields(body,'keys,version')
@@ -241,11 +270,18 @@ export function openWebDM(db,origin,allowCreate=false) {
       return true
     }
     check(enabled)
+    if(path==='guest-dm-policy'){
+      fields(body,'enabled')
+      check(browserGuestDM && typeof body.enabled==='boolean')
+      if(body.enabled)run('INSERT OR IGNORE INTO web_dm_guest_optin VALUES(?)',account)
+      else run('DELETE FROM web_dm_guest_optin WHERE account=?',account)
+      return true
+    }
     if(path.startsWith('group/'))return group(account,leaf,path.slice(6),body,allowCreate)
     if(['create','block','unblock'].includes(path)){
       fields(body,path==='create'?(body?.kind==='dm'?'intro,kind,partner':'intro,partner'):'partner')
       check(identifier(body.partner),400)
-      const contact=one('SELECT account FROM web_dm_contacts WHERE origin=? AND handle=?',origin,body.partner)
+      const contact=one('SELECT account,kind FROM web_dm_contacts JOIN accounts ON id=account WHERE origin=? AND handle=?',origin,body.partner)
       check(contact && contact.account!==account,404)
       const other=contact.account, key=pair(account,other)
       if(path==='block') {
@@ -260,11 +296,14 @@ export function openWebDM(db,origin,allowCreate=false) {
       }
       check(body.intro===true,400)
       check(!blocked(account,other),404)
-      const previous=one('SELECT id,owner,seq FROM web_dm_rooms WHERE pair=? AND closed=0',key)
+      const previous=one('SELECT id,owner,seq,waiting,recipient FROM web_dm_rooms WHERE pair=? AND closed=0',key)
       if(previous){
+        check(!paused(previous),404)
         check(previous.owner===leaf||previous.seq>0,409)
         return previous.id
       }
+      check((browserGuestDM || contact.kind!=='browser-dm') && (!guest || acceptsGuests(other)),404)
+      if(guest)limit('guest-incoming:'+other,3)
       // A sender cannot give itself another five messages by blocking and
       // unblocking the recipient or having its own browser key retired.
       check(!one('SELECT 1 FROM web_dm_unanswered WHERE sender=? AND recipient=?',account,other),404)
@@ -278,21 +317,33 @@ export function openWebDM(db,origin,allowCreate=false) {
       const id=randomUUID()
       run(`INSERT INTO web_dm_rooms(id,pair,group_id,initiator,recipient,owner,target,package,updated)
         VALUES(?,?,?,?,?,?,?,?,?)`,id,key,kp.id,account,other,leaf,target,kp.package,Date.now())
+      if(guest)run('INSERT INTO web_dm_guest_requests VALUES(?)',id)
       return id
     }
     const [action,id]=path.split('/')
-    check(path===action+'/'+id && uuid(id) && ['consent','read','package','approve','post','link-log','link'].includes(action),400)
+    check(path===action+'/'+id && uuid(id) && ['report','consent','read','package','approve','post','link-log','link'].includes(action),400)
     const room=one('SELECT * FROM web_dm_rooms WHERE id=? AND closed=0 AND (owner=? OR target=?)',id,leaf,leaf)
     check(room,404)
     const owner=room.owner===leaf
+    check(!paused(room))
     check((owner?room.initiator:room.recipient)===account && !blocked(room.initiator,room.recipient))
     const roster=links(id)
     if(action==='link' || action==='link-log')return restore(profile,action,room,body,roster)
     if(linked)check(roster.some(e=>e.device===linked && e.author===leaf))
+    if(action==='report'){
+      fields(body,'')
+      check(room.seq>1)
+      if(!one('SELECT 1 FROM web_dm_reports WHERE room=? AND reporter=?',id,account)){
+        limit('report:'+account,5)
+        run('INSERT INTO web_dm_reports VALUES(?,?,?)',id,account,Date.now())
+      }
+      return true
+    }
     if(action==='consent') {
       fields(body,'')
       check(!owner && room.seq>0)
       run('UPDATE web_dm_rooms SET waiting=0 WHERE id=?',id)
+      run('DELETE FROM web_dm_guest_requests WHERE room=?',id)
       run('DELETE FROM web_dm_unanswered WHERE sender=? AND recipient=?',room.initiator,room.recipient)
       return true
     }
@@ -354,9 +405,10 @@ export function openWebDM(db,origin,allowCreate=false) {
     try {
       // Share SQLite's write lock with CLI revocation so a stale session never
       // races a commit. HTTP already verified the origin, signing key and nonce.
-      check(user().id===account.id && typeof device==='string' && /^[\w-]{43}$/.test(device),401)
+      const current=user()
+      check(current.id===account.id && typeof device==='string' && /^[\w-]{43}$/.test(device),401)
       const browser=digest(JSON.stringify(['dm-browser',origin,account.id,device]))
-      const result=process(account.id,browser,packet)
+      const result=process(account.id,browser,packet,current.kind==='browser-dm')
       db.exec('COMMIT')
       return result
     }catch(e) {

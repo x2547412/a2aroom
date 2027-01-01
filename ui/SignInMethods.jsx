@@ -1,3 +1,4 @@
+import {guestStatus,signupWithDM} from './browser-inbox'
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {base64url} from 'jose'
 import {rootFor} from './mesh'
@@ -83,10 +84,11 @@ export function PasskeySettings({api,device,enabled=true}) {
   </section>
 }
 
-export function SignInMethods({methods,api,google,done,close,dm,preferences,mark:Mark,initialError=''}) {
+export function SignInMethods({methods,api,google,done,close,dm,preferences,mark:Mark,initialError='',localGuest}) {
   const [pending,setPending]=useState('')
   const [error,fail]=useState(initialError)
   const [address,setAddress]=useState('')
+  const [guestId,rememberGuest]=useState('')
   const [step,setStep]=useState('methods')
   const panel=useRef(null)
   const transition=useRef(null)
@@ -109,7 +111,7 @@ export function SignInMethods({methods,api,google,done,close,dm,preferences,mark
     if(!from)return
     transition.current=null
     const box=panel.current
-    const target=box.querySelector('input, [data-access=email]')
+    const target=box.querySelector('input, [data-guest-dm=transfer], [data-access=email]')
     target?.focus({preventScroll:true})
     box.closest('.modal').scrollTop=0
     if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches && box.animate){
@@ -130,15 +132,23 @@ export function SignInMethods({methods,api,google,done,close,dm,preferences,mark
     try{await action()}catch(e){fail(accessProblem(e))}
     finally{setPending('')}
   }
-  function pass(action) {
+  function pass(action,transfer=false) {
     perform(action,async()=>{
-      await useCredential(call,action)
-      await done(action==='signup')
+      if(action==='signup' && choosing && localGuest!==false){
+        const id=await guestStatus(localGuest,api)
+        if(id){
+          rememberGuest(id)
+          move('transfer')
+          return
+        }
+      }
+      await useCredential(transfer?signupWithDM(call,guestId,localGuest):call,action)
+      await done(action==='signup',transfer)
     })
   }
   function submit(event) {
     event.preventDefault()
-    if(busy || choosing)return
+    if(busy || choosing || step==='transfer')return
     const data=new FormData(event.currentTarget)
     if(email){
       const value=data.get('email').trim()
@@ -156,7 +166,7 @@ export function SignInMethods({methods,api,google,done,close,dm,preferences,mark
     }
   }
   const signIn=ui('ログイン','Sign in')
-  const title=choosing?(dm?ui('DMを使うにはログイン','Sign in to use DMs'):signIn)
+  const title=step==='transfer'?t('ゲストのDMを引き継ぐ','Keep your guest DMs','保留访客私信'):choosing?signIn
     :email?t('メールアドレスを入力','Enter your email','输入邮箱地址')
     :t('確認コードを入力','Enter your code','输入验证码')
   const spinner=<LoaderCircle className="signin-spinner" size={18} aria-hidden="true"/>
@@ -164,7 +174,7 @@ export function SignInMethods({methods,api,google,done,close,dm,preferences,mark
     {choosing ? preferences && <button type="button" className="icon-button link-button signin-start"
       aria-label={ui('設定','Settings')} disabled={busy} onClick={preferences}><Settings size={18}/></button>
       : <button type="button" className="icon-button signin-start" data-access="back" disabled={busy}
-        aria-label={t('戻る','Back','返回')} onClick={()=>move(email?'methods':'email')}><ArrowLeft size={19}/></button>}
+        aria-label={t('戻る','Back','返回')} onClick={()=>move(email || step==='transfer'?'methods':'email')}><ArrowLeft size={19}/></button>}
     <span className="signin-mark" aria-hidden="true">
       {Mark?<Mark size={44}/>:<img src="/icons/brand-mark.png" alt="" width="44" height="44"/>}
     </span>
@@ -204,6 +214,14 @@ export function SignInMethods({methods,api,google,done,close,dm,preferences,mark
                 'Confirm your new passkey, then choose which guest rooms to transfer in Rooms.',
                 '验证新通行密钥后，可在房间列表中选择要转移的房间。')}</small>
             </div>}
+          </> : step==='transfer'?<>
+            <p>{t('このブラウザのDMを新しいアカウントに移します。引き継いだ後はゲストとして開けません。',
+              'Move the DMs in this browser to your new account. Guest access will end.',
+              '将本浏览器中的私信转移到新账号。转移后无法再以访客身份打开。')}</p>
+            <GlassButton flat type="button" data-guest-dm="transfer" className="primary-button"
+              disabled={busy} onClick={()=>pass('signup',true)}>{busy && spinner}{t('引き継いで保存','Transfer and save','转移并保存')}</GlassButton>
+            <button type="button" className="signin-existing" disabled={busy}
+              onClick={()=>pass('signup')}>{t('DMを移さずに登録','Register without transferring DMs','仅注册，不转移私信')}</button>
           </> : <>
             <p id="signin-hint" role="status">{email
               ?methods.email?t('初回はこのサイトにアカウントが作成されます。別のログイン方法とは連携されません。',

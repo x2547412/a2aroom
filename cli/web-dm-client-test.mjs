@@ -1,6 +1,7 @@
 // Run after building the independent app. The shared fixture uses fresh
 // loopback hosts, disallows external connections and removes all test data.
 import assert from 'node:assert/strict'
+import {setupPIN} from './web-pin-fixture.mjs'
 import {randomUUID} from 'node:crypto'
 import {readFileSync,readdirSync} from 'node:fs'
 import {join} from 'node:path'
@@ -58,7 +59,7 @@ async function browser(host,user,width,language,theme,enabled=true) {
   const account=await f.signIn(p,host,user)
   await p.locator(dm).click()
   if(!enabled)return {p,account}
-  await p.locator('.independent-dm .empty-state .primary-button').click()
+  await setupPIN(p)
   await p.locator(contact).click()
   await layout(p,language+'-contact-'+width)
   const handle=await p.locator(address).inputValue()
@@ -252,19 +253,40 @@ try {
   await a.locator(dm).click()
   await a.locator(row).filter({hasText:'This message was deleted.'}).waitFor()
   const {p:d}=await browser('A',email,390,'en','light',false)
-  await d.getByText('Sign in on the device registered for DMs.').waitFor()
+  const form=d.locator('form.dm-pin[data-step=restore]')
+  await form.locator('[name=pin]').fill('1111')
+  await form.locator('button[type=submit]').click()
+  await form.locator('[role=alert]').waitFor()
+  assert(!(await d.locator('body').innerText()).includes(marker))
   assert.equal(await d.locator(row).count(),0)
+  await form.locator('[name=pin]').fill('8172')
+  await form.locator('button[type=submit]').click()
+  await d.locator(row).click()
+  await seen(d,'sixth')
+  await d.locator('#post-10 .post-deleted').waitFor()
+  assert(await sealed(d,first))
+  await d.reload()
+  await d.locator(row).waitFor()
+  console.log('PASS automatic PIN backup, linked browser unlock, reload and deleted messages')
   const {p:e,handle:elsewhere,account:other}=await browser('B',email,390,'en','light')
   assert(first!==other && elsewhere!==alice)
   await start(e,bob,'cross-host')
   await e.locator('dialog [role=alert]').waitFor()
   assert.equal(await e.locator(row).count(),0)
   await e.keyboard.press('Escape')
-  console.log('Reload, search, logout, same-device restore, second-device denial and domain separation passed')
+  console.log('Reload, search, logout, same-device restore, second-device PIN enforcement and domain separation passed')
   await a.locator(row).click()
   await seen(a,'sixth')
-  await a.locator('button[aria-label=Block]').click()
-  await a.locator('dialog .agent-delete-submit').click()
+  await a.getByRole('button',{name:'Report and block'}).click()
+  await a.getByRole('button',{name:'Report conversation'}).click()
+  const [report]=await Promise.all([
+    a.waitForRequest(req=>req.url().endsWith('/api/dm') &&
+      JSON.parse(req.postDataJSON().content).body.path.startsWith('report/')),
+    a.getByRole('button',{name:'Submit report'}).click(),
+  ])
+  assert.deepEqual(JSON.parse(report.postDataJSON().content).body.body,{})
+  await a.getByText('Report submitted.').waitFor()
+  await a.locator('dialog').getByRole('button',{name:'Block',exact:true}).click()
   await a.locator(contact).waitFor()
   await b.locator(contact).waitFor()
   assert.equal(await b.locator(row).count(),0)
@@ -326,15 +348,15 @@ try {
   await b.locator('dialog input[name=confirm]').fill('DELETE')
   await b.locator('dialog button[type=submit]').click()
   await b.locator('#account[data-signed-in="false"]').waitFor()
-  assert(await b.evaluate(async id=>!(await indexedDB.databases()).some(d=>d.name==='independent-dm-mls:'+id),second))
+  assert(await b.evaluate(async id=>!(await indexedDB.databases()).some(d=>['independent-dm-mls:'+id,'independent-dm-vault:'+id].includes(d.name)),second))
   assert(second!==await f.signIn(b,'A','bob@example.test'))
   await b.locator(dm).click()
-  await b.locator('.independent-dm .empty-state .primary-button').waitFor()
+  await b.locator('form.dm-pin[data-step=start]').waitFor()
   assert.equal(await b.locator(row).count(),0)
   for(const p of [a,b,c,d,e])assert.deepEqual(await p.evaluate(()=>window.blockedResources),[])
   assert.deepEqual(faults,[])
   f.assertIsolated()
-  console.log('PASS independent DM browser: block, unblock with fresh history, active session revocation, withdrawal erasure and new account, 320/390/1100px, ja/en/zh-Hans')
+  console.log('PASS independent DM browser: report without message, block, unblock with fresh history, active session revocation, withdrawal erasure and new account, 320/390/1100px, ja/en/zh-Hans')
 } finally {
   await f.close()
 }

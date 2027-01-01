@@ -1,7 +1,8 @@
 // Local HTTPS + real WebAuthn via a disposable Chromium authenticator.
 // No credentials, email, or traffic to real sites.
 import assert from 'node:assert/strict'
-import {sharedFixture} from './web-shared-fixture.mjs'
+import {setupPIN} from './web-pin-fixture.mjs'
+import {eventually,sharedFixture} from './web-shared-fixture.mjs'
 import {DatabaseSync} from 'node:sqlite'
 import {randomUUID} from 'node:crypto'
 
@@ -29,7 +30,7 @@ async function security(p) {
 }
 async function enable(p) {
   await go(p,'dm')
-  await p.locator('.independent-dm .empty-state .primary-button').click()
+  await setupPIN(p)
   await p.locator('.inbox-heading button.toolbar-button').click()
   const handle=await p.locator('dialog textarea[readonly]').inputValue()
   await p.keyboard.press('Escape')
@@ -78,15 +79,25 @@ try{
   await a.locator('dialog button[type=submit]').click()
   await b.locator('.dm-preview').filter({hasText:message}).waitFor()
   await b.locator('.independent-dm .room-row').click()
+  const savedRooms=()=>{
+    const db=new DatabaseSync(root+'/web-auth.sqlite',{readOnly:true})
+    try {
+      return db.prepare('SELECT COUNT(*) n FROM local_rooms JOIN local_vault USING(generation) JOIN web_dm_devices USING(leaf) WHERE account=?').get(id).n
+    } finally {db.close()}
+  }
+  assert.equal(savedRooms(),0)
   await b.locator('.dm-consent button').click()
   await b.locator('.composer textarea').waitFor()
   await a.locator('.composer textarea').waitFor()
+  await eventually(()=>savedRooms()===1)
+  console.log('PASS automatic encrypted backup after approval, pending requests excluded')
   await security(a)
   await a.locator('[data-page=recovery]').click()
   await a.locator('[data-save-history]').click()
   const pin='6351'
   await a.locator('[data-vault] [name=pin]').fill(pin)
   await a.locator('[data-vault] [name=again]').fill(pin)
+  await a.locator('[data-vault] [type=checkbox]').check()
   await a.locator('[data-vault] button[type=submit]').click()
   await a.locator('[data-vault] [role=status]').waitFor()
   assert.equal(await a.locator('[data-vault] [role=status]').innerText(),'History saved.')
@@ -102,7 +113,7 @@ try{
   assert.equal(await d.locator('.composer').count(),0)
   assert.equal(await d.locator('[data-save-history]').count(),0)
   assert(await d.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
-  await f.signIn(c,'A','charlie@example.test')
+  const charlie=await f.signIn(c,'A','charlie@example.test')
   await security(c)
   await c.locator('[data-page=recovery]').click()
   await c.getByText('Save history on the original device first.').waitFor()
@@ -112,7 +123,7 @@ try{
     try {
       const rows=db.prepare('SELECT * FROM local_vault').all()
       assert(!JSON.stringify(rows).includes(message))
-      return rows.length
+      return db.prepare('SELECT COUNT(*) n FROM local_vault JOIN web_dm_devices USING(leaf) WHERE account=?').get(id).n
     } finally{db.close()}
   }
   assert.equal(inspect(),1)
@@ -155,11 +166,46 @@ try{
   f.control('A','web-revoke',{kind:'cli',email:account,confirm:true})
   assert.equal(inspect(),0)
   const retired=new DatabaseSync(root+'/web-auth.sqlite',{readOnly:true})
-  for(const table of ['local_rooms','local_prepared','web_dm_restore','login_credentials','local_resume','local_share'])
+  for(const table of ['local_prepared','web_dm_restore','login_credentials'])
     assert.equal(retired.prepare('SELECT COUNT(*) n FROM '+table).get().n,0)
+  for(const table of ['local_rooms','local_unlocked','local_resume','local_share'])
+    assert.equal(retired.prepare('SELECT COUNT(*) n FROM '+table+' WHERE generation NOT IN (SELECT generation FROM local_vault)').get().n,0)
+  assert.equal(retired.prepare('SELECT COUNT(*) n FROM local_vault').get().n,1)
   retired.close()
   await d.locator('.composer textarea').waitFor({state:'detached'})
   assert(!await d.getByText(message).count())
-  f.assertIsolated()
   console.log('PASS revocation removes PIN archive and both sessions')
+  // The server commits but the browser never sees the first successful save.
+  // Opening the original PIN must succeed, with no second save or PIN reset.
+  await c.evaluate(()=>{
+    const send=window.fetch
+    window.saveCount=0
+    window.fetch=async(url,init)=>{
+      const result=await send(url,init)
+      if(url==='/api/vault' && result.ok && JSON.parse(JSON.parse(init.body).content).body.action==='vault-save'){
+        window.saveCount++
+        throw new TypeError('Simulated lost backup receipt')
+      }
+      return result
+    }
+  })
+  await go(c,'dm')
+  const form=c.locator('form.dm-pin')
+  await form.locator('[name=pin]').fill('6952')
+  await form.locator('[name=again]').fill('6952')
+  await c.locator('form.dm-pin[data-step=restore]').waitFor()
+  await form.locator('[name=pin]').fill('6952')
+  await form.locator('button[type=submit]').click()
+  await c.locator('.inbox-heading button.toolbar-button').waitFor()
+  assert(await c.evaluate(async id=>{
+    const done=req=>new Promise((resolve,reject)=>{req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})
+    const db=await done(indexedDB.open('independent-dm-vault:'+id))
+    try {
+      const [entry]=await done(db.transaction('keys').objectStore('keys').getAll())
+      return window.saveCount===1 && entry.key instanceof CryptoKey && !entry.key.extractable &&
+        entry.key.algorithm.name==='AES-GCM' && Object.keys(entry).sort().join()==='generation,key'
+    } finally {db.close()}
+  },charlie))
+  f.assertIsolated()
+  console.log('PASS lost PIN receipt recovery, single save and non-extractable cached AES key')
 }finally{await f.close()}

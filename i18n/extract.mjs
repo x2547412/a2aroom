@@ -23,9 +23,12 @@ function translate(file) {
   const edits=[]
   function visit(n,p) {
     if(!n || typeof n.type!=='string')return
-    // Independent-only controls already supply reviewed copy in each language.
-    if(n.type==='CallExpression' && (n.callee.name==='t' || n.callee.name==='authText') && n.arguments.length===3 &&
-      /[/](?:Independent[^/]*|SignInMethods|Withdrawal|Stage|Username|Guest)[.]jsx$/.test(file))return
+    // These controls already supply reviewed copy in all three languages.
+    // Translating a Chinese literal again would treat it as a Japanese key.
+    if(n.type==='CallExpression' && n.arguments.length===3 &&
+      (((n.callee.name==='t' || n.callee.name==='authText') &&
+        /[/](?:Independent[^/]*|SignInMethods|Withdrawal|Stage|Username|Guest|IntroDialog|DMSafety)[.]jsx$/.test(file)) ||
+       (n.callee.name==='phrase' && file.endsWith('/IndependentDM.jsx'))))return
     if(n.type==='CallExpression' && n.callee.name==='ui') {
       const [a,b]=n.arguments
       if(a?.type==='StringLiteral') {

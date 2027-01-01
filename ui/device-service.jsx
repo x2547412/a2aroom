@@ -194,10 +194,10 @@ function useDeviceService() {
   }, [invalidate, refresh])
   const key = accountKey(view)
   const session = view?.session || ''
-  const sessionApi = useCallback(async (op, body, anonymous) => {
+  const sessionApi = useCallback(async (op, body, anonymous, guestSession) => {
     if (key !== active.current) throw Error()
     try {
-      const result = await api(op, body, anonymous, session)
+      const result = await api(op, body, anonymous, op==='browser-dm' && !session ? guestSession : session)
       if (key !== active.current) throw Error()
       return result
     } catch (e) {

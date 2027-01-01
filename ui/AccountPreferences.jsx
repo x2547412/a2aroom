@@ -1,3 +1,4 @@
+import {GuestRequests} from './DMSafety'
 import {PasskeySettings} from './SignInMethods'
 import { useState } from 'react'
 import { ChevronDown, KeyRound, MessageCircle, Monitor, Plus, UserX } from 'lucide-react'
@@ -89,6 +90,7 @@ export function PrivacySettings({ home, busy, run, api }) {
   const candidates = devices.filter(d=>d.id!==me.id && !blocked.includes(d.id))
   function toggle(id) { run(()=>api('block/'+id)) }
   return <>
+    <GuestRequests enabled={home.browserIncoming} busy={busy} change={enabled=>run(()=>api('guest-incoming',{enabled}))}/>
     {typeof home.guestDMs==='boolean' && <label className="settings-row host-guest-policy">
       <span className="settings-row-icon"><MessageCircle size={19} aria-hidden="true"/></span>
       <span className="settings-row-text">
@@ -103,7 +105,11 @@ export function PrivacySettings({ home, busy, run, api }) {
     </label>}
     <section className="device-section" aria-labelledby="blocked-users">
       <h2 id="blocked-users">{ui('ブロック済みユーザー', 'Blocked users')}</h2>
-      {!blocked.length && <p>{ui('ブロックしているユーザーはいません。', 'You haven’t blocked anyone.')}</p>}
+      {home.dmBlocked?.map(partner=><div className="settings-row" key={partner}>
+        <span className="settings-row-text"><bdi>{partner}</bdi></span>
+        <button type="button" className="text-button" disabled={busy} onClick={()=>run(()=>api('dm-unblock',{partner}))}>{ui('ブロックを解除','Unblock')}</button>
+      </div>)}
+      {!blocked.length && !home.dmBlocked?.length && <p>{ui('ブロックしているユーザーはいません。', 'You haven’t blocked anyone.')}</p>}
       {blocked.map(id=>{
         const device=devices.find(d=>d.id===id)
         return <div className="settings-row" key={id}>

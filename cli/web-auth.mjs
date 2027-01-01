@@ -35,7 +35,7 @@ function privateFile(file, create) {
   } finally { closeSync(fd) }
 }
 
-export function openWebAuth({root, origin, smtp,google:settings,passkeys=true,signup=false}) {
+export function openWebAuth({root, origin, smtp,google:settings,passkeys=true,signup=false,browserGuestDM=false}) {
   const google=googleConfig(settings)
   const dir = lstatSync(root)
   enforce(dir.isDirectory() && dir.uid === process.getuid() && !(dir.mode & 0o077),403)
@@ -110,7 +110,7 @@ export function openWebAuth({root, origin, smtp,google:settings,passkeys=true,si
         writeFileSync(secretFile,randomBytes(32),{mode:0o600,flag:'wx',flush:true})
       }
       secret = privateFile(secretFile,false)
-      provider=webAccess({db,one,run,transaction,mac,allowed,session,newSession,origin,google,passkeys,signup})
+      provider=webAccess({db,one,run,transaction,mac,allowed,session,newSession,origin,google,passkeys,signup,browserGuestDM})
       clean()
     })
   } catch (e) {
@@ -146,6 +146,30 @@ export function openWebAuth({root, origin, smtp,google:settings,passkeys=true,si
     return transaction(() => take('public-'+action, device, perDevice, window) &&
       take('public-'+action, 'global', total, window))
   }
+  // A guest is a DM-only SQLite principal, not a session. The owner binding is
+  // scoped to this origin, server secret and verified non-exportable device key.
+  // Never accept the UUID alone as proof and never look it up via an email.
+  function browserDM(device,enable=false) {
+    enforce(browserGuestDM===true && proof(device),403)
+    const owner=mac('browser-dm',device)
+    const current=one("SELECT id FROM accounts WHERE kind='browser-dm' AND owner=?",owner)
+    if(current || !enable)return {id:current?.id || null}
+    return transaction(()=>{
+      enforce(take('browser-dm-create',device,2,60*minute) &&
+        take('browser-dm-create','global',60,60*minute),429)
+      const id=randomUUID()
+      run("INSERT INTO accounts VALUES(?,?,'browser-dm','')",id,owner)
+      return {id}
+    })
+  }
+  function allowBrowserDM(device,path) {
+    // Charge attempts even when a handle does not exist or has opted out.
+    // Do not depend solely on a device key, which a visitor can regenerate.
+    const isInvite=path==='create'
+    const label=isInvite?'browser-dm-invite':'browser-dm-call'
+    return transaction(()=>take(label,device,isInvite?5:120,minute) &&
+      take(label,'global',isInvite?30:900,minute))
+  }
   function challenge(owner, purpose, binding, admin, cli) {
     const code = cli ? 'cli-'+randomBytes(24).toString('base64url') :
       String(randomInt(100000000)).padStart(8,'0')
@@ -171,12 +195,13 @@ export function openWebAuth({root, origin, smtp,google:settings,passkeys=true,si
   function activeToken(token) {
     return proof(token) && !!one('SELECT 1 FROM sessions WHERE digest=? AND expires>?',mac('session',token),Date.now())
   }
+  const sessionID=token=>mac('session',token)
   function session({token,device}) {
     enforce(proof(token) && proof(device),401)
     const user=one(`SELECT a.id,a.kind,a.address AS email,s.admin FROM sessions AS s
       JOIN accounts AS a ON a.id=s.user_id WHERE s.digest=? AND s.browser=? AND s.expires>?`,
       mac('session',token),mac('device',device),Date.now())
-    enforce(user,401)
+    enforce(user && user.kind!=='browser-dm',401)
     return {...user,admin:!!user.admin}
   }
   function accountName(input,desired) {
@@ -268,6 +293,7 @@ export function openWebAuth({root, origin, smtp,google:settings,passkeys=true,si
     return {ok:true}
   }
   function newSession(owner,kind,address,admin,method,device) {
+      enforce(['google','passkey','cli','email'].includes(kind),403)
       let id=one('SELECT id FROM accounts WHERE owner=?',owner)?.id
       if (!id) {
         id=randomUUID()
@@ -330,5 +356,5 @@ export function openWebAuth({root, origin, smtp,google:settings,passkeys=true,si
     secret.fill(0)
     db.close()
   }
-  return {accountName,seat,access:provider.access,callbackGoogle:provider.callbackGoogle,request,verify,session,activeToken,logout,withdraw,issue,revoke,allowGuest,close}
+  return {accountName,seat,access:provider.access,callbackGoogle:provider.callbackGoogle,request,verify,session,sessionID,activeToken,logout,withdraw,issue,revoke,allowGuest,browserDM,allowBrowserDM,close}
 }

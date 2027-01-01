@@ -70,7 +70,7 @@ export class RoomHost extends DurableObject {
   googlePrincipal(subject,started) { return currentPrincipal(this,subject,started) }
   withdrawalRooms(owner) { return sharedList(this,owner) }
   retireIdentity(job) { return retireIdentity(this,job) }
-  retiredMember(id) { return !!this.get('retired-member:'+id) }
+  retiredMember(id) { return !!(this.get('retired-member:'+id) || this.get('browser-dm:'+id) || this.get('principal:'+id)) }
   projectRooms(rows) {return externalRefs(this,rows)}
   async localHost(slot='primary',name='alpha') {
     return {...await makeHost(this,slot,name),local:true,operator:'A2aroom 運営'}
@@ -760,7 +760,9 @@ export class RoomHost extends DurableObject {
       const roomId = path.split('/')[1]
       const dmPath = /^(link|link-log|request|package|approve|read|receipts|post|revoke|end|consent)\/r_[\w-]{43}$/.test(path) && !sharedPath && !this.get('mesh-room:'+roomId)
       const viewer = /^viewer\/(start|list|read|revoke)$/.test(path)
-      const dmOperation = viewer || dmPath || (path === 'create' && body.kind === 'dm') ||
+      const dmControl = /^(?:dm-block|dm-unblock|dm-report\/r_[\w-]{43})$/.test(path)
+      const dmPreferences = path==='guest-incoming' || path==='dm-unblock'
+      const dmOperation = viewer || (dmControl && !dmPreferences) || dmPath || (path === 'create' && body.kind === 'dm') ||
         path === 'stock' || (roomId && this.get('mesh-room:'+roomId)?.kind === 'dm')
       const access = google && (dmOperation || path === 'home') && this.get('dm-access:' + device.id)
       const unlocked = access && this.get('archive:' + access.owner)?.generation === access.generation
@@ -855,7 +857,7 @@ export class RoomHost extends DurableObject {
       }
       const newDM = path === 'create' && body.kind === 'dm' && Object.hasOwn(body, 'partner')
       let inbox
-      if ((path === 'home' || path === 'guest-dm-policy' || path === 'stock' || path==='linked-stock' || dmPath || newDM) && !this.ctx.id.name?.startsWith('check:')) {
+      if ((dmPreferences || dmControl || path === 'home' || path === 'guest-dm-policy' || path === 'stock' || path==='linked-stock' || dmPath || newDM) && !this.ctx.id.name?.startsWith('check:')) {
         check(device.verified && (google || principal === 'local-integration'), 403)
         if (dmPath) check(!Object.hasOwn(body, 'Text') && !Object.hasOwn(body, 'text'), 403)
         const result = await this.env.HOST.getByName('private:dm').directMessage(
@@ -931,6 +933,8 @@ export class RoomHost extends DurableObject {
         result.data.dmStock = inbox.dmStock
         result.data.dmPool = inbox.dmPool
         result.data.guestDMs = inbox.guestDMs
+        result.data.browserIncoming = inbox.browserIncoming
+        result.data.dmBlocked = inbox.dmBlocked
         result.data.dmHandle = inbox.dmHandle
         result.data.rows.push(...inbox.rows)
         result.data.invites.push(...inbox.invites)

@@ -41,7 +41,8 @@ function webSettings(file) {
   const st=lstatSync(file)
   check(st.isFile() && st.uid===process.getuid() && !(st.mode&0o077) && st.size<=8192)
   const cfg=JSON.parse(readFileSync(file,'utf8'))
-  check(isObject(cfg) && Object.keys(cfg).every(k=>['origin','port','smtp','google','passkeys','passkeySignup','publishDomain','verifyPeerDomains','brandName','brandLogo','browserGuests','hiddenGuestRooms'].includes(k)),400)
+  check(isObject(cfg) && Object.keys(cfg).every(k=>['origin','port','smtp','google','passkeys','passkeySignup','publishDomain','verifyPeerDomains','brandName','brandLogo','browserGuests','browserGuestDM','hiddenGuestRooms'].includes(k)),400)
+  check(cfg.browserGuestDM===undefined || typeof cfg.browserGuestDM==='boolean',400)
   if(cfg.hiddenGuestRooms!==undefined)
     check(Array.isArray(cfg.hiddenGuestRooms) && cfg.hiddenGuestRooms.length<=8 &&
       cfg.hiddenGuestRooms.every(id=>typeof id==='string' && /^fed-cli-[a-f0-9]{32}-w-[a-f0-9]{30}$/.test(id)),400)
@@ -167,7 +168,9 @@ export async function startWeb({root,h,cfg,domains}) {
   // New registrations must be enabled by the operator. Existing CLI-only
   // hosts do not gain an open account-registration endpoint on upgrade.
   if(cfg.passkeySignup===true && methods.passkey)methods.signup=true
-  const auth=openWebAuth({root,origin,smtp,google:cfg.google,passkeys:methods.passkey,signup:!!methods.signup})
+  const browserGuestDM=cfg.browserGuestDM===true
+  const capability=browserGuestDM?{browserGuestDM:true}:{}
+  const auth=openWebAuth({root,origin,smtp,google:cfg.google,passkeys:methods.passkey,signup:!!methods.signup,browserGuestDM})
   const db=new DatabaseSync(root+'/web-auth.sqlite')
   db.exec('PRAGMA secure_delete=ON; PRAGMA busy_timeout=4000; PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS nonces(id TEXT PRIMARY KEY,expiry INTEGER)')
   const policy=cfg.browserGuests
@@ -181,7 +184,7 @@ export async function startWeb({root,h,cfg,domains}) {
     FOREIGN KEY(account,device,room) REFERENCES joined(account,device,room) ON DELETE CASCADE)`)
   const hasGuests=!!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='browser_joined'").get()
   const inFlight=new Set()
-  const dm=openWebDM(db,origin,policy?.create===true)
+  const dm=openWebDM(db,origin,policy?.create===true,browserGuestDM)
   const vault=localVault(db,origin,auth)
   const mesh=(action,room,data)=>request(h.mesh,{action,room,data},{'X-Local-Key':h.key})
   const {catalog,invoke}=directory(h,()=>local(h,'catalog'),()=>mesh('catalog',undefined,{labels:true}),domains)
@@ -232,7 +235,7 @@ export async function startWeb({root,h,cfg,domains}) {
       res.writeHead(200,{'Content-Type':'application/cbor'})
       return res.end(data)
     }
-    check(req.method==='POST' && /^\/api\/(list|username|claim|read|vault|access|request|login|logout|withdraw|join|post|create|rename|leave|react|mentions|receipts|admin|dm)$/.test(path),404)
+    check(req.method==='POST' && /^\/api\/(list|username|claim|read|vault|access|request|login|logout|withdraw|join|post|create|rename|leave|react|mentions|receipts|admin|dm|browser-dm)$/.test(path),404)
     check(req.headers.origin===origin && req.headers['content-type']==='application/json' && req.headers['x-room-ui']==='1')
     check(Number(req.headers['content-length'])<=(path==='/api/vault'?445000:30000) && !req.headers['transfer-encoding'],413)
     if(Date.now()-period>=60000) {period=Date.now();requests=0}
@@ -255,11 +258,28 @@ export async function startWeb({root,h,cfg,domains}) {
       })})
     }
     if(path==='/api/list' && packet.anonymous===true)
-      return send({host:h.host,smtp:!!smtp,methods,rooms:await catalog()})
+      return send({host:h.host,smtp:!!smtp,methods,...capability,rooms:await catalog()})
     const {device,body,session}=proof(db,origin,path,packet)
     const token=req.headers.cookie?.split(/;\s*/).find(c=>c.startsWith(cookie+'='))?.slice(cookie.length+1)
     const user=()=>auth.session({token,device})
     const ip=req.socket.remoteAddress // proxy headers are not trusted for rate limiting
+    if(path==='/api/browser-dm'){
+      // Even status/enable require a fresh origin-, path- and device-bound
+      // signature. Never fall back here from an invalid account session.
+      check(browserGuestDM && token===undefined)
+      if(!session){
+        check(Object.keys(body).length===1 && ['status','enable'].includes(body.action),400)
+        return send(auth.browserDM(device,body.action==='enable'))
+      }
+      const current=()=>{
+        const {id}=auth.browserDM(device)
+        check(id && id===session,401)
+        return {id,kind:'browser-dm'}
+      }
+      const account=current()
+      check(auth.allowBrowserDM(device,body.path),429)
+      return send(dm({account,device,packet:body,user:current}))
+    }
     const sessionID=token?sha(token):''
     const end=()=>res.setHeader('Set-Cookie',cookie+'=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict')
     function signedIn(login){
@@ -268,7 +288,7 @@ export async function startWeb({root,h,cfg,domains}) {
     }
     if(path==='/api/login')return signedIn(auth.verify({email:body.email,code:body.code,device,ip}))
     if(path==='/api/access') {
-      const anonymous=['signup','enroll','finish-signup','login','sign','complete'].includes(body.action) || (body.action==='google' && body.purpose!=='withdraw')
+      const anonymous=['signup','browser-signup','enroll','finish-signup','login','sign','complete'].includes(body.action) || (body.action==='google' && body.purpose!=='withdraw')
       if(!anonymous)check(session && session===sessionID)
       const output=await auth.access({body,device,ip,token,proof:getCookie(pending)})
       if(output.login)return signedIn(output.login)
@@ -282,7 +302,7 @@ export async function startWeb({root,h,cfg,domains}) {
     if(path==='/api/request' && body.purpose==='login')
       return send(await auth.request({email:body.email,ip,device}))
     if(path==='/api/list' && token===undefined) {
-      const result={host:h.host,smtp:!!smtp,methods,rooms:await catalog()}
+      const result={host:h.host,smtp:!!smtp,methods,...capability,rooms:await catalog()}
       if(guestsEnabled && session==='') {
         result.browserGuests=policy
         const memberships=db.prepare('SELECT room,created FROM browser_joined WHERE device=?').all(device)
@@ -309,7 +329,7 @@ export async function startWeb({root,h,cfg,domains}) {
     let account
     if(!guest) {
       try { account=user() } catch(e) {
-        if(guestsEnabled && path==='/api/list' && e.status===401 && !auth.activeToken(token))end()
+        if((guestsEnabled || browserGuestDM) && path==='/api/list' && e.status===401 && !auth.activeToken(token))end()
         throw e
       }
     }
@@ -328,7 +348,7 @@ export async function startWeb({root,h,cfg,domains}) {
       account.username=auth.accountName({token,device})
       const placement=policy?.create ? await local(h,'placement') : undefined
       user()
-      return send({host:h.host,smtp:!!smtp,methods,rooms,linkedDM:vault.linked(account.id,device),user:account,session:sessionID,joined,owned,transfers,seats:seats.map(x=>x.room),
+      return send({host:h.host,smtp:!!smtp,methods,...capability,rooms,linkedDM:vault.linked(account.id,device),user:account,session:sessionID,joined,owned,transfers,seats:seats.map(x=>x.room),
         ...(placement && {placement,accountCreate:true})})
     }
     if(!guest)check(session===sessionID && session)
@@ -337,7 +357,25 @@ export async function startWeb({root,h,cfg,domains}) {
       return send({username:auth.accountName({token,device},body.username)})
     }
     if(path==='/api/vault')return send(vault.request({token,device,body}))
-    if(path==='/api/dm')return send(dm({account,device,packet:body,user}))
+    if(path==='/api/dm'){
+      // Recheck the vault grant in the same SQLite transaction as the DM.
+      // Group membership is separate. Restore paths check an archive proof.
+      const authorized=()=>{
+        const current=user(),op=body.path
+        check(typeof op==='string',400)
+        if(op.startsWith('group/') || op.startsWith('link-log/') || op.startsWith('link/') ||
+           ['settings','unblock','guest-dm-policy'].includes(op))return current
+        const active=db.prepare(`SELECT EXISTS(SELECT 1 FROM local_unlocked u
+          WHERE u.generation=v.generation AND u.session=?) AS unlocked
+          FROM local_vault v JOIN web_dm_devices d USING(leaf)
+          WHERE d.account=? AND d.state='ready' AND v.active=1`).get(auth.sessionID(token),current.id)
+        // Bootstrap the first backup (including existing conversation IDs)
+        // without allowing message reads or writes before PIN enrollment.
+        check(active ? active.unlocked : op==='home' || op==='stock')
+        return current
+      }
+      return send(dm({account,device,packet:body,user:authorized}))
+    }
     if(path==='/api/admin'){
       check(account.admin===true)
       return send({host:h.host,official:h.official!==false,mesh:!!h.mesh,publicRooms:(await local(h,'catalog')).length})

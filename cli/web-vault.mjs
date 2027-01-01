@@ -28,6 +28,9 @@ export function localVault(db,origin,auth) {
       generation TEXT PRIMARY KEY, leaf TEXT NOT NULL REFERENCES web_dm_devices(leaf) ON DELETE CASCADE,
       active INTEGER NOT NULL, writer TEXT, expires INTEGER, blob TEXT, saved INTEGER);
     CREATE UNIQUE INDEX IF NOT EXISTS local_vault_slot ON local_vault(leaf,active);
+    CREATE TABLE IF NOT EXISTS local_unlocked(
+      generation TEXT NOT NULL REFERENCES local_vault(generation) ON DELETE CASCADE,
+      session TEXT NOT NULL REFERENCES sessions(digest) ON DELETE CASCADE, PRIMARY KEY(generation,session));
     CREATE TABLE IF NOT EXISTS local_rooms(
       generation TEXT NOT NULL REFERENCES local_vault(generation) ON DELETE CASCADE,
       room TEXT NOT NULL REFERENCES web_dm_rooms(id) ON DELETE CASCADE, group_id TEXT NOT NULL,
@@ -64,7 +67,7 @@ export function localVault(db,origin,auth) {
     const row=one("SELECT d.* FROM web_dm_devices d JOIN web_dm_contacts c ON d.account=c.account WHERE d.account=? AND d.state='ready' AND c.origin=?",id,origin)
     if(!row)return null
     const writer=row.browser===sha(JSON.stringify(['dm-browser',origin,id,device]))
-    return {leaf:row.leaf,owner:JSON.stringify(['independent-history-v1',origin,id,row.leaf]),writer}
+    return {leaf:row.leaf,owner:JSON.stringify(['independent-history-v1',origin,id,row.leaf]),writer,linked:!writer && linked(id,device)}
   }
   function request({body,token,device}) {
     return atomic(now=>{
@@ -73,12 +76,20 @@ export function localVault(db,origin,auth) {
       requireValue(ctx)
       const {leaf,owner,writer}=ctx
       const current=one('SELECT generation,saved FROM local_vault WHERE active=1 AND leaf=?',leaf)
-      if(body.action==='status')return {owner,writer,generation:current?.generation || null,saved:current?.saved}
+      const sid=auth.sessionID(token)
+      const unlocked=!!current && !!one('SELECT 1 FROM local_unlocked WHERE generation=? AND session=?',current.generation,sid)
+      if(body.action==='status')return {owner,writer,linked:ctx.linked,unlocked,generation:current?.generation || null,saved:current?.saved}
       requireValue(body.owner===owner && body.previous===(current?.generation || null),409)
       const session=sha(token)
+      if(body.action==='vault-unlock'){
+        requireValue(current && (writer || ctx.linked) && typeof body.code==='string' &&
+          one('SELECT digest FROM local_resume WHERE generation=?',current.generation)?.digest===sha(body.code))
+        run('INSERT OR IGNORE INTO local_unlocked VALUES(?,?)',current.generation,sid)
+        return {generation:current.generation,unlocked:true}
+      }
       if(body.action==='vault-open'){
         const writing=body.write===true
-        requireValue(writing ? writer : current)
+        requireValue(writing ? writer && (!current || unlocked) : current)
         const generation=writing?randomUUID():current.generation
         if(writing){
           run('DELETE FROM local_vault WHERE leaf=? AND active=0 AND writer=?',leaf,session)
@@ -93,27 +104,48 @@ export function localVault(db,origin,auth) {
         })
         return {generation,tokens}
       }
-      if(body.action==='vault-save'){
+      if(body.action==='vault-save' || body.action==='vault-sync'){
         const {generation,blob}=body
-        requireValue(writer && typeof generation==='string' && typeof blob==='string' && blob.length<440000 &&
+        const updating=body.action==='vault-sync'
+        requireValue(writer && (!current || unlocked) && typeof generation==='string' && typeof blob==='string' && blob.length<440000 &&
           /^[\w-]+\.\.[\w-]+\.[\w-]+\.[\w-]+$/.test(blob))
-        requireValue(one('SELECT 1 FROM local_vault WHERE generation=? AND leaf=? AND active=0 AND writer=?',generation,leaf,session) &&
-          one('SELECT COUNT(*) AS n FROM local_share WHERE generation=?',generation).n===3,409)
         requireValue(typeof body.code==='string' && /^[a-f0-9-]{72}$/.test(body.code))
+        if(updating) {
+          // Keep the PIN, attempt counters and linked devices. Only the original
+          // browser holding this generation's capability may update a snapshot.
+          requireValue(current && generation===current.generation &&
+            one('SELECT digest FROM local_resume WHERE generation=?',generation)?.digest===sha(body.code))
+          const prior=one('SELECT blob FROM local_vault WHERE generation=?',generation)
+          requireValue(body.revision===sha(prior.blob),409)
+        } else {
+          requireValue(one('SELECT 1 FROM local_vault WHERE generation=? AND leaf=? AND active=0 AND writer=?',generation,leaf,session) &&
+            one('SELECT COUNT(*) AS n FROM local_share WHERE generation=?',generation).n===3,409)
+        }
         // Only the existing local room IDs and MLS group IDs are indexed.
         // Neither the archive nor private conversation data enters discovery.
         requireValue(Array.isArray(body.rooms) && body.rooms.length<=256,400)
+        const seen=new Set()
         for(const row of body.rooms) {
           requireValue(typeof row?.id==='string' && typeof row.group==='string' &&
             one(`SELECT 1 FROM web_dm_rooms WHERE id=? AND group_id=? AND closed=0 AND
               waiting=0 AND seq=? AND (owner=? OR target=?)`,row.id,row.group,row.after,leaf,leaf),409)
-          run('INSERT INTO local_rooms VALUES(?,?,?)',generation,row.id,row.group)
+          requireValue(!seen.has(row.id),400)
+          seen.add(row.id)
+          const prior=updating && one('SELECT group_id FROM local_rooms WHERE generation=? AND room=?',generation,row.id)
+          if(prior)requireValue(prior.group_id===row.group,409)
+          else run('INSERT INTO local_rooms VALUES(?,?,?)',generation,row.id,row.group)
+        }
+        if(updating){
+          requireValue(one('SELECT COUNT(*) AS n FROM local_rooms WHERE generation=?',generation).n<=256,409)
+          run('UPDATE local_vault SET blob=?,saved=? WHERE generation=?',blob,now,generation)
+          return {generation,saved:now}
         }
         run('INSERT INTO local_resume VALUES(?,?)',generation,sha(body.code))
         run('DELETE FROM local_vault WHERE active=1 AND leaf=?',leaf)
         run('DELETE FROM local_grant WHERE generation=?',generation)
         run('UPDATE local_vault SET active=1,writer=NULL,expires=NULL,blob=?,saved=? WHERE generation=?',blob,now,generation)
-        return {generation,saved:now}
+        run('INSERT INTO local_unlocked VALUES(?,?)',generation,sid)
+        return {generation,saved:now,unlocked:true}
       }
       if(body.action==='prepare'){
         requireValue(!writer && current && typeof body.code==='string' &&
@@ -133,7 +165,8 @@ export function localVault(db,origin,auth) {
         return {device:target}
       }
       requireValue(body.action==='vault-read' && current)
-      return one('SELECT generation,blob FROM local_vault WHERE generation=?',current.generation)
+      const saved=one('SELECT generation,blob FROM local_vault WHERE generation=?',current.generation)
+      return {...saved,revision:sha(saved.blob)}
     })
   }
   function handle({token,grant,generation,index,input}){

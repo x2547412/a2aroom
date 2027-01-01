@@ -14,7 +14,7 @@ export function googleConfig(cfg) {
   requireValue(/^[a-zA-Z0-9_-]{8,512}$/.test(secret),400)
   return {id:cfg.clientId,secret}
 }
-export function webAccess({db,one,run,transaction,mac,allowed,session,newSession,origin,google,passkeys,signup}) {
+export function webAccess({db,one,run,transaction,mac,allowed,session,newSession,origin,google,passkeys,signup,browserGuestDM}) {
   const callback=origin+'/auth/google/callback'
   db.exec(`
     CREATE TABLE IF NOT EXISTS login_credentials(
@@ -91,6 +91,8 @@ export function webAccess({db,one,run,transaction,mac,allowed,session,newSession
     const {token,device,ip,body,proof}=input
     const {action,credential}=body
     requireValue(transaction(()=>allowed(ip,device,'access')),429)
+    // Only the very first, device-signed signup request may select a transfer.
+    if(Object.hasOwn(body,'guestDM'))requireValue(action==='browser-signup')
     if(action==='google')return googleStart(device,token,body.purpose)
     if(action==='complete') {
       requireValue(google && proof)
@@ -106,26 +108,42 @@ export function webAccess({db,one,run,transaction,mac,allowed,session,newSession
       return transaction(()=>({login:newSession(result.owner,'google',result.address,false,'google',device)}))
     }
     requireValue(passkeys)
-    if(['signup','enroll','finish-signup'].includes(action)) {
+    if(['signup','browser-signup','enroll','finish-signup'].includes(action)) {
       requireValue(signup && !token)
-      if(action==='signup') {
+      if(action==='signup' || action==='browser-signup') {
         const ticket={...loginChallenge(origin,'register'),purpose:'enroll'}
+        if(action==='browser-signup'){
+          requireValue(browserGuestDM===true && token===undefined)
+          const current=one("SELECT id FROM accounts WHERE kind='browser-dm' AND owner=?",mac('browser-dm',device))
+          requireValue(current && current.id===body.guestDM)
+          // An earlier binary must reject an in-flight promotion at any step.
+          ticket.purpose='browser-enroll'
+          ticket.guestDM=current.id
+        }
         put(slot('signup',device),ticket)
         return loginOptions(ticket)
       }
       const ticket=consume(slot('signup',device))
-      requireValue(ticket.purpose===action)
+      requireValue(ticket.purpose===(ticket.guestDM?'browser-'+action:action))
+      if(ticket.guestDM)requireValue(browserGuestDM===true && token===undefined)
       const held=await verifyPasskey(ticket,credential,ticket.held)
       return transaction(()=>{
         requireValue(fresh(ticket) && !one('SELECT 1 FROM login_credentials WHERE id=?',held.id) &&
           !one('SELECT 1 FROM login_pending WHERE id=?',slot('signup',device)),409)
         if(action==='enroll'){
-          const sign={...loginChallenge(origin,'login'),purpose:'finish-signup',held}
+          const sign={...loginChallenge(origin,'login'),purpose:ticket.guestDM?'browser-finish-signup':'finish-signup',
+            held,guestDM:ticket.guestDM}
           put(slot('signup',device),sign)
           return loginOptions(sign)
         }
         const owner=mac('account','passkey',held.handle)
         requireValue(!one('SELECT 1 FROM accounts WHERE owner=?',owner))
+        if(ticket.guestDM){
+          // Promote in place, atomically with credential and session creation.
+          // The old device-only binding stops resolving on the same commit.
+          requireValue(run("UPDATE accounts SET owner=?, kind='passkey' WHERE id=? AND owner=? AND kind='browser-dm'",
+            owner,ticket.guestDM,mac('browser-dm',device)).changes===1,409)
+        }
         const login=newSession(owner,'passkey','',false,'passkey',device)
         run('INSERT INTO login_credentials VALUES(?,?,?)',login.user.id,held.id,JSON.stringify(held))
         return {login}

@@ -52,9 +52,9 @@ export function BrowserSettings({ view = {}, show, back, t = translate, api, ref
     try {
       if(action) await action()
       if(request!==serial.current)return
-      const info=await api('dm',{path:'home',body:{}})
+      const info=await api('dm',{path:'settings',body:{}})
       if(request!==serial.current)return
-      setHome({blocked:info.blocked,me:info.me,dmHandle:info.dmHandle})
+      setHome({browserIncoming:info.guestDMs,blocked:info.blocked,me:info.me,dmHandle:info.dmHandle})
     } catch(e){
       if(request===serial.current){setHome(null);setProblem(message(e))}
     } finally {if(request===serial.current)setBusy(false)}
@@ -92,8 +92,8 @@ export function BrowserSettings({ view = {}, show, back, t = translate, api, ref
       <button type="button" className="outline-button" onClick={()=>show('logout')}>{ui('ログアウト','Sign out')}</button>
     </>}
     {panel==='safety' && registered && home && <PrivacySettings busy={busy} run={run}
-      home={{me:{id:home.me},devices:[],profile:{blocked:home.blocked}}}
-      api={path=>api('dm',{path:'unblock',body:{partner:path.slice('block/'.length)}})}/>}
+      home={{browserIncoming:home.browserIncoming,me:{id:home.me},devices:[],profile:{blocked:home.blocked}}}
+      api={(path,body)=>api('dm',path==='guest-incoming'?{path:'guest-dm-policy',body}:{path:'unblock',body:{partner:path.slice('block/'.length)}})}/>}
     {problem && <p role="alert">{problem}</p>}
   </SettingsPage>
   return <SettingsPage page overview title={ui('設定', 'Settings')} onClose={back}>
@@ -148,9 +148,9 @@ export function AccountDialog({ mode, mark, view, t, api, close, reset, preferen
     sessionStorage.setItem('independent-return',location.hash)
     location.assign(result.redirect)
   }
-  if(!removing && !logout)return <SignInMethods mark={mark} methods={view.methods || {email:view.smtp,cli:true}}
-    {...{dm,api,close,preferences}} google={()=>google('login')} done={async saved=>{
-      if(saved)location.hash='rooms'
+  if(!removing && !logout)return <SignInMethods localGuest={!!view.browserGuestDM} mark={mark} methods={view.methods || {email:view.smtp,cli:true}}
+    {...{dm,api,close,preferences}} google={()=>google('login')} done={async (saved,transfer)=>{
+      if(saved)location.hash=transfer?'dm':'rooms'
       if(typeof BroadcastChannel!=='undefined'){
         const changes=new BroadcastChannel('independent-session-changed')
         changes.postMessage('reset')

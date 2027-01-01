@@ -1,3 +1,5 @@
+import {BrowserDM} from './IndependentDM'
+import {DMReport,DMBlock} from './DMSafety'
 import {Username} from './Username'
 import {SignInMethods,t as authText} from './SignInMethods'
 import { InvitationDialog, PrivateThread, CreatePrivate } from './IndependentGroups'
@@ -240,9 +242,9 @@ function GoogleLogin({ api, inviteLink, dm, cancel, preferences }) {
     initialError={new URLSearchParams(location.search).get('auth')==='failed'
       ?ui('ログインできませんでした。もう一度お試しください。','Sign-in failed. Please try again.') : ''}
     google={async()=>{remember();location.assign(await api('auth/google'))}}
-    done={saved=>{
+    done={(saved,transfer)=>{
       if(!saved)remember()
-      history.replaceState(null,'',saved?'/#rooms':'/')
+      history.replaceState(null,'',saved?(transfer?'/#dm':'/#rooms'):'/')
       location.reload()
     }}/>
 }
@@ -362,7 +364,7 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink,
   const [compose,setCompose]=useState(0)
   const [canDM,setCanDM]=useState(false)
   const Credentials=service?.credentials
-  const Inbox=service?.inbox
+  const Inbox=service?.inbox || ((!Credentials || service.props.view.browserGuestDM) && BrowserDM)
   const [place,setPlace] = useState(roomFilter)
   const filters=useRef({})
   const [guestTarget,setGuestTarget] = useState(null)
@@ -554,7 +556,7 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink,
     <div className={'app-shell with-primary-nav independent-dm ' + (reading ? 'reading-room' : 'room-list-page')}>
       <NavigationPlacement current="dm" readingRoom={reading}/>
       {!reading && <div className="app-bar list-bar">{header}</div>}
-      <Inbox {...service.props} {...{Thread,setReading,compose,setCanDM}} onComposed={()=>setCompose(0)}/>
+      <Inbox {...service?.props} local={!!Credentials} {...{Thread,setReading,compose,setCanDM}} onComposed={()=>setCompose(0)}/>
     </div>{accountDialog}
   </NavigationShell>
   const locked = loginDM || (mine && service?.memberships===false)
@@ -1660,6 +1662,14 @@ function AccountSession({ onReady, federation, google, accountClosure, api, sid,
           {panel === 'room' && room && (
             <>
               <div className="room-identity"><strong>{room.label}</strong>{stage.hostLine}</div>
+              {room.kind==='dm' && room.partner && !room.closed && !room.viewer && <>
+                <DMReport key={'report:'+id} send={()=>api('dm-report/'+id,{})}/>
+                <DMBlock key={'block:'+id} busy={busy} block={()=>run(async()=>{
+                  await api('dm-block',{partner:room.partner})
+                  show('')
+                  navigate('#dm')
+                })}/>
+              </>}
               {room.guestCreated && room.owner && <strong>所有者 · {profile.name}</strong>}
               {roomReports && <SettingsRow page="reports" icon={<Flag size={19}/>} label={labels.reports}
                 note={String(roomReports.filter(item=>!item.done).length)} onClick={()=>show('reports')}/>}

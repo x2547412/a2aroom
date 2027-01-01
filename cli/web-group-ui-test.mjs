@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {setupPIN} from './web-pin-fixture.mjs'
 import {writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {enterCodeStep,sharedFixture} from './web-shared-fixture.mjs'
@@ -21,7 +22,7 @@ async function browser(name,width){
   })
   await f.signIn(p,'A',name+'@example.test')
   await tab(p,'dm')
-  await p.locator('.independent-dm .empty-state .primary-button').click()
+  await setupPIN(p)
   await p.locator('.inbox-heading .toolbar-button').waitFor()
   await tab(p,'rooms')
   await p.reload()

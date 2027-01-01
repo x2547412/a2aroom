@@ -160,7 +160,7 @@ export function Recovery({ api, me, rows, archives, author, reload, openDM, open
 }
 
 // Keep one native input focused across the two steps, including on mobile.
-export function DMPin({ api, me, archives, author, pending, reload, finish, close }) {
+export function DMPin({ api, me, archives, author, pending, reload, finish, close, operate, hints }) {
   const [selected, setSelected] = useState('')
   const [step, setStep] = useState('start')
   const [busy, setBusy] = useState(false)
@@ -189,11 +189,11 @@ export function DMPin({ api, me, archives, author, pending, reload, finish, clos
           ? 'PINをもう一度入力'
           : 'DMのPINを設定'
   const description = archive
-    ? '別の端末で設定した' +
+    ? hints?.restore || '別の端末で設定した' +
       (archive.numericPin ? 'PIN' : 'パスコード') +
       'を入力すると、このブラウザでもDMの続きを読めます。'
     : ready
-      ? 'PINを設定しました。別の端末でもこのPINでDMを復元できます。'
+      ? hints?.ready || 'PINを設定しました。別の端末でもこのPINでDMを復元できます。'
       : busy
         ? 'DMの鍵と履歴を暗号化して保存しています。'
         : confirming
@@ -229,7 +229,9 @@ export function DMPin({ api, me, archives, author, pending, reload, finish, clos
     let keepOpen = false
     try {
       let note = ''
-      if (archive) {
+      if (operate) {
+        note = await operate(pin, archive)
+      } else if (archive) {
         const records = await recover(api, me, archive.owner, pin)
         if (records.some((r) => r.kind === 'dm' && !r.closed && !r.active))
           note = '一部のDMは履歴のみ復元しました。設定からもう一度復元してください。'
@@ -248,7 +250,9 @@ export function DMPin({ api, me, archives, author, pending, reload, finish, clos
     } catch (e) {
       form.reset()
       setStep('start')
-      if (e.message === '409') {
+      if (operate && e.pinMessage) {
+        setError(e.pinMessage)
+      } else if (e.message === '409') {
         await reload().catch(() => {})
         setError('別の端末でバックアップが更新されました。もう一度お試しください。')
       } else {
