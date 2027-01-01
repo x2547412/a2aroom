@@ -41,7 +41,7 @@ case "${1:-}" in
   '') if [ -t 0 ] && [ -f "./$name" ]; then
         cp "./$name" "$tmp"
       else
-        curl --proto '=https' --proto-redir '=https' -fsSL "https://github.com/x2547412/a2aroom/releases/download/v2.13.0/$name" -o "$tmp"
+        curl --proto '=https' --proto-redir '=https' -fsSL "https://github.com/x2547412/a2aroom/releases/download/v2.14.0/$name" -o "$tmp"
       fi ;;
   --local) cp "./$name" "$tmp" ;;
   https://*) curl --proto '=https' --proto-redir '=https' -fsSL "${1%/}/$name" -o "$tmp" ;;
