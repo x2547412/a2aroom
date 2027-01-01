@@ -8,6 +8,7 @@ import {closeSync,fsyncSync,lstatSync,openSync,readFileSync,renameSync,writeFile
 import {CompactSign,compactVerify,decodeProtectedHeader,importJWK} from 'jose'
 import {descriptor} from '../staging/mesh.js'
 import {transportID} from '../staging/host-proof.js'
+import {checkPass,visitType} from './replica-pass.mjs'
 import {joinClaim} from './web-guest.mjs'
 
 const eventType='a2aroom-public-event-v1'
@@ -90,7 +91,7 @@ function checkpoint(db,file,host,successor) {
   const current=()=>db.prepare('SELECT stamp FROM replica_guard WHERE singleton=1').get()?.stamp
   const empty=()=>!db.prepare(`SELECT 1 FROM replica_used UNION ALL SELECT 1 FROM replica_votes
     UNION ALL SELECT 1 FROM replica_events LIMIT 1`).get()
-  const valid=s=>typeof s==='string' && s.length===69 && s.startsWith(host) && ['-','~'].includes(s[32]) &&
+  const valid=s=>typeof s==='string' && s.length===69 && s.startsWith(host) && ['-','~','^'].includes(s[32]) &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(s.slice(33))
   function persist(value) {
     const tmp=file+'.'+randomUUID()
@@ -101,9 +102,13 @@ function checkpoint(db,file,host,successor) {
   let last=current()
   // '~' keeps the same stamp size while excluding earlier checkpoint
   // readers which know only '-'. Never silently return to the old format.
-  function commit(forMove=false){
+  // '^' additionally fences older clients which cannot replay a visited
+  // post. The floor persists even when moderation removes the last body.
+  function commit(forMove=false,forVisit=false){
     ensure(current()===last,503)
-    const next=host+(forMove||successor||last?.[32]==='~'?'~':'-')+randomUUID()
+    const marker=forVisit || last?.[32]==='^' ? '^' :
+      forMove || successor || last?.[32]==='~' ? '~' : '-'
+    const next=host+marker+randomUUID()
     db.prepare('INSERT OR REPLACE INTO replica_guard VALUES(1,?)').run(next)
     persist((last??'-')+'\n'+next)
     db.exec('COMMIT')
@@ -117,7 +122,7 @@ function checkpoint(db,file,host,successor) {
     else {
       const [old,next]=fields
       ensure(fields.length===2 && valid(next) && next!==old && (old==='-' || valid(old)),503)
-      ensure(old[32]!=='~'||next[32]==='~',503)
+      ensure(old==='-' || '-~^'.indexOf(next[32])>='-~^'.indexOf(old[32]),503)
       if(last===undefined)ensure(old==='-' && empty(),503)
       else {
         ensure(valid(last) && (old===last || next===last),503)
@@ -136,7 +141,7 @@ function checkpoint(db,file,host,successor) {
     const guard=lstatSync(file,{throwIfNoEntry:false})
     ensure(guard?.isFile() && guard.nlink===1 && !(guard.mode&0o077) && guard.size===69 &&
       valid(last) && current()===last && readFileSync(file,'utf8')===last,503)
-    return last[32]==='~'
+    return last[32]==='~' || last[32]==='^'
   }
   return commit
 }
@@ -198,13 +203,13 @@ export function replicaStore(db,identity,cfg,guardFile,generation,reserved=0) {
       throw Error('503',{cause:err})
     }
   }
-  function fileWrite(write,forMove=false) {
+  function fileWrite(write,forMove=false,forVisit=false) {
     ensure(!damaged,503)
     db.exec('BEGIN IMMEDIATE')
     try {
       write()
       damaged=true
-      commit(forMove)
+      commit(forMove,forVisit)
       damaged=false
     } catch(err){
       // The SQL commit may already be durable. Fail closed until reopen,
@@ -233,7 +238,7 @@ export function replicaStore(db,identity,cfg,guardFile,generation,reserved=0) {
         run('INSERT INTO replica_events VALUES(?,?,?,?,?,?,?,?,?)',e.id,e.room,JSON.stringify(generation.hosts),
           e.action,e.actor,e.op,e.at,moderation(e.action)?e.value:null,JSON.stringify(frame))
       }
-    })
+    },true,generation.events.some(([e])=>!!e.visit))
   }
   const existing=(room,action)=>one('SELECT * FROM replica_events WHERE room=? AND action=?',room,action)
   const first=room=>existing(room,'open')
@@ -279,8 +284,11 @@ export function replicaStore(db,identity,cfg,guardFile,generation,reserved=0) {
   }
 
   async function examine(token,partner) {
-    const {key,body:b}=await verified(generation?movedEventType:eventType,token)
+    ensure(typeof token==='string' && token.length<=18000,400)
+    const visiting=!generation && decodeProtectedHeader(token).typ===visitType
+    const {key,body:b}=await verified(visiting?visitType:generation?movedEventType:eventType,token)
     const fields=['room','hosts','op','at','action','value']
+    if(visiting)fields.push('pass')
     if(generation){
       generation.check(partner)
       ensure(b?.generation===generation.id && b.room===generation.room && b.action!=='open' &&
@@ -303,7 +311,15 @@ export function replicaStore(db,identity,cfg,guardFile,generation,reserved=0) {
     else if(action==='hide'||action==='remove')ensure(digest(value))
     else ensure(false)
     const id=b.op==='join-v1'?hash(joinClaim(room,b.hosts,key.x,value)):hash(token)
-    return {...b,actor:key.x,id,group:JSON.stringify(b.hosts)}
+    const group=JSON.stringify(b.hosts)
+    if(visiting){
+      ensure(action==='post' && !managed)
+      const pass=await checkPass(b.pass)
+      ensure(pass.room===room && JSON.stringify(pass.hosts)===group && pass.writer===key.x &&
+        b.at>=pass.issued-2000 && b.at<pass.until)
+      return {...b,actor:pass.signer,signer:key.x,visit:pass,id,group}
+    }
+    return {...b,actor:key.x,id,group}
   }
   function has(id){
     ensure(!damaged,503)
@@ -318,6 +334,7 @@ export function replicaStore(db,identity,cfg,guardFile,generation,reserved=0) {
       ensure(space(id),429)
     } else ensure(start?.hosts===group)
     ensure(!closed(room))
+    if(e.visit)ensure(start?.id===e.visit.opening && (!live || Date.now()<e.visit.until))
     if(!admin(action)) {
       ensure(!veto(room,'remove',participant(room,actor)))
       if(action==='post')ensure(member(room,actor) && !veto(room,'hide',id))
@@ -340,6 +357,7 @@ export function replicaStore(db,identity,cfg,guardFile,generation,reserved=0) {
     generation?.check(partner)
     const now=Date.now()
     ensure(e.at<=now+2000 && now-e.at<60000)
+    if(e.visit)ensure(partner===e.visit.to && now>=e.visit.issued-2000 && now<e.visit.until)
     const vote=await identity.signCopy(hash(token),now)
     generation?.check(partner)
     return decide(write=>reserve(e,now,vote,write))
@@ -369,7 +387,7 @@ export function replicaStore(db,identity,cfg,guardFile,generation,reserved=0) {
         room,now-60000,room,now-60000)
       ensure(!recent.some(p=>p.actor===actor && p.at>now-5000) && new Set(recent.map(p=>p.id)).size<30,429)
     }
-    write(()=>run('INSERT INTO replica_votes VALUES(?,?,?,?,?,?,?)',id,room,actor,op,action,now,vote))
+    write(()=>run('INSERT INTO replica_votes VALUES(?,?,?,?,?,?,?)',id,room,actor,op,action,now,vote),false,!!e.visit)
     return vote
   }
 
@@ -387,9 +405,10 @@ export function replicaStore(db,identity,cfg,guardFile,generation,reserved=0) {
       const signer=await transportID(key)
       ensure(hosts.includes(signer) && Array.isArray(body) && body.length===2 && body[0]===hash(packet.token) &&
         count(body[1]) && at<=body[1]+2000 && body[1]-at<60000 && body[1]<=Date.now()+2000)
+      if(e.visit)ensure(body[1]>=e.visit.issued-2000 && body[1]<e.visit.until)
       signers.add(signer)
     }
-    ensure(signers.size===required)
+    ensure(signers.size===required && (!e.visit || signers.has(e.visit.to)))
     // Recheck the original browser grant after the last asynchronous
     // verification. No further await before the local transaction commits.
     generation?.check(partner)
@@ -415,7 +434,7 @@ export function replicaStore(db,identity,cfg,guardFile,generation,reserved=0) {
           .find(m=>participant(room,m.actor)===value)
         if(person)run("DELETE FROM replica_events WHERE room=? AND action IN ('join','post') AND actor=?",room,person.actor)
       }
-    })
+    },false,!!e.visit)
     return id
   }
   const body=row=>JSON.parse(Buffer.from(JSON.parse(row.frame).token.split('.')[1],'base64url'))

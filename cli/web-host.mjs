@@ -1,5 +1,6 @@
 import {localVault} from './web-vault.mjs'
 import {openDirect} from './dm-web.mjs'
+import {validateSites} from './replica-visit.mjs'
 import {replicaWeb} from './replica-web.mjs'
 // Public, same-origin *only* UI for a CLI host. This listener does not proxy
 // arbitrary addresses, accept CLI credentials or expose the local portal.
@@ -43,7 +44,15 @@ function webSettings(file) {
   const st=lstatSync(file)
   check(st.isFile() && st.uid===process.getuid() && !(st.mode&0o077) && st.size<=8192)
   const cfg=JSON.parse(readFileSync(file,'utf8'))
-  check(isObject(cfg) && Object.keys(cfg).every(k=>['origin','port','smtp','google','passkeys','passkeySignup','publishDomain','verifyPeerDomains','brandName','brandLogo','browserGuests','browserGuestDM','hiddenGuestRooms','replicaPreview'].includes(k)),400)
+  check(isObject(cfg) && Object.keys(cfg).every(k=>['origin','port','smtp','google','passkeys','passkeySignup','publishDomain','verifyPeerDomains','brandName','brandLogo','browserGuests','browserGuestDM','hiddenGuestRooms','replicaPreview','replicaCreate','replicaSites','directPause','directLinked'].includes(k)),400)
+  for(const field of ['directPause','directLinked'])
+    check(cfg[field]===undefined || typeof cfg[field]==='boolean',400)
+  if(cfg.replicaSites!==undefined){
+    check(cfg.replicaPreview===true,400)
+    validateSites(cfg.replicaSites,cfg.origin)
+  }
+  check(cfg.replicaCreate===undefined || (cfg.replicaPreview===true &&
+    ['admins','members'].includes(cfg.replicaCreate)),400)
   check(cfg.replicaPreview===undefined || typeof cfg.replicaPreview==='boolean',400)
   check(cfg.browserGuestDM===undefined || typeof cfg.browserGuestDM==='boolean',400)
   if(cfg.hiddenGuestRooms!==undefined)
@@ -190,8 +199,8 @@ export async function startWeb({root,h,cfg,domains,direct,replicas}) {
   const inFlight=new Set()
   const dm=openWebDM(db,origin,policy?.create===true,browserGuestDM)
   const vault=localVault(db,origin,auth)
-  const interactive=openDirect({db,auth,host:h.host,origin,network:direct})
-  const replicated=cfg.replicaPreview && replicaWeb({db,auth,host:h.host,origin,replicas})
+  const interactive=openDirect({db,auth,host:h.host,origin,network:direct,allowPause:cfg.directPause,allowLinked:cfg.directLinked})
+  const replicated=cfg.replicaPreview && replicaWeb({db,auth,host:h.host,origin,replicas,creation:cfg.replicaCreate,sites:cfg.replicaSites})
   const mesh=(action,room,data)=>request(h.mesh,{action,room,data},{'X-Local-Key':h.key})
   const {catalog,invoke}=directory(h,()=>local(h,'catalog'),()=>mesh('catalog',undefined,{labels:true}),domains)
   function dispatch(row,action,data) {
@@ -349,7 +358,7 @@ export async function startWeb({root,h,cfg,domains,direct,replicas}) {
         // An unavailable preview must not block the normal inbox, rooms or
         // authentication. Never reuse a cached membership on this path.
         try{
-          for(const row of await replicated.list(account.id,device)){
+          for(const row of await replicated.list(account.id,device,auth.sessionID(token))){
             rooms.push(row)
             if(row.joined)joined.push(row.id)
           }
@@ -371,10 +380,12 @@ export async function startWeb({root,h,cfg,domains,direct,replicas}) {
       const placement=policy?.create ? await local(h,'placement') : undefined
       user()
       return send({host:h.host,smtp:!!smtp,methods,...capability,rooms,linkedDM:vault.linked(account.id,device),user:account,session:sessionID,joined,owned,transfers,seats:seats.map(x=>x.room),
-        ...(replicaUnavailable && {replicaUnavailable}),...(interactive && {directPreview:true}),...(placement && {placement,accountCreate:true})})
+        ...(replicated && replicated.canCreate(account) && {replicaCreate:true}),
+        ...(cfg.replicaSites && {replicaSites:true}),...(replicaUnavailable && {replicaUnavailable}),...(interactive && {directPreview:true,
+          ...(cfg.directPause && {directPause:true}),...(cfg.directLinked && {directLinked:true})}),...(placement && {placement,accountCreate:true})})
     }
     if(!guest)check(session===sessionID && session)
-    if(path==='/api/replica')return send(await replicated.handle({account:account.id,user,device,key:packet.key,body,session}))
+    if(path==='/api/replica')return send(await replicated.handle({account:account.id,user,device,key:packet.key,body,session,sid:auth.sessionID(token)}))
     if(path==='/api/direct')return send(await interactive.handle({body,token,device}))
     if(path==='/api/username') {
       check(typeof body.username==='string',400)

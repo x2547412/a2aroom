@@ -165,7 +165,7 @@ export async function startWire({ identity, listen, peers, onUp, onDown, onData,
         remote = hello.challenge
         const proof = await identity.sign({kind:'peer-hello',from:self,to:peer.host,role,
           challenge,echo:remote,...policy.hello(peer),...(identity.domains?.peer && {domainV1:true}),
-          ...(replicaPin(peer) && {replicasV1:true,...(replicaRoutes && {replicaRoutesV1:true})}),
+          ...(replicaPin(peer) && {replicasV1:true,...(replicaRoutes && {replicaRoutesV1:true,replicaVisitV1:true})}),
           ...(!peer.via && direct?.hello(peer.host))})
         if (open()) ws.send(proof)
         return
@@ -200,8 +200,10 @@ export async function startWire({ identity, listen, peers, onUp, onDown, onData,
       peer.retry = 500
       const labels = identity.domains?.peer || identity.domains?.publish
       link = {host:peer.host,send,close,domainV1:!!labels && msg.domainV1===true,
+        directPauseV1:!peer.via && msg.directPauseV1===true,
         directV1:!peer.via && direct?.accepts(peer.host,msg.directV1)===true,
         replicasV1:!!replicaPin(peer) && msg.replicasV1===true,
+        replicaVisitV1:!!replicaRoutes && !!replicaPin(peer) && msg.replicasV1===true && msg.replicaVisitV1===true,
         replicaRoutesV1:!!replicaRoutes && !!replicaPin(peer) && msg.replicasV1===true && msg.replicaRoutesV1===true,
         learned:!!peer.via,transit:!!peer.via && discovery?.transit===true && msg.transit===true}
       peer.active = {link,preferred}

@@ -70,7 +70,7 @@ function Unlock({t,enable}) {
   </div>
 }
 
-export function CreatePrivate({groups,host,hosts,close,saved,choose,t,ready,enable}) {
+export function CreatePrivate({kinds,groups,host,hosts,close,saved,choose,t,ready,enable}) {
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
   async function submit(e) {
@@ -85,7 +85,7 @@ export function CreatePrivate({groups,host,hosts,close,saved,choose,t,ready,enab
   return <Modal title={ui('新しい会話','New conversation')} onClose={close} closeDisabled={busy}>
     <form className="modal-form conversation-create" onSubmit={submit}>
       <RoomDestination {...{host,hosts}}/>
-      <RoomKind kind="invite" choose={busy?()=>{}:choose}/>
+      <RoomKind kind="invite" kinds={kinds} choose={busy?()=>{}:choose}/>
       {ready ? <>
         <label>{ui('ルーム名','Room name')}<input name="name" maxLength={80} required readOnly={busy}/></label>
         {error && <p role="alert">{error}</p>}

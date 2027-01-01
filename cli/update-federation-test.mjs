@@ -45,8 +45,8 @@ async function fresh(){
     assert(existsSync(backup+'.json'))
   }
   // The real preflight runs the fake release in its own empty HOME.
-  async function prepare(format){
-    const info={current:next,status:'standalone',federationFormat:format}
+  async function prepare(format,replicaVisitFormat){
+    const info={current:next,status:'standalone',federationFormat:format,replicaVisitFormat}
     const binary='#!/usr/bin/env node\n'+
       'if(process.argv[3]==="update")console.log('+JSON.stringify(JSON.stringify(info))+');\n'+
       'else if(process.argv[3]==="host"){console.log(JSON.stringify({ready:true}));setInterval(()=>{},5000)}\n'+
@@ -88,7 +88,7 @@ try{
   }
   {
     const x=await fresh()
-    assert.equal((await x.prepare()).status,'prepared')
+    assert.equal((await x.prepare('replica-move-direct-v1')).status,'prepared')
     assert.equal((await x.update(x.b,'status')).prepared,x.next)
     const child=spawnSync(process.execPath,['--no-warnings','--input-type=module','-e',`
       import {guardInstallation,protectFederation} from ${JSON.stringify(moduleURL)}
@@ -105,7 +105,11 @@ try{
     await assert.rejects(x.prepare('unknown-generation'),/compatibility/)
     x.unchanged()
     console.log('PASS killed profile A protects B against rollback and a previously prepared incompatible executable')
-    assert.equal((await x.prepare(status.federationFormat)).status,'prepared')
+    assert.equal(status.replicaVisitFormat,1)
+    await assert.rejects(x.prepare(status.federationFormat),/compatibility/)
+    await assert.rejects(x.prepare(status.federationFormat,2),/compatibility/)
+    x.unchanged()
+    assert.equal((await x.prepare(status.federationFormat,status.replicaVisitFormat)).status,'prepared')
     assert.equal((await x.update(x.b,'status')).prepared,x.next)
     assert.equal((await x.update(x.b,'apply')).current,x.next)
     assert(read(x.exe).includes(status.federationFormat))

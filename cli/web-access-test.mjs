@@ -31,8 +31,9 @@ async function security(p) {
 async function enable(p) {
   await go(p,'dm')
   await setupPIN(p)
-  await p.locator('.inbox-heading button.toolbar-button').click()
-  const handle=await p.locator('dialog textarea[readonly]').inputValue()
+  await p.locator('.inbox-heading').getByRole('button',{name:/^(Your username|自分のユーザーネーム)$/}).click()
+  const handle=await p.locator('dialog[open] .profile-handle button span').textContent()
+  assert.equal(handle.split('@')[2],new URL(p.url()).host)
   await p.keyboard.press('Escape')
   await p.locator('dialog').waitFor({state:'detached'})
   return handle

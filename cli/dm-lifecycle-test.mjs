@@ -25,7 +25,7 @@ await init({module_or_path:readFileSync(new URL('../ui/official/mls.wasm',import
 const marker='synthetic-'+randomUUID()
 const peers=['a','b'].map(x=>({host:x.repeat(32),origin:'https://'+x+'.example.org'}))
 
-async function fixture(run) {
+async function fixture(run,{pause=false,linked=false}={}) {
   const hosts=[]
   const traffic=[]
   try{
@@ -57,9 +57,9 @@ async function fixture(run) {
       h.rotate()
       h.logout=()=>auth.logout({token,device})
       h.revoke=()=>auth.revoke({email})
-      const peer=peers[1-i]
-      const network=h.network=directNetwork({peers:[peer],directPreview:[peer]},host,origin)
-      h.start=()=>{h.web=openDirect({db,auth,origin,host,network})}
+      const peer={...peers[1-i],...(pause && {pause})}
+      const network=h.network=directNetwork({peers:[peers[1-i]],directPreview:[peers[1-i]]},host,origin,pause)
+      h.start=()=>{h.web=openDirect({db,auth,origin,host,network,allowPause:pause,allowLinked:linked})}
       h.start()
       h.call=body=>h.web.handle({token,device,body})
       h.api=async(path,body)=>{
@@ -73,9 +73,9 @@ async function fixture(run) {
         return structuredClone(result)
       }
       h.writes={welcome:0,cipher:0}
-      h.enter=async ticket=>{
+      h.enter=async (ticket,resume)=>{
         globalThis.location=new URL(origin)
-        h.client=await directClient(h.api,host,peer,ticket)
+        h.client=await directClient(h.api,host,peer,ticket,resume)
       }
       h.count=()=>db.prepare('SELECT count(*) n FROM direct_cipher').get().n
       h.post=()=>h.client.send(randomUUID(),marker)
@@ -83,7 +83,7 @@ async function fixture(run) {
     function connect(){
       for(const [i,h] of hosts.entries()){
         const remote=hosts[1-i]
-        const link=h.link={host:remote.host,learned:false,directV1:true,send(raw){
+        const link=h.link={host:remote.host,learned:false,directV1:true,directPauseV1:pause,send(raw){
           traffic.push(raw)
           const msg=JSON.parse(raw)
           if(h.before?.(msg.directV1))return true
@@ -95,14 +95,14 @@ async function fixture(run) {
     }
     connect()
     const [a,b]=hosts
-    async function pair(first=0,accept=true) {
+    async function pair(first=0,accept=true,hold=[pause,pause]) {
       await a.enter()
       await b.enter((await a.client.poll()).ticket)
       const {code}=await a.client.poll()
       assert(code && code===(await b.client.poll()).code)
-      await hosts[first].client.confirm(code)
+      await hosts[first].client.confirm(code,hold[first])
       if(!accept)return code
-      await hosts[1-first].client.confirm(code)
+      await hosts[1-first].client.confirm(code,hold[1-first])
       for(const h of hosts)assert((await h.client.poll()).ready)
       await a.post()
       assert.equal((await b.client.read()).at(-1).text,marker)
@@ -287,3 +287,64 @@ try{
   })
 }finally{console.error=log}
 console.log('PASS local replay warnings, pending reservation, final-slot chat, full offer/match refusal before peer contact and atomic activation limit')
+
+
+for(const index of [0,1]){
+  await fixture(async({hosts,pair})=>{
+    const a=hosts[index],b=hosts[1-index]
+    await pair(index,true,[false,true])
+    assert(!a.client.canPause() && !b.client.canPause())
+    await assert.rejects(a.call({op:'pause',group:a.client.room.id}),/403/)
+    await a.client.finish()
+    await pair(index)
+    assert(a.client.canPause() && b.client.canPause())
+    const group=a.client.room.id
+    let entry
+    await a.client.pause(value=>{entry=structuredClone(value)})
+    assert(entry && !entry.key.extractable && !entry.record.key.extractable)
+    assert(!JSON.stringify(entry).includes(marker))
+    assert.throws(a.post,/403/)
+    await assert.rejects(a.call({op:'read',group,after:2}),/403/)
+    await assert.rejects(a.call({op:'pause',group}),/403/)
+    await a.call({op:'challenge',group})
+    await assert.rejects(a.call({op:'resume',group,proof:entry.holds[index]}),/403/)
+    await b.post()
+    await b.post()
+    const old=a.api
+    let proof
+    a.api=(path,body)=>{if(body.op==='resume')proof=body.proof;return old(path,body)}
+    await a.enter('',entry)
+    assert.equal((await a.client.read()).length,3)
+    await assert.rejects(a.call({op:'resume',group,proof}),/403/)
+    await assert.rejects(a.call({op:'challenge',group}),/403/)
+    await a.post()
+    assert.equal((await b.client.read()).length,4)
+    await a.client.finish()
+  },{pause:true})
+}
+console.log('PASS pause requires both approvals, signed one-use resume, both roles, no replay')
+for(const action of ['logout','revoke','rotate','block','down','expired','lost']){
+  await fixture(async({hosts:[a,b],pair})=>{
+    await pair()
+    let entry
+    if(action==='lost'){
+      await assert.rejects(a.client.pause(()=>{throw Error('disk full')}),/disk full/)
+    }else{
+      await a.client.pause(value=>{entry=structuredClone(value)})
+      if(action==='block')await b.client.finish(true)
+      else if(action==='down')for(const h of [a,b])h.network.down(h.link)
+      else if(action==='expired'){
+        const now=Date.now
+        Date.now=()=>entry.expires+1
+        try{
+          await assert.rejects(a.call({op:'challenge',group:entry.pair.group}),/403/)
+          await assert.rejects(a.enter('',entry),/403/)
+        }finally{Date.now=now}
+        await b.client.finish()
+      }else a[action]()
+      await assert.rejects(a.enter('',entry))
+    }
+    await assert.rejects(async()=>b.post())
+  },{pause:true})
+}
+console.log('PASS paused sessions fail closed on logout, revocation, rotation, block, link loss, expiry or failed checkpoint')

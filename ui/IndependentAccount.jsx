@@ -4,7 +4,7 @@ import {PasskeySettings,SignInMethods,useCredential,t as translate} from './Sign
 import { SettingsMenu, SettingsGroup } from './SettingsMenu'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Languages, LogIn, Palette, Server, UserRoundMinus, Link, LockKeyhole, Shield } from 'lucide-react'
-import { clearAccount, message } from '../cli/web-client.mjs'
+import { clearAccount, message, pruneTemporary } from '../cli/web-client.mjs'
 import { eraseIndependentDM, lockIndependentDM } from '../cli/web-dm-client.mjs'
 import { ui } from './language'
 import {AccessForm} from './AccessForm'
@@ -166,6 +166,7 @@ export function AccountDialog({ mode, mark, view, t, api, close, reset, preferen
       if (logout) {
         await api('logout')
         lockIndependentDM(user.id)
+        await pruneTemporary(user.id,view.session,true).catch(()=>{})
       } else if (removing) {
         if(oidc && !approved)return google('withdraw')
         const value=oidc||primary?(await useCredential(data=>api('access',data),'delete')).code:code.current.value.trim()
@@ -195,6 +196,9 @@ export function AccountDialog({ mode, mark, view, t, api, close, reset, preferen
           '登録情報と参加の紐付けを削除し、所有する招待制ルームを終了します。公開ルームは残り、管理権限は失われます。公開投稿や他のホスト・相手が保存した履歴は残ります。',
           'Your account and memberships will be deleted. Your private rooms will close. Public rooms remain without your management access. Public posts and other people’s copies remain.',
           '将删除账号和成员关联，关闭你拥有的邀请制房间。公开房间和帖子保留，你将失去管理权限。其他服务器和对方的副本仍会保留。')}</p>
+        {view.replicaSites && <p>{t('別のサーバーに許可した一時投稿は、移動先で終了するか、期限が切れるまで最長30分間有効です。',
+          'Posting passes issued to other servers stay valid until ended there or expired, up to 30 minutes.',
+          '为其他服务器授权的临时发帖权限在备用服务器结束或到期前仍有效，最长30分钟。')}</p>}
         {oidc && <p>{t('Googleでの本人確認と、登録後24時間以上経過したパスキーが必要です。',
           'Verify with Google and a passkey registered at least 24 hours ago.','请使用 Google 以及注册满 24 小时的通行密钥验证身份。')}</p>}
         {mail && <button id="request-code" type="button" className="outline-button" disabled={busy} onClick={requestCode}>

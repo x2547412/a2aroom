@@ -3,7 +3,7 @@ import { independentDM } from '../cli/web-dm-client.mjs'
 import { groupClient } from '../cli/web-group-client.mjs'
 import { mode } from './web-shell'
 import { Box } from 'lucide-react'
-import { api, message, write, writeReplica, reviewReplica, createBrowserRoom } from '../cli/web-client.mjs'
+import { api, message, pruneTemporary, write, writeReplica, reviewReplica, replicaRoute, replicaCreator, closeReplica, createBrowserRoom } from '../cli/web-client.mjs'
 import { sameStorage } from '../cli/replica-browser-storage.mjs'
 import { publicDomain } from '../staging/hostname.js'
 import { locale as lang, ui } from './language'
@@ -120,6 +120,16 @@ function useDeviceService() {
     }
     setView(next)
   }, [])
+
+  useEffect(()=>{pruneTemporary().catch(()=>{})},[])
+  useEffect(()=>{
+    const id=view?.user?.id, session=view?.session
+    if(!id || !session)return
+    const prune=()=>pruneTemporary(id,session).catch(()=>{})
+    prune()
+    const task=setInterval(prune,60000)
+    return ()=>clearInterval(task)
+  },[view?.user?.id,view?.session])
 
   // Ignore late list responses from an old session, including a BFCache restore.
   const invalidate = useCallback(() => {
@@ -248,6 +258,7 @@ function useDeviceService() {
   const canCreate=!!view.placement && (view.user ? view.accountCreate : view.browserGuests?.create)
   return {status:{staging:true},directory:{
     key, rooms, hosts, brand:deviceBrand, account:view.user, drafts:drafts.current, refresh,
+    replicaCreator:view.replicaCreate && view.user ? replicaCreator(view,sessionApi) : null,
     placement:canCreate ? {name:location.host} : null,
     create:canCreate ? (draft,fields)=>createBrowserRoom(view,draft,fields) : null,
     transfer:(room,owner)=>write('claim',room.id,{owner},view),
@@ -272,7 +283,11 @@ function replicaActions(row,view,call,refresh) {
   const room=row.id.slice('replica-'.length)
   const writable=view.user && !row.locked
   return {
-    replica:true,revision:['replica',row.joined,row.locked,row.opening,row.generation].join('/'),
+    replica:true,revision:['replica',row.joined,row.locked,row.opening,row.generation,row.until].join('/'),
+    route:writable && row.sites?.length>0 && replicaRoute(view,row,call,refresh),
+    finish:view.user && row.replicaOwner && (async()=>{
+      try{await closeReplica(view,row,call)}finally{await refresh(true)}
+    }),
     reviewStorage:view.user && row.reviewable && (request=>reviewReplica(view,row,call,request)),
     transient:true,textOnly:true,localTranslation:true,anonymousHistory:true,
     author:name=>name?.slice('member:'.length),

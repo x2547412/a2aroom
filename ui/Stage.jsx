@@ -31,6 +31,7 @@ import { About, ServiceDocument, Contact } from './About'
 import { orderPublicRooms, matchesRoom } from './room-order'
 import { ListShell, DirectoryToolbar } from './RoomLists'
 import { EmptyRooms, EmptyState } from './EmptyState'
+import { ReplicaCreate } from './ReplicaCreate'
 import { MemberThread, GuestThread, GuestEditor, GuestTransfers, browserRooms } from './Guest'
 import { RegisterInstance, FederatedRoom, peers, usePeerStatus } from './Federation'
 import { agentPath } from '../staging/display'
@@ -512,10 +513,19 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink,
       setEditing({...editing,kind})
     }
   }
-  const editor = editing && (editing.kind==='invite' ?
-    <CreatePrivate {...groupProps} host={editing.host} hosts={hosts} close={()=>{service.loadPrivate(false);setEditing(null)}}
+  const kinds=service?.replicaCreator ?
+    [...(service.create?['public']:[]),'replica','invite','dm','join'] : undefined
+  const editor = editing && (editing.kind==='replica' ?
+    service?.replicaCreator && <ReplicaCreate choose={choose} kinds={kinds} creator={service.replicaCreator}
+      close={()=>setEditing(null)} saved={async id=>{
+        await load()
+        setEditing(null)
+        setReturnTab(tab)
+        location.hash=id
+      }}/> : editing.kind==='invite' ?
+    <CreatePrivate kinds={kinds} {...groupProps} host={editing.host} hosts={hosts} close={()=>{service.loadPrivate(false);setEditing(null)}}
       choose={choose} saved={async id=>{await load();setEditing(null);location.hash='private/'+id}}/> :
-    <GuestEditor choose={service?.account && !editing.room ? choose : null} api={api} {...editing} hosts={hosts} close={() => setEditing(null)}
+    <GuestEditor kinds={kinds} choose={service?.account && !editing.room ? choose : null} api={api} {...editing} hosts={hosts} close={() => setEditing(null)}
     create={service?.create} rename={service?.rename} signedIn={!!service?.account}
     login={!service?.account && (!Credentials || !editing.room) && (() => { setEditing(null); ask() })}
     join={()=>{setEditing(null);if(Credentials)location.hash='join';else openLogin(true)}}
@@ -550,7 +560,8 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink,
     }))
   const shown = scope ? matches.filter(r => r.host.id === scope.id) : matches
   orderPublicRooms(shown, mine ? 'latest' : sort)
-  const startRoom = canCreate ? ()=>setEditing({host:service?.placement ?? localHost}) : !Credentials ? ask : null
+  const startRoom = (canCreate || service?.replicaCreator)
+    ? ()=>setEditing({host:service?.placement ?? localHost,kind:canCreate?'public':'replica'}) : !Credentials ? ask : null
   const header=<ApplicationHeader brand={service?.brand} tab={tab} login={ask}
     home={()=>{setQuery('');setSort('popular');back('','public')}}
     account={service?.account && {actions:['settings','logout'],show:name=>{
@@ -582,7 +593,7 @@ function PublicBrowse({ onReady, api, Thread, PublicRooms, RoomRows, inviteLink,
   </NavigationShell>
   if (room && service?.thread) return <NavigationShell>
     <div className="app-shell with-primary-nav reading-room" data-replica={room.source==='replica'||undefined}>{nav}
-      <MemberThread key={room.id} {...{room,path,Thread,drafts}} actions={service.thread(room)}
+      <MemberThread key={room.permit ? room.id+'/'+room.permit : room.id} {...{room,path,Thread,drafts}} actions={service.thread(room)}
         login={!service.account && ask} edit={()=>setEditing({room})} back={()=>back()}/>
     </div>{editor}{accountDialog}
   </NavigationShell>

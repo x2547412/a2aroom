@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { openDB } from 'idb'
 import { SignJWT, base64url, generateKeyPair, exportJWK, calculateJwkThumbprint } from 'jose'
 import {t as authText} from './SignInMethods'
+import { ReplicaRoute } from './ReplicaRoute'
+import { ReplicaClose } from './ReplicaCreate'
 import { ReplicaStorage } from './ReplicaStorage'
 import { RoomActions } from './RoomActions'
 import { JoinActions } from './parity/Join'
@@ -240,7 +242,7 @@ async function ownerAction(api, id, action, fields) {
   return result
 }
 
-export function GuestEditor({ api, room, host, hosts, close, saved, login, join, create, rename, signedIn, choose }) {
+export function GuestEditor({ api, room, host, hosts, close, saved, login, join, create, rename, signedIn, choose, kinds }) {
   const [draft] = useState(()=>({id:room?.id}))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -279,7 +281,7 @@ export function GuestEditor({ api, room, host, hosts, close, saved, login, join,
   return (
     <Modal title={room ? 'ルーム設定' : choose ? ui('新しい会話','New conversation') : '公開ルームを作成'} onClose={close} closeDisabled={busy}>
       <PublicGuestForm {...{ room, host, hosts, busy, error, signedIn }} onSubmit={submit}
-        kindField={choose && <RoomKind kind="public" choose={busy?()=>{}:choose}/>}>
+        kindField={choose && <RoomKind kind="public" kinds={kinds} choose={busy?()=>{}:choose}/>}>
         {!room && !signedIn && join && (
           <div className="guest-invite">
             <button type="button" className="link-button" aria-describedby="invite-login" disabled={busy} onClick={join}>招待から参加</button>
@@ -397,7 +399,8 @@ function JoinDialog({login,account,title=ui('ゲストとして参加','Join as 
 export function MemberThread({Thread,room,path,actions,drafts,login,edit,back}) {
   // A transport timeout can unmount this thread. Keep the uncertain receipt
   // with the public text, bounded by the same session and room as the draft.
-  const [outbox]=useState(()=>drafts.get(room.id) || {text:'',current:null})
+  const draftKey=room.permit ? room.id+'/'+room.permit : room.id
+  const [outbox]=useState(()=>drafts.get(draftKey) || {text:'',current:null})
   const [draft,update]=useState(outbox.text)
   const [unconfirmed,pendingReceipt]=useState(null)
   const [open,setOpen]=useState(false)
@@ -405,10 +408,10 @@ export function MemberThread({Thread,room,path,actions,drafts,login,edit,back}) 
   const [error,setError]=useState('')
   function setDraft(value) {
     outbox.text=value
-    if(value) drafts.set(room.id,outbox)
-    else if(drafts.get(room.id)===outbox) {
+    if(value) drafts.set(draftKey,outbox)
+    else if(drafts.get(draftKey)===outbox) {
       outbox.current=null
-      drafts.delete(room.id)
+      drafts.delete(draftKey)
     }
     update(value)
   }
@@ -431,7 +434,11 @@ export function MemberThread({Thread,room,path,actions,drafts,login,edit,back}) 
       try{return await actions.post(input)}
       catch(e){if(e.discardLocalReceipt)pendingReceipt(e);throw e}
     }:actions.post,
-    settings:actions.reviewStorage ? <ReplicaStorage room={room} review={actions.reviewStorage} onPending={pendingReceipt}/> :
+    settings:actions.replica && (actions.finish || actions.reviewStorage || actions.route) ? <>
+      {actions.route && <ReplicaRoute route={actions.route}/>}
+      {actions.finish && <ReplicaClose finish={actions.finish} back={back}/>}
+      {actions.reviewStorage && <ReplicaStorage room={room} review={actions.reviewStorage} onPending={pendingReceipt}/>}
+    </> :
       (actions.edit || leave) && <RoomActions room={room} onSettings={actions.edit && edit} onLeave={leave}/>,
     readOnly:actions.post ? null : <Participation disabled={busy} account={!login}
       enter={actions.join && (()=>setOpen(true))} login={room.guests && !room.savedGuest && login}/>}

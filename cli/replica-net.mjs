@@ -320,9 +320,13 @@ export function replicaNetwork({db,identity,config,log,guardFile},generation) {
     try {
       const e=await store.examine(token,self)
       const {room,hosts,id}=e
+      // A visit must originate in the designated host's authenticated Web
+      // adapter. CLI requests and relayed votes cannot substitute for it.
+      if(e.visit)ensure(typeof authorize==='function' && self===e.visit.to)
       const opening=e.action==='open'
       const links=opening?linksFor(hosts):await refresh(room,e)
       ensure(!stopped && links.length>=(opening?2:1),503)
+      if(e.visit)ensure(links.every(link=>link.replicaVisitV1),503)
       authorize?.(e)
       const copy=async packet=>{
         // This event already exists locally. Convert even a synchronous
@@ -336,7 +340,7 @@ export function replicaNetwork({db,identity,config,log,guardFile},generation) {
       if(store.has(id))return copy(store.frame(room,id,self))
       if(opening)ensure(same(await placement(),hosts),409)
       const local=await store.endorse(token)
-      authorize?.(e)
+      authorize?.(opening?{...e,reserved:true}:e)
       const replies=await Promise.allSettled(links.map(link=>call(link,'endorse',token)))
       const vote=replies.find(r=>r.status==='fulfilled')
       if(!vote)throw replies[0].reason
@@ -380,6 +384,10 @@ export function replicaNetwork({db,identity,config,log,guardFile},generation) {
   }
   // No URL, room administration, general-purpose RPC or peer access for Web.
   const browser={
+    supportsVisit(room){
+      const roster=store.roster(room)
+      return !generation && roster && roster.every(id=>id===self || peers.get(id)?.replicaVisitV1)
+    },
     list:async()=>(await control('list')).map(row=>({...row,opening:store.opening(row.room)})),
     membership(room,actor){
       ensure(!stopped && linksFor(store.roster(room)||[]).length,503)
@@ -395,6 +403,15 @@ export function replicaNetwork({db,identity,config,log,guardFile},generation) {
       await refresh(room)
       ensure(store.owns(room,actor,id),409)
       return control('receipt',{room,id})
+    },
+    // Owner actions are not membership actions. Never accept a browser
+    // instruction to sign a room event on the server.
+    async owner(token,authorize) {
+      ensure(!generation && typeof authorize==='function')
+      const e=await store.examine(token,self)
+      ensure(e.action==='open' || (e.action==='close' && same(store.roster(e.room),e.hosts)))
+      authorize(e)
+      return submit(token,authorize)
     },
     async write(token,authorize) {
       const e=await store.examine(token,self)

@@ -358,8 +358,8 @@ export function routing({db,identity,call,log}) {
 }
 
 // Separate local socket. No peer can invoke this control interface or select a URL.
-export async function startMesh({root,identity,h,config,webOrigin}) {
-  const direct=config.directPreview && directNetwork(config,identity.host,webOrigin)
+export async function startMesh({root,identity,h,config,webOrigin,directPause=false}) {
+  const direct=config.directPreview && directNetwork(config,identity.host,webOrigin,directPause)
   const log=s=>console.error('CLI mesh '+s)
   const db=new DatabaseSync(root+'/peer-v1.sqlite')
   let copies

@@ -2,6 +2,7 @@
 // protocol. No administrative operation, seed or transfer on this wire.
 import {readdirSync} from 'node:fs'
 import {basename,dirname} from 'node:path'
+import {stampPass} from './replica-pass.mjs'
 import {peerEndpoint} from './peer-wire.mjs'
 import {replicaNetwork} from './replica-net.mjs'
 import {replacement} from './replica-replacement.mjs'
@@ -95,7 +96,7 @@ export async function replicaRoutes(options){
         try{
           // Guarded transfers leave a hold on each survivor, but not on
           // the incoming host. The base store already checked each marker.
-          ensure(protectedStamp?.startsWith(self+'~'),503)
+          ensure(protectedStamp?.startsWith(self+'~') || protectedStamp?.startsWith(self+'^'),503)
           if(base.recovery.opening(room))
             ensure(db.prepare('SELECT 1 FROM replica_move_hold WHERE room=?').get(room),503)
           const net=await ops.resume(room,{...config,peers},false)
@@ -169,6 +170,21 @@ export async function replicaRoutes(options){
       const rows=(await Promise.all([base.browser.list(),...successors])).flat()
       ensure(rows.length<=8 && new Set(rows.map(r=>r.room)).size===rows.length,503)
       return rows
+    }),
+    placement:()=>track(()=>base.control('place')),
+    successor:room=>moved.has(room),
+    supportsVisit:room=>!stopped && !moved.has(room) && base.browser.supportsVisit(room),
+    partner:id=>config.replicas.partners.some(p=>p.host===id),
+    stamp:(room,token)=>track(()=>{
+      ensure(!moved.has(room) && base.browser.supportsVisit(room),503)
+      return stampPass(token,identity.signCopy)
+    }),
+    owner:(token,authorize)=>track(()=>{
+      ensure(!moved.has(target(token)))
+      return base.browser.owner(token,event=>{
+        ensure(!stopped,503)
+        authorize(event)
+      })
     }),
     membership(room,actor){
       ensure(!stopped,503)

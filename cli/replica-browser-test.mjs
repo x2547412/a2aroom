@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {generateKeyPairSync,randomUUID,sign} from 'node:crypto'
 import {join} from 'node:path'
-import {writeFileSync} from 'node:fs'
+import {readFileSync,writeFileSync} from 'node:fs'
 import {sharedFixture,eventually} from './web-shared-fixture.mjs'
 import {request} from './link.mjs'
 import {replicaCommand} from './replica-command.mjs'
@@ -10,7 +10,8 @@ import {signEvent} from './replica-store.mjs'
 import {replicaBinding} from './web-guest.mjs'
 import {mint} from '../staging/mesh.js'
 
-const f=await sharedFixture({replicas:true})
+const visits=process.argv.includes('--visit')
+const f=await sharedFixture({replicas:true,visits})
 const local=(name,...args)=>{
   const {h,root}=f.hosts[name]
   return replicaCommand({h,args,dir:join(root,'device'),save:(path,data)=>writeFileSync(path,JSON.stringify(data),{mode:0o600})})
@@ -82,6 +83,111 @@ async function forbidden(room,hosts){
   assert.equal((await call(packet('replica',read))).status,401)
   console.log('PASS anonymous, missing session, replay, wrong browser binding, foreign room, unjoined writes, owner actions and revoked account rejected')
 }
+async function routeTest(room){
+  const a=await reader('A',320,'ja','dark','first')
+  const b=await reader('B',390,'zh-CN','light','second')
+  const c=await reader('C',1200,'en','light','observer')
+  const route=(p,name)=>p.locator('[data-route='+name+']')
+  const open=async(p,peer)=>{
+    await p.locator('[data-replica-route]').click()
+    if(peer){
+      await route(p,'site').selectOption(f.hosts[peer].host)
+      assert.equal(await route(p,'link').getAttribute('href'),f.hosts[peer].origin+'/#replica-'+room)
+    }
+  }
+  const send=async(p,line)=>{
+    await p.locator('dialog[open]').waitFor({state:'detached'})
+    await p.locator(input).click()
+    await p.locator(input).fill(line)
+    assert.equal(await p.locator(input).inputValue(),line)
+    await p.locator('#action .send-button').click()
+    await text(p,line).waitFor()
+  }
+  const check=async(p,name)=>{
+    await route(p,name).or(p.locator('dialog [role=alert]')).waitFor()
+    assert.equal(await p.locator('dialog [role=alert]').count(),0,name)
+  }
+  await joinRoom(a,'River')
+  await send(a,'Before the outage')
+  await text(c,'Before the outage').waitFor()
+  await open(b,'A')
+  await route(b,'request').click()
+  await check(b,'output')
+  const requestCode=await route(b,'output').inputValue()
+  await screen(b,'visit-request-390')
+  await open(a,'B')
+  await route(a,'input').fill(requestCode)
+  assert(await route(a,'grant').isDisabled())
+  await a.locator('.storage-consent input').check()
+  await screen(a,'visit-consent-320')
+  await route(a,'grant').click()
+  await check(a,'output')
+  const grant=await route(a,'output').inputValue()
+  await a.keyboard.press('Escape')
+  await open(c,'A')
+  await route(c,'request').click()
+  await check(c,'output')
+  await route(c,'input').fill(grant)
+  await route(c,'accept').click()
+  await c.locator('dialog [role=alert]').waitFor()
+  await c.keyboard.press('Escape')
+  await route(b,'input').fill(grant)
+  let attempts=0
+  const intercept=async r=>{
+    if(JSON.parse(r.request().postDataJSON().content).body.action==='acceptVisit' && ++attempts===1)
+      await r.abort('failed')
+    else await r.continue()
+  }
+  await b.route('**/api/replica',intercept)
+  try{
+    await route(b,'accept').click()
+    await b.locator('dialog [role=alert]').waitFor()
+    assert.equal(attempts,1)
+    assert.equal(await b.locator(input).count(),0)
+    await route(b,'accept').click()
+    await b.locator(input).waitFor()
+    assert.equal(attempts,2)
+  }finally{await b.unroute('**/api/replica',intercept)}
+  console.log('PASS interrupted activation retains its device key, no automatic retry, explicit completion')
+  await b.reload()
+  await b.locator(input).waitFor()
+  assert.equal(await b.locator('[data-replica-close],[data-storage-review]').count(),0)
+  await f.down('A')
+  await new Promise(resolve=>setTimeout(resolve,5100))
+  await send(b,'After the outage')
+  await text(c,'After the outage').waitFor()
+  await screen(c,'visit-survivor-1200')
+  const {events}=await local('B','read',room)
+  assert.equal(events.length,2)
+  assert.equal(events[0].member,events[1].member)
+  assert(events.every(e=>e.author==='River'))
+  await open(b)
+  await route(b,'end').click()
+  await route(b,'confirm-end').click()
+  await b.locator(input).waitFor({state:'detached'})
+  await f.up('A')
+  await f.connected()
+  await a.reload()
+  await text(a,'After the outage').waitFor()
+  await a.locator(input).waitFor()
+  assert.deepEqual((await local('A','read',room)).events,events)
+  for(const n of ['A','B','C'])
+    assert.equal(readFileSync(join(f.hosts[n].root,'replica.guard'),'utf8')[32],'^')
+  await f.down('B')
+  await f.up('B')
+  await f.connected()
+  assert.deepEqual((await local('B','read',room)).events,events)
+  await b.reload()
+  await text(b,'After the outage').waitFor()
+  assert.equal(await b.locator(input).count(),0)
+  console.log('PASS all copies retain the visit storage floor and restarting the alternate preserves history without reactivating access')
+  for(const n of ['A','B','C']){
+    const anonymous=(await f.inspect(n)).data
+    assert(!JSON.stringify(anonymous).includes(grant) && !JSON.stringify(anonymous).includes(room))
+  }
+  f.assertIsolated()
+  console.log('PASS two independent logins, explicit approval, wrong destination refused, same author and signed history after outage, end and recovery')
+}
 try{
   // A catalog can converge through an indirect path before all storage
   // links are up. Wait on the read-only placement check, never retry create.
@@ -100,6 +206,8 @@ try{
     assert(!(await f.inspect(n)).data.rooms.some(r=>r.name===title))
     assert.equal((await f.inspect(n,'/api/read',{room:'replica-'+room,after:0})).status,400)
   }
+  if(visits)await routeTest(room)
+  else{
   await f.down('A')
   const b=await reader('B',320,'ja','dark','bob')
   const c=await reader('C',1100,'en','light','cara')
@@ -226,4 +334,5 @@ try{
   for(const p of [a,b,c])await text(p,two).waitFor({state:'detached'})
   f.assertIsolated()
   console.log('PASS minority fail-closed, original host recovery, signed removal, stale member suppression, closure, three separate browser contexts, no external connections')
+  }
 }finally{await f.close()}

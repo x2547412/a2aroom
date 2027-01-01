@@ -82,7 +82,7 @@ export async function host(root, save, output, staging, production, meshFile, we
     // opt-in before any preview tables, checkpoints or replay slots exist.
     if (production) protectFederation(root, !!config?.replicas, {recover:true})
     if (config?.peers.length) {
-      mesh = await startMesh({root,identity:signer,h,config,webOrigin:cfg?.origin})
+      mesh = await startMesh({root,identity:signer,h,config,webOrigin:cfg?.origin,directPause:cfg?.directPause})
       h.mesh = mesh.url
     }
     h.official = !peerOnly

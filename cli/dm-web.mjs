@@ -1,8 +1,8 @@
 // Interactive direct sessions are opt-in, short lived, and never resume on
 // a new socket. The browser retains both the approval key and the MLS state.
-import {createHash} from 'node:crypto'
+import {createHash,randomBytes} from 'node:crypto'
 import {privateLane,replayAdmission} from './dm-lane.mjs'
-import {fresh,side,verifyPair,packageHash} from './dm-pair.mjs'
+import {fresh,side,verifyPair,packageHash,verifyPause,pauseDeadline} from './dm-pair.mjs'
 const hash=s=>createHash('sha256').update(s).digest('base64url')
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
 function check(ok,code=403){if(!ok)throw Error(String(code))}
@@ -10,7 +10,7 @@ function shape(v,keys){
   check(v && typeof v==='object' && !Array.isArray(v) && Object.keys(v).sort().join()===keys,400)
 }
 const groupID=s=>typeof s==='string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(s)
-export function openDirect({db,auth,origin,host,network}) {
+export function openDirect({db,auth,origin,host,network,allowPause=false,allowLinked=false}) {
   const one=(q,...p)=>db.prepare(q).get(...p)
   const run=(q,...p)=>db.prepare(q).run(...p)
   // The host holds the profile's daemon lock before Web startup. No lane
@@ -25,7 +25,8 @@ export function openDirect({db,auth,origin,host,network}) {
   const calls=new Map()
   const admit=replayAdmission(db)
   // No raw cookie or account credentials are retained for inbound delivery.
-  // Pin the unlocked generation, original writing browser, and session.
+  // Pin the unlocked generation, exact authorized browser and session.
+  // Prepared or recovery-only devices never qualify as linked writers.
   function grant({account,sid,browser}) {
     const row=one(`SELECT v.generation,d.leaf FROM sessions s
       JOIN accounts a ON a.id=s.user_id
@@ -34,7 +35,10 @@ export function openDirect({db,auth,origin,host,network}) {
       JOIN local_vault v ON v.leaf=d.leaf
       JOIN local_unlocked u ON u.generation=v.generation AND u.session=s.digest
       WHERE s.digest=? AND a.id=? AND a.kind!='browser-dm' AND s.expires>?
-      AND c.origin=? AND d.browser=? AND d.state='ready' AND v.active=1`,sid,account,Date.now(),origin,browser)
+      AND c.origin=? AND d.state='ready' AND v.active=1
+      AND (d.browser=? OR (?=1 AND EXISTS(
+        SELECT 1 FROM web_dm_restore r WHERE r.leaf=d.leaf AND r.browser=?)))`,
+      sid,account,Date.now(),origin,browser,Number(allowLinked),browser)
     check(row)
     return row
   }
@@ -67,15 +71,22 @@ export function openDirect({db,auth,origin,host,network}) {
     s.kp=kp
     s.until=p.expires
     s.proofs=[null,null]
+    s.holds=[null,null]
     s.lane=privateLane({db,host,origin,partner:s.peer,role:s.role,link:s.peer.link,
       allowed:network.live,authorize:(local,other)=>current(s) && equal(side(local),side(s.local)) &&
         equal(side(other),side(remote))})
   }
-  async function record(s,role,signature) {
+  async function record(s,role,signature,hold) {
     check(s.pair)
     await verifyPair(s.pair,role,signature)
+    if(hold!==undefined){
+      check(allowPause && s.peer.link.directPauseV1===true)
+      await verifyPause(s.pair,role,hold)
+      fresh(s.pair)
+    }
     current(s)
     check(!s.proofs[role])
+    s.holds[role]=hold??null
     s.proofs[role]=signature
     if(s.proofs.every(Boolean)){
       try{
@@ -108,8 +119,8 @@ export function openDirect({db,auth,origin,host,network}) {
       return pair
     }
     if(op==='confirm'){
-      shape(data,'group,signature')
-      await record(s,1-s.role,data.signature)
+      shape(data,data.hold!==undefined?'group,hold,signature':'group,signature')
+      await record(s,1-s.role,data.signature,data.hold)
       return true
     }
     shape(data,'frame,group')
@@ -182,10 +193,10 @@ export function openDirect({db,auth,origin,host,network}) {
       return true
     }
     if(op==='confirm'){
-      shape(body,'group,op,signature')
-      await record(s,s.role,body.signature)
+      shape(body,body.hold!==undefined?'group,hold,op,signature':'group,op,signature')
+      await record(s,s.role,body.signature,body.hold)
       try {
-        check(await network.request(s.peer.link,'confirm',{group,signature:body.signature})===true)
+        check(await network.request(s.peer.link,'confirm',{group,signature:body.signature,...(body.hold && {hold:body.hold})})===true)
         current(s)
         s.sent=true
         return true
@@ -195,9 +206,42 @@ export function openDirect({db,auth,origin,host,network}) {
       shape(body,'group,op')
       const ready=s.active && s.sent
       return {pair:s.pair,approved:!!s.sent,...(ready && {proofs:s.proofs,kp:s.role?undefined:s.kp,
-        last:s.lane.last()})}
+        ...(s.holds.every(Boolean) && {holds:s.holds}),last:s.lane.last()})}
     }
     check(s.active && s.sent)
+    if(op==='held'){
+      shape(body,'group,op')
+      check(allowPause && s.checkpoint)
+      return {checkpoint:s.checkpoint,expires:s.lease}
+    }
+    if(op==='pause'){
+      shape(body,'group,op')
+      check(allowPause && !s.checkpoint && s.holds.every(Boolean) && s.lane.last()>=1)
+      const until=Math.min(s.until,pauseDeadline(s.pair))
+      check(until>Date.now(),409)
+      s.lease=until
+      s.checkpoint=randomBytes(32).toString('base64url')
+      return {checkpoint:s.checkpoint,expires:s.lease}
+    }
+    if(op==='challenge'){
+      shape(body,'group,op')
+      check(allowPause && s.checkpoint)
+      s.challenge={checkpoint:s.checkpoint,nonce:randomBytes(32).toString('base64url')}
+      s.deadline=Date.now()+30000
+      return s.challenge
+    }
+    if(op==='resume'){
+      shape(body,'group,op,proof')
+      const challenge=s.challenge
+      check(allowPause && challenge && s.checkpoint && s.holds.every(Boolean))
+      await verifyPause(s.pair,s.role,body.proof,challenge)
+      current(s)
+      check(s.challenge===challenge && Date.now()<s.deadline)
+      s.checkpoint=s.challenge=null
+      s.lease=Date.now()+25000
+      return {ok:true}
+    }
+    check(!s.checkpoint)
     if(op==='read'){
       shape(body,'after,group,op')
       const result=s.lane.read(body.after)

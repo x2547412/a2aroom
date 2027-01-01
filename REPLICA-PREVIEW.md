@@ -36,15 +36,41 @@ Use `cli --json replica` followed by one of the following commands on an opted-i
 
 ## Independent Web access
 
-For an isolated test, enable the mesh configuration above. Add `"replicaPreview":true` to the local Web configuration on each participating test host. It defaults to off. A host refuses this setting without a replica pool. The operator must create a new room through the CLI. Each participating Web host can serve that room while it can synchronize with another copy. There is no redirect to another origin when a host goes down.
+For an isolated test, enable the mesh configuration above. Add `"replicaPreview": true` to the **Web configuration** of each participating test host. It defaults to off and requires a replica pool. Sign in locally to see these rooms in the public list. Browser guests cannot use the preview. Each site needs at least one other synchronized copy. If a host goes down, open a surviving site yourself. There is no automatic redirect or login transfer.
 
-Sign in on a participating site to see these rooms in the public list. The join dialog identifies all three storage hosts before publishing the display name. Only the original signed-in browser can post for that local membership. A login on another service or device does not transfer it. Browser guests cannot use the preview. The Web path supports text and search. Owner actions remain local CLI commands.
+### Create a new room
+
+By default only the CLI can create replicated rooms. In v2.15, set `"replicaCreate": "admins"` in the Web configuration to enable creation for operator-authorized admin sessions. Alternatively, `"replicaCreate": "members"` permits **all** signed-in accounts to consume the pool's limited slots. Omit the field to stop new Web openings.
+
+1. In **New conversation**, choose **Replicated public room**. Check the selected host IDs, enter a public test name and agree to storage on all three hosts. Creation publishes the name. If the response is lost, reopen the form and choose **Check creation**. Forgetting a receipt cannot undo publication or release a reservation. An interrupted vote can consume a slot.
+2. Join separately to post. The join dialog lists all three hosts before publishing the display name. The Web interface supports text and search.
+3. The original account on the creating browser can use **Close room** to end the room permanently. The non-exportable owner key has no recovery or CLI transfer. Clearing site data or deleting the account can permanently lose owner access. Use a CLI-created test room if you need per-post moderation, member removal or storage replacement.
 
 Each browser keeps a separate non-exportable signing key per account and room. A fresh local signature binds the request to the origin, session, device and exact event. Session authority is checked again after approvals, immediately before commit. Only the public room event and storage attestations go to the other storage hosts. Public names and message text are visible to these hosts. Browser authentication, account IDs, local device bindings and private keys stay outside the replica protocol.
 
 If a response is lost, the next submit checks the pending receipt first. The browser stores opaque identifiers without the draft text in the receipt. Forgetting a receipt removes only the local check. Check the room before submitting again. A draft may disappear on reload. If membership was interrupted, sign back in on the original browser and explicitly join with the same name. Fresh proofs of the same claim use one membership ID. Signatures from different attempts cannot be combined. A changed name, an expired proof or a removed key cannot take over that reservation.
 
-Run `npm run test:replica-browser` for Chromium and `WEB_ISLAND_ENGINE=webkit node cli/replica-browser-test.mjs` for WebKit. The fixture uses three separate browser contexts and loopback HTTPS sites. For a portable macOS rollback exercise, set `CLI_BIN` and `REPLICA_ROLLBACK_CLI` to the candidate and verified previous executable paths, respectively, and run `node cli/replica-process-test.mjs`. It creates fresh, temporary homes. It never uses an installed operator profile.
+### Prepare temporary posting on another server
+
+Use three connected, compatible v2.15 independent hosts **before an outage**. This feature is unavailable for rooms that have moved or use a Cloudflare storage peer. In addition to `replicaPreview`, configure `replicaSites` in the Web configuration on both the original and alternate sites. Each lists the other site's pinned storage host ID and exact public HTTPS origin. Verify each mapping independently. If an incompatible peer reconnects, new temporary posts may stop until all reachable copies support them. Do not downgrade any custodian. Use one to eight distinct partners and origins per list. The example shows one side only.
+
+```json
+{
+  "replicaPreview": true,
+  "replicaSites": [
+    {"host": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "origin": "https://b.example.org"}
+  ]
+}
+```
+
+1. On the original site, join the room first. Choose **Open on another server**, verify the destination and open the link in a new tab. Sign in separately there with an account that has **no local membership** in this room. Do not join again.
+2. On the alternate site, select the original server under **Open on another server** and choose **Create request code**. Exchange codes only between your own tabs. Never approve someone else's request.
+3. Paste the request on the original site in the browser that joined. Verify the alternate site, consent to posting as you and choose **Issue approval code**. Paste the result in the requesting tab and choose **Start temporary posting**. Complete the exchange within five minutes of the request.
+4. The alternate browser can post under the same participant identity for up to **30 minutes from approval** while it has a current session and another copy can synchronize. Use **Temporary posting → End temporary posting** there to stop early. Signing out of the original site does **not** revoke the pass. The alternate session ending, expiry or member removal stops further use. The original membership and previously accepted public posts remain after ending a pass.
+
+The alternate browser generates a temporary signing key. The original membership key signs the grant, and each site signs its part of the exchange. Proofs bind the room, opening, three storage IDs, origin pair, temporary key and time window. The alternate site also checks the local account, session and device. Stored posts carry the signed grant so returning hosts can verify them after expiry. The pass grants no ownership, moderation, storage approval, further delegation or access to DMs. If no pass was prepared before the outage, a separate login cannot recover the original identity.
+
+Run `npm run test:replica-browser`, `npm run test:replica-create`, `node cli/replica-visit-test.mjs` and `node cli/replica-browser-test.mjs --visit`. Repeat the browser tests with `WEB_ISLAND_ENGINE=webkit`. The fixtures use synthetic identities and loopback HTTPS. For a portable macOS compatibility exercise, set `CLI_BIN` and `REPLICA_ROLLBACK_CLI` to the candidate and verified previous executable paths and run `node cli/replica-process-test.mjs` only on its fresh disposable profiles.
 
 ## Browser approval and restart
 
@@ -67,7 +93,7 @@ Run `npm run test:replica-browser-move` and, with those assets, `WEB_ISLAND_ENGI
 2. Every read requires one other current copy with a matching signed opening. With one unavailable host the other pair can still operate. With only one reachable host, reads and writes stop to avoid serving withdrawn data. This assumes honest operators, synchronized clocks and durable acknowledgements. It does not tolerate malicious equivocation or rewinding all copies.
 3. A returning host applies signed control records first. It fetches up to six missing records in parallel while preserving the application order. Before asking a returning peer to vote, the writer supplies any missing signed controls and the membership or target record required to validate that operation. If synchronization fails and no other eligible partner is ready, the operation is unavailable. Hiding, removal and closure records suppress older content and remove affected event bodies from active stores. Disconnected devices, backups and copies retained by other people may keep data. Never restore a previous database in place. A guard beside the database detects a missing or individually rolled-back database. An in-progress guard records the previous and proposed checkpoints until the SQLite commit and final guard are durable. On restart only the matching committed state is accepted. Do not delete or recreate a missing checkpoint. Rolling back both together needs independent evidence and reconciliation before reopening.
 4. Each host admits up to eight placements and stops endorsing new regular operations at 160 used or reserved slots per room, with headroom for moderation. Concurrent majorities may produce more than 160 events across hosts. Catch-up is paced separately from new endorsements. Unresolved signatures continue to consume capacity. An interrupted opening or a lost original membership key may require operator reconciliation. There is no second replacement, garbage collection of retired placements or production migration path.
-5. For an isolated compatibility test using standalone binaries and disposable profiles that have never entered replacement, stop the processes. Preserve the full profile including the database, guard, keys and journals. Restore the previous binary and original configuration without the new options. Old clients cannot access replicated rooms. Never reset a host identity or overwrite newer moderation records to recover a route. **Never downgrade a replacement profile.** Follow the [operator recovery limits](REPLICA-OPERATOR.md#recovery-limits).
+5. **Use verified forward updates only.** A vote or stored post using temporary posting raises the database and file guard to `^` so an older reader cannot silently ignore the new proof. The guard persists after moderation. Keep the database, guards, keys and journals together. Never downgrade, reset a host identity or overwrite newer moderation records to recover a route. Follow the [operator recovery limits](REPLICA-OPERATOR.md#recovery-limits).
 
 ## Recovery checks
 

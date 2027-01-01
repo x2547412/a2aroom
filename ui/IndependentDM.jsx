@@ -136,7 +136,8 @@ export default function IndependentDM({ guest=false,local=true,view, api, t, Thr
   if (locked) return <main className="main-panel"><EmptyState icon={LockKeyhole}
     text={t('この端末ではDMを開けません。登録した端末でログインしてください。', 'Sign in on the device registered for DMs.', '请在已注册私信的设备上登录。')}/></main>
   if (!instance)return <Loading/>
-  const direct=!guest && local && view.directPreview===true && {api,host:view.host,invitation,pauseInvite}
+  const direct=!guest && local && view.directPreview===true && {api,host:view.host,invitation,pauseInvite,
+    account:user.id,session,allowPause:view.directPause===true,allowLinked:view.directLinked===true}
   const inbox=<Inbox key={instance.key} guest={guest} initial={instance.client} activate={instance.activate} {...{direct,t,Thread,request:compose,setCanDM,setReading,onComposed}}/>
   return guest ? inbox : <IndependentPin key={instance.key} {...{api,user,session}} client={instance.client}
     close={()=>{location.hash='rooms'}}>{inbox}</IndependentPin>
@@ -156,6 +157,7 @@ function Inbox({ guest, initial, activate, direct, t, Thread, request, setCanDM,
   const opened=useRef(request)
   const available = (guest && !client) || home?.enabled
   const canCompose = !!available && !home?.device
+  const canDirect = !!direct && !!available && (!home?.device || direct.allowLinked)
   useLayoutEffect(()=>{
     setCanDM(canCompose)
     return ()=>setCanDM(false)
@@ -256,11 +258,11 @@ function Inbox({ guest, initial, activate, direct, t, Thread, request, setCanDM,
   }
   if (room) return <Conversation key={id} {...{client,room,t,Thread,run,busy,block,alert}}
     back={() => {setId('');show('')}} onBlock={() => blockUser(room.partner)}/>
-  if(direct && canCompose && modal==='direct')return <DirectSession {...direct} {...{t,Thread,setReading}} close={()=>show('')}/>
+  if(canDirect && modal==='direct')return <DirectSession {...direct} {...{t,Thread,setReading}} close={()=>show('')}/>
   return <main className="main-panel"><section className="settings-page inbox" translate="no">
     <DirectoryToolbar tab="dm" query={query} setQuery={setQuery} searchable={available}
       actions={available && <>
-        {direct && canCompose && <button type="button" data-direct="open" className="toolbar-button"
+        {canDirect && <button type="button" data-direct="open" className="toolbar-button"
           aria-label={t('サーバー間DM','Cross-server DM','跨服务器私信')} disabled={busy} onClick={()=>show('direct')}>
           <Network size={20} aria-hidden="true"/>
         </button>}

@@ -21,6 +21,10 @@ const staged = join(state, 'prepared')
 // This storage contract covers the replica guard, moves and the DM replay
 // ledger. It is deliberately independent of semver or a host's current flags.
 const federationFormat = 'replica-move-direct-v1'
+// Keep the v2.14 marker for forward entry. The additional capability
+// covers visited events and their persistent '^' guard floor.
+const replicaVisitFormat = 1
+const compatibleStorage = info => info?.federationFormat === federationFormat && info.replicaVisitFormat === replicaVisitFormat
 const barrier = join(bin, '.a2aroom-federation-v1')
 const ttl = 24 * 60 * 60 * 1000
 const sha = data => createHash('sha256').update(data).digest('hex')
@@ -198,8 +202,8 @@ async function preflight(exe, version) {
     } finally { clearTimeout(timeout) }
     // Match an exact, known storage contract only. A larger version number
     // or a successful startup with an empty, local profile is not enough.
-    return info.status === 'standalone' && info.federationFormat === federationFormat
-      ? federationFormat : undefined
+    return info.status === 'standalone' && compatibleStorage(info)
+      ? {federationFormat, replicaVisitFormat} : undefined
   } catch {
     throw new UpdateError('Could not start the candidate in isolation. The installed executable was not changed.')
   } finally { rmSync(scratch, {recursive:true, force:true}) }
@@ -225,11 +229,11 @@ async function prepare(release, from, root) {
     checkBinary(tmp, release.sha256)
     const format = await preflight(tmp, release.version)
     if (marked() || federationEvidence(root))
-      requireSafe(format === federationFormat, 'Candidate does not confirm federation storage compatibility.')
+      requireSafe(compatibleStorage(format), 'Candidate does not confirm federation storage compatibility.')
     checkLauncher()
     checkBinary(target, from)
     renameSync(tmp, staged)
-    atomicWrite(staged + '.json', JSON.stringify({from, version:release.version, sha256:release.sha256, at:Date.now(), federationFormat:format}))
+    atomicWrite(staged + '.json', JSON.stringify({from, version:release.version, sha256:release.sha256, at:Date.now(), ...format}))
     return {...info, status:'prepared', next:'Stop the host, back up its data, then run: a2aroom-next cli update apply'}
   } finally { rmSync(tmp, {force:true}) }
 }
@@ -254,7 +258,7 @@ function activate(root, from, rollback) {
     const path = rollback ? backup(from) : staged
     const record = readRecord(path, from, rollback ? -1 : 1)
     requireSafe(record, rollback ? 'No matching previous version.' : 'No fresh candidate for this executable. Run update prepare.')
-    requireSafe(!protectedInstall || record.federationFormat === federationFormat,
+    requireSafe(!protectedInstall || compatibleStorage(record),
       'Candidate does not confirm federation storage compatibility. Prepare a compatible release.')
     const old = checkBinary(target, from)
     if (!rollback) {
@@ -288,7 +292,7 @@ export async function update(root, action = 'check') {
   if (!['status','check','prepare','apply','rollback'].includes(action)) throw Error('400')
   try {
     if (action === 'check') return plan(await latestRelease())
-    if (!installed() && action === 'status') return {current, status:'standalone', federationFormat}
+    if (!installed() && action === 'status') return {current, status:'standalone', federationFormat, replicaVisitFormat}
     requireSafe(installed() && process.getuid() !== 0 && realpathSync(target) === target,
       'Run the installed ~/.local/bin/a2aroom-next as its regular service user.')
     for (const dir of [home, join(home,'.local'), bin]) directory(dir, 0o022n)
@@ -297,11 +301,11 @@ export async function update(root, action = 'check') {
     if (action === 'status') {
       const protectedInstall = marked() || federationEvidence(root)
       const status = {current, status:'installed',
-        ...(protectedInstall && {federationFormat, rollback:null, rollbackBlocked:true})}
+        ...(protectedInstall && {federationFormat, replicaVisitFormat, rollback:null, rollbackBlocked:true})}
       if (!stat(state)) return status
       directory(state)
       const record = readRecord(staged, from, 1)
-      return {...status, prepared:protectedInstall && record?.federationFormat !== federationFormat ? null : record?.version ?? null,
+      return {...status, prepared:protectedInstall && !compatibleStorage(record) ? null : record?.version ?? null,
         rollback:protectedInstall ? null : readRecord(backup(from), from, -1)?.version ?? null}
     }
     if (!stat(state)) mkdirSync(state, {mode:0o700})

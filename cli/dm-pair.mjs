@@ -69,3 +69,27 @@ export function verifyPairRoster(p,status) {
     check(leaf.algorithm===0x807 && leaf.public===btoa(String.fromCharCode(...base64url.decode(member.signer))))
   }
 }
+
+// This is a separate, optional consent, not a replacement for the two
+// fingerprint confirmations. It never extends the lifetime of a pair.
+export const pauseDeadline=p=>p.started+30*60000
+function pauseInput(pair,role,request) {
+  check(role===0 || role===1)
+  const common=[role,transcript(pair),pauseDeadline(pair)]
+  if(request===undefined)return bytes(['a2aroom-dm-offline-consent-v1',...common])
+  check(fields(request,['checkpoint','nonce']) && fixed(request.checkpoint,32) && fixed(request.nonce,32))
+  return bytes(['a2aroom-dm-offline-resume-v1',...common,request.checkpoint,request.nonce])
+}
+export async function signPause(pair,role,key,request) {
+  if(!request)fresh(pair)
+  const data=pauseInput(pair,role,request)
+  check(Date.now()<pauseDeadline(pair))
+  return base64url.encode(new Uint8Array(await crypto.subtle.sign('Ed25519',key,data)))
+}
+export async function verifyPause(pair,role,proof,request) {
+  const data=pauseInput(pair,role,request)
+  check(fixed(proof,64))
+  const key=await crypto.subtle.importKey('raw',base64url.decode(pair.endpoints[role].device),'Ed25519',false,['verify'])
+  check(await crypto.subtle.verify('Ed25519',key,base64url.decode(proof),data))
+  check(Date.now()<pauseDeadline(pair))
+}

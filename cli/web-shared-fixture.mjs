@@ -51,12 +51,12 @@ export async function enterCodeStep(page,email){
   return dialog
 }
 
-export async function sharedFixture({direct=false,replicas=false,successor=false}={}){
+export async function sharedFixture({direct=false,replicas=false,successor=false,creation,directPause,directLinked,visits=false}={}){
   assert(!successor || (replicas && !direct))
   const useWebKit=process.env.WEB_ISLAND_ENGINE==='webkit'
   if(useWebKit && process.env.WEB_DM_SHOTS)
     throw Error('Run WebKit CSP tests separately from captures. Playwright screenshots inject an inline stylesheet.')
-  const suffix=direct?'example.org':'example.test'
+  const suffix=(direct || visits)?'example.org':'example.test'
   const home=realpathSync(mkdtempSync(join(tmpdir(),'web-shared-')))
   const previousMask=successor?process.umask(0o077):null
   const faults=[], hosts={}, original=Socket.prototype.connect
@@ -100,7 +100,7 @@ export async function sharedFixture({direct=false,replicas=false,successor=false
     if (!node.room) node.room=(await cli(name,'create-public',slug,title)).id
     const config=readConfig(join(root,'peers.json'))
     assert.equal(config.official,false)
-    node.mesh=await startMesh({root,identity:signer,h,config,webOrigin:cfg.origin})
+    node.mesh=await startMesh({root,identity:signer,h,config,webOrigin:cfg.origin,directPause:cfg.directPause})
     h.mesh=node.mesh.url
     node.web=await startWeb({root,h,cfg,direct:node.mesh.direct,replicas:node.mesh.replicas})
   }
@@ -248,8 +248,8 @@ export async function sharedFixture({direct=false,replicas=false,successor=false
         req.pipe(q)
       }).listen(0,loop)
       await once(n.proxy,'listening')
-      n.origin='https://'+name.toLowerCase()+'.'+suffix+(direct?'':':'+n.proxy.address().port)
-      save(webFile,{origin:n.origin,port,...(replicas && {replicaPreview:true})})
+      n.origin='https://'+name.toLowerCase()+'.'+suffix+(direct || visits?'':':'+n.proxy.address().port)
+      save(webFile,{origin:n.origin,port,directPause,directLinked,...(replicas && {replicaPreview:true,replicaCreate:creation})})
       if(replicas)n.listen=await freePort()
     }
     const peerPort=await freePort()
@@ -261,6 +261,10 @@ export async function sharedFixture({direct=false,replicas=false,successor=false
     }
     if(replicas){
       // D has a fresh identity and HTTPS endpoint, but no access to A/B/C.
+      if(visits)for(const n of Object.values(hosts)){
+        const replicaSites=Object.values(hosts).filter(x=>x!==n).map(({host,origin})=>({host,origin}))
+        save(n.webFile,{...JSON.parse(readFileSync(n.webFile)),replicaSites})
+      }
       pinGroup(['A','B','C'])
       await up('C')
     }
@@ -294,7 +298,7 @@ export async function sharedFixture({direct=false,replicas=false,successor=false
     }
     browser=useWebKit?await webkit.launch({proxy:{server:'http://'+loop+':'+proxy.address().port}}):await chromium.launch({channel:'chrome',args:[
       '--host-resolver-rules='+Object.values(hosts).map(n=>'MAP '+new URL(n.origin).hostname+
-        ' 127.0.0.1'+(direct?':'+n.proxy.address().port:'')).join(', ')+', MAP * ~NOTFOUND',
+        ' 127.0.0.1'+(direct || visits?':'+n.proxy.address().port:'')).join(', ')+', MAP * ~NOTFOUND',
       '--ignore-certificate-errors-spki-list='+pin,'--no-proxy-server','--disable-background-networking','--disable-component-update'
     ]})
     return {hosts,up,down,inspect,connected,page,signIn,control,cli,close,assertIsolated,...(successor && {pinGroup})}

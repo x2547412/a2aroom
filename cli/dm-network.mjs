@@ -15,7 +15,7 @@ export function validateDirect(list,peers) {
     new Set(list.map(p=>p.host)).size===list.length && new Set(list.map(p=>p.origin)).size===list.length)
 }
 
-export function directNetwork(config,self,origin) {
+export function directNetwork(config,self,origin,pause=false) {
   validateDirect(config.directPreview,config.peers)
   const partners=new Map(config.directPreview.map(p=>[p.host,p.origin]))
   check(valid(origin) && !partners.has(self) && ![...partners.values()].includes(origin))
@@ -64,14 +64,14 @@ export function directNetwork(config,self,origin) {
     })
   }
   return {
-    hello:host=>partners.has(host)?{directV1:[origin,partners.get(host)]}:{},
+    hello:host=>partners.has(host)?{directV1:[origin,partners.get(host)],...(pause && {directPauseV1:true})}:{},
     accepts:(host,claim)=>partners.has(host) && Array.isArray(claim) && claim.length===2 &&
       claim[0]===partners.get(host) && claim[1]===origin,
     up(link){if(link.directV1 && !link.learned && partners.has(link.host))links.set(link.host,link)},
     receive,down,request,
     live:(host,name,link)=>active(link) && link.host===host && partners.get(host)===name,
     partner(host){check(links.has(host));return {host,origin:partners.get(host),link:links.get(host)}},
-    list:()=>[...links.keys()].map(host=>({host,origin:partners.get(host)})),
+    list:()=>[...links.keys()].map(host=>({host,origin:partners.get(host),...(pause && links.get(host).directPauseV1 && {pause:true})})),
     bind(handler){check(!client);client=handler;return ()=>{client=null}},
     stop(){for(const link of links.values())down(link)},
   }

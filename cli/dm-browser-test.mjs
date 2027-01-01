@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
-import {sharedFixture} from './web-shared-fixture.mjs'
+import {eventually,sharedFixture} from './web-shared-fixture.mjs'
 import {setupPIN} from './web-pin-fixture.mjs'
 import {directNetwork,validateDirect} from './dm-network.mjs'
 const enabled='b'.repeat(32),pin={host:enabled,origin:'https://b.example.org'}
@@ -19,7 +19,10 @@ assert.deepEqual(network.list(),[])
 network.stop()
 console.log('PASS explicit pinned origins, asymmetric or missing permission and learned links rejected')
 const marker='private-'+randomUUID()
-const f=await sharedFixture({direct:true})
+const pause=process.argv.includes('--pause')
+const linked=process.argv.includes('--linked')
+assert(!(pause && linked),'Run one direct scenario at a time')
+const f=await sharedFixture({direct:true,directPause:pause,directLinked:pause || linked})
 const failures=[]
 const item=(page,name)=>page.locator('[data-direct='+name+']')
 const chat='.chat-inner .message-body'
@@ -40,12 +43,14 @@ async function probe(page,op='peers',group) {
         .replaceAll('+','-').replaceAll('/','_').replaceAll('=','')})
     }
     const request=(path,body)=>fetch(path,{method:'POST',body,headers:{'content-type':'application/json','x-room-ui':'1'}})
-    const {session}=await (await request('/api/list',await packet('/api/list',{}))).json()
+    const list=await request('/api/list',await packet('/api/list',{}))
+    if(!list.ok)return [list.status]
+    const {session}=await list.json()
     const wire=await packet('/api/direct',{op,group},session)
     return [(await request('/api/direct',wire)).status,(await request('/api/direct',wire)).status]
   },{op,group})
 }
-async function account(name,email,width,lang,theme) {
+async function account(name,email,width,lang,theme,original) {
   const page=await f.page(name,width,lang,theme)
   page.on('request',r=>{
     const body=r.postData()||''
@@ -65,7 +70,19 @@ async function account(name,email,width,lang,theme) {
   await page.locator('form.dm-pin').waitFor()
   assert.equal(await item(page,'open').count(),0)
   assert.deepEqual(await probe(page),[403,409])
-  await setupPIN(page)
+  if(original){
+    assert.equal(id,original)
+    const form=page.locator('form.dm-pin[data-step=restore]')
+    const unlock=async pin=>{
+      await form.locator('[name=pin]').fill(pin)
+      await form.locator('button[type=submit]').click()
+    }
+    await unlock('1111')
+    await form.locator('[role=alert]').waitFor()
+    assert(!(await page.locator('body').innerText()).includes(marker))
+    assert.deepEqual(await probe(page),[403,409])
+    await unlock('8172')
+  }else await setupPIN(page)
   await item(page,'open').waitFor()
   assert.deepEqual(await probe(page),[200,409])
   return {page,id}
@@ -102,7 +119,8 @@ async function invite(a,b,switchApps=false){
 }
 async function approve(p){
   assert(await item(p,'confirm').isDisabled())
-  await p.locator('.direct-check input').check()
+  await p.locator('.direct-check input').first().check()
+  if(pause)await p.locator('.direct-check input').nth(1).check()
   await item(p,'confirm').click()
   await item(p,'confirm').waitFor({state:'detached'})
 }
@@ -128,7 +146,168 @@ async function openPair(a,b,shots){
   for(const p of [a,b])await p.locator(field).waitFor()
   return group
 }
+async function linkedTest(){
+  // Start with a real, accepted local DM. Only it is eligible for vault
+  // recovery, never the cross-server sessions below.
+  const email='original@example.test'
+  const {page:a,id}=await account('A',email,320,'ja','dark')
+  const {page:other,id:otherID}=await account('A','contact@example.test',1100,'en','light')
+  const {page:b,id:remoteID}=await account('B',email,1100,'en','light')
+  assert.equal(new Set([id,otherID,remoteID]).size,3)
+  await other.locator('.inbox-heading button[aria-label="Your username"]').click()
+  const handle=await other.locator('dialog .profile-handle button span').textContent()
+  await other.keyboard.press('Escape')
+  await a.locator('.directory-actions a[href="#create"]').click()
+  await a.locator('dialog input').fill(handle)
+  await a.locator('dialog textarea').fill(marker+'local')
+  await a.locator('dialog button[type=submit]').click()
+  await other.locator('.dm-preview').filter({hasText:marker+'local'}).waitFor()
+  await other.locator('.independent-dm .room-row').click()
+  await other.locator('.dm-consent button').click()
+  await a.locator(field).waitFor()
+  const countForUser=table=>{
+    assert(['local_rooms','web_dm_restore'].includes(table))
+    const db=openDB('A')
+    try{
+      const rows=table==='local_rooms'?'local_rooms JOIN local_vault USING(generation)':'web_dm_restore'
+      return db.prepare('SELECT count(*) n FROM '+rows+' JOIN web_dm_devices USING(leaf) WHERE account=?').get(id).n
+    }finally{db.close()}
+  }
+  await eventually(()=>countForUser('local_rooms')===1)
+  await a.locator('.back-to-rooms').click()
+  const first=await openPair(a,b,false)
+  await send(b,'primary-only')
+  await a.locator(chat).filter({hasText:marker+'primary-only'}).waitFor()
+  const {page:d}=await account('A',email,390,'zh-CN','dark',id)
+  assert.equal(countForUser('web_dm_restore'),1)
+  await d.locator('.dm-preview').filter({hasText:marker+'local'}).waitFor()
+  assert.equal(await d.locator('.directory-actions a[href="#create"]').count(),0)
+  assert(!(await d.locator('body').innerText()).includes(marker+'primary-only'))
+  assert.deepEqual(await probe(d,'status',first),[403,409])
+  assert.deepEqual(await probe(d,'end',first),[403,409])
+  await item(d,'open').click()
+  const denied=d.waitForResponse(r=>r.url().endsWith('/api/direct') &&
+    JSON.parse(r.request().postDataJSON().content).body.op==='offer')
+  await item(d,'offer').click()
+  assert.equal((await denied).status(),409)
+  await d.locator('dialog [role=alert]').waitFor()
+  await d.keyboard.press('Escape')
+  await send(a,'still-live')
+  await b.locator(chat).filter({hasText:marker+'still-live'}).waitFor()
+  console.log('PASS distinct accounts by origin, real vault link, wrong PIN, foreign session and simultaneous offer denied')
+  await a.locator('.back-to-rooms').click()
+  await b.locator('dialog [role=alert]').waitFor()
+  await b.keyboard.press('Escape')
+  const next=await openPair(d,b,false)
+  assert.notEqual(first,next)
+  assert.equal(await item(d,'pause').count(),0)
+  assert.deepEqual(await probe(a,'status',next),[403,409])
+  assert.deepEqual(await probe(d,'status',first),[403,409])
+  for(const p of [d,b])assert.equal(await p.locator(chat).count(),0)
+  await send(d,'secondary')
+  await b.locator(chat).filter({hasText:marker+'secondary'}).waitFor()
+  await send(b,'new-reply')
+  await d.locator(chat).filter({hasText:marker+'new-reply'}).waitFor()
+  for(const p of [d,b])assert.equal(await p.locator(chat).count(),2)
+  await layout(d,'linked-390')
+  assert.equal(countForUser('local_rooms'),1)
+  console.log('PASS linked browser uses a fresh two-party fingerprint ceremony and keys, no previous history, replies both ways')
+  f.control('A','web-revoke',{email,kind:'cli',confirm:true})
+  await d.locator(field).waitFor({state:'detached'})
+  await b.locator(field).waitFor({state:'detached'})
+  assert.equal(countForUser('web_dm_restore'),0)
+  for(const p of [a,d])assert.deepEqual(await probe(p,'status',next),[401])
+  for(const p of [a,d,b])assert(!(await p.locator('body').innerText()).includes(marker+'secondary'))
+  assert.deepEqual(await probe(b,'status',next),[403,409])
+  for(const name of ['A','B']){
+    const db=openDB(name)
+    try{assert.equal(db.prepare('SELECT count(*) n FROM direct_cipher').get().n,0)}
+    finally{db.close()}
+  }
+  assert.deepEqual(failures,[])
+  f.assertIsolated()
+  console.log('PASS account revocation removes linked grant and both cipher stores, no plaintext transport or external access')
+}
+async function interruptTransition(page,action,op){
+  let drops=0
+  const path='**/api/direct'
+  const fail=async route=>{
+    if(JSON.parse(route.request().postDataJSON().content).body.op===op){
+      drops++
+      await route.abort('failed')
+    }else await route.continue()
+  }
+  await page.route(path,fail)
+  try{
+    await item(page,action).click()
+    await page.locator('.direct-form [role=alert]').waitFor()
+    assert.equal(drops,1)
+    assert(!(await page.locator('body').textContent()).includes(marker))
+  }finally{await page.unroute(path,fail)}
+  await page.reload()
+  await item(page,'open').click()
+  await item(page,'resume').waitFor()
+}
+async function pauseTest(){
+  const {page:a}=await account('A','a@example.test',320,'ja','dark')
+  const {page:b}=await account('B','b@example.test',1100,'en','light')
+  const group=await openPair(a,b,true)
+  await send(b,'before')
+  await a.locator(chat).filter({hasText:marker+'before'}).waitFor()
+  await layout(a,'pause-320')
+  await a.route('**/api/direct',async route=>{
+    if(JSON.parse(route.request().postDataJSON().content).body.op==='pause')
+      await new Promise(resolve=>setTimeout(resolve,5300))
+    await route.continue()
+  })
+  await item(a,'pause').click()
+  await item(a,'open').waitFor()
+  await a.unroute('**/api/direct')
+  assert(!(await a.locator('body').textContent()).includes(marker))
+  await a.context().setOffline(true)
+  try{
+    await send(b,'during')
+    await send(b,'offline')
+    await item(b,'pause').click()
+    await item(b,'open').waitFor()
+  }finally{await a.context().setOffline(false)}
+  await a.reload()
+  await item(a,'open').waitFor()
+  await item(a,'open').click()
+  await item(a,'resume').waitFor()
+  assert(!(await a.locator('body').textContent()).includes(marker))
+  await layout(a,'resume-320')
+  assert.deepEqual(await probe(a,'read',group),[403,409])
+  await interruptTransition(a,'resume','challenge')
+  await item(a,'resume').click()
+  for(const suffix of ['before','during','offline'])
+    await a.locator(chat).filter({hasText:marker+suffix}).waitFor()
+  assert.equal(await a.locator(chat).count(),3)
+  assert.deepEqual(await probe(a,'challenge',group),[403,409])
+  await send(a,'after')
+  await item(b,'open').click()
+  await item(b,'resume').click()
+  await b.locator(chat).filter({hasText:marker+'after'}).waitFor()
+  assert.equal(await b.locator(chat).count(),4)
+  await item(b,'pause').click()
+  await item(b,'open').click()
+  await interruptTransition(b,'discard','end')
+  await item(b,'discard').click()
+  await item(b,'open').waitFor()
+  await a.locator('dialog [role=alert]').waitFor()
+  for(const n of ['A','B']){
+    const db=openDB(n)
+    try{assert.equal(db.prepare('SELECT count(*) n FROM direct_cipher').get().n,0)}
+    finally{db.close()}
+  }
+  assert.deepEqual(failures,[])
+  f.assertIsolated()
+  console.log('PASS explicit dual consent, slow pause, real offline browser, dual pause, dropped challenge and discard retry, reload, single resume, 2 messages delivered, reply, discard and empty stores')
+}
 try{
+  if(linked)await linkedTest()
+  else if(pause)await pauseTest()
+  else{
   const {page:a}=await account('A','a@example.test',320,'ja','dark')
   const {page:b}=await account('B','b@example.test',1100,'en','light')
   // A failed home poll unmounts DirectSession. Recovery must return to
@@ -295,4 +474,5 @@ try{
   assert.deepEqual(failures,[])
   f.assertIsolated()
   console.log('PASS third account isolated, CLI revocation tears down both ends, no external requests, no CSP violations, JA EN ZH 320 390 1100')
+  }
 }finally{await f.close()}

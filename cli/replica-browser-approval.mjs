@@ -15,7 +15,7 @@ const exact=(o,keys)=>o && typeof o==='object' && !Array.isArray(o) &&
   Object.keys(o).length===keys.length && keys.every(k=>Object.hasOwn(o,k))
 function ensure(ok){if(!ok)throw Error('403')}
 
-async function verify(token,typ){
+export async function verify(token,typ){
   ensure(compact(token))
   const segments=token.split('.')
   ensure(segments.length===3 && segments.every(s=>s && base64url.encode(base64url.decode(s))===s))

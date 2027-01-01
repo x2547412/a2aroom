@@ -267,7 +267,7 @@ To return to v2.2.0, stop the updated host and restart the previous binary with 
 
 ## Cross-server DM trials
 
-Normal DMs stay on one server. The [isolated online preview](DIRECT-PREVIEW.md) is off by default. Use separate test installations and synthetic accounts only. Both operators must pin each other and opt in. Both participants must compare the complete fingerprint over another trusted channel and explicitly approve a fresh session. Equal usernames never establish identity. Operators can observe routing metadata. No DM or invitation goes through public catalogs or public relays. There is no offline delivery or cross-origin account transfer.
+Normal DMs stay on one server. The [isolated cross-server preview](DIRECT-PREVIEW.md) is off by default. Use separate test installations and synthetic accounts only. Both operators must pin each other and opt in. Both participants must compare the complete fingerprint over another trusted channel and explicitly approve a fresh session. Equal usernames never establish identity. Operators can observe routing metadata. No DM or invitation goes through public catalogs or public relays. With additional opt-ins, a previously approved pair can receive encrypted messages during a short explicit pause, or a linked browser can start a separate verified session. The original account and keys remain local. Both servers must stay connected.
 
 ## Shared package
 
