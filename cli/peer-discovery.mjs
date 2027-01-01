@@ -129,30 +129,52 @@ export function discoveryPolicy({identity,config,db,neighbors,dial,log}) {
       (card.url===null || contactName(card.url)))
     if(card.at+lifetime<=now)return true
     if(active.receives){
-      if((latest.get(from)?.at??0)+5000>card.at)return true
-      latest.set(from,{raw,at:card.at})
-      for(const target of neighbors.values())
-        if(target!==peer && target.active?.receives)target.active.link.send(raw)
+      const previous=latest.get(from)
+      if(previous && previous.at>=card.at)return true
+      // Coalesce bursts without dropping a change. Withdrawals have priority
+      // over queued publications, including immediately after a reconnect.
+      clearTimeout(previous?.timer)
+      const entry={raw,at:card.at,next:previous?.next??0,advertised:previous?.advertised}
+      latest.set(from,entry)
+      const relay=()=>{
+        if(stopped || latest.get(from)!==entry || !peer.active?.receives ||
+          entry.at+lifetime<=Date.now())return
+        entry.next=Date.now()+5000
+        entry.advertised=card.url
+        for(const target of neighbors.values())
+          if(target!==peer && target.active?.receives)target.active.link.send(raw)
+      }
+      if(entry.next<=now || (card.url===null && entry.advertised))relay()
+      else entry.timer=setTimeout(relay,entry.next-now)
       return true
     }
     const learned=neighbors.get(from)
-    if(learned && learned.via!==viaID)return true
+    if(learned && learned.via!==viaID && card.url!==null)return true
     if(!learned && (neighbors.size>=8 || cooldown.get(from)>now))return true
     // A fresh signed withdrawal must invalidate the old address even across
     // restarts. Only retain a high-water mark while older tokens could verify.
     const prior=db.prepare('SELECT at FROM contact_times WHERE host=?').get(from)
     if(prior && prior.at>=card.at)return true
-    if(!prior && db.prepare('SELECT count(*) AS n FROM contact_times').get().n>=64)return true
-    db.prepare('INSERT OR REPLACE INTO contact_times VALUES(?,?)').run(from,card.at)
+    // Reserve a slot for each live neighbor even during tip floods.
+    if(!prior && !learned && db.prepare('SELECT count(*) AS n FROM contact_times').get().n>=56)return true
+    const changed=learned && learned.url!==card.url
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      db.prepare('INSERT OR REPLACE INTO contact_times VALUES(?,?)').run(from,card.at)
+      if(changed)db.prepare('DELETE FROM known_peers WHERE host=?').run(from)
+      db.exec('COMMIT')
+    } catch(error) {
+      if(db.isTransaction)db.exec('ROLLBACK')
+      throw error
+    }
     if(learned){
-      if(learned.url===card.url)return true
-      db.prepare('DELETE FROM known_peers WHERE host=?').run(from)
+      if(!changed)return true
       neighbors.delete(from)
       clearTimeout(learned.timer)
       learned.active?.link.close()
       learned.outgoing?.terminate()
     }
-    if(!card.url && !config.publish)return true
+    if(!card.url && (!config.publish || (learned && learned.via!==viaID)))return true
     // Changing endpoints must not extend an unconfirmed tip indefinitely.
     const until=learned && !learned.confirmed ? learned.until : card.at+lifetime
     const candidate={host:from,via:viaID,url:card.url,until,retry:500}
@@ -185,5 +207,5 @@ export function discoveryPolicy({identity,config,db,neighbors,dial,log}) {
     }
   }
   const timer=config?.via && setInterval(tick,10000)
-  return {hello,up,receive,eligible,stop(){stopped=true;clearInterval(timer)}}
+  return {hello,up,receive,eligible,stop(){stopped=true;clearInterval(timer);for(const entry of latest.values())clearTimeout(entry.timer)}}
 }

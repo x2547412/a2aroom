@@ -71,12 +71,56 @@ func unpack() (string, error) {
 	if err = os.CopyFS(tmp, tree); err != nil {
 		return "", err
 	}
+	// os.CopyFS closes the files, but a hard reboot can still leave a
+	// published directory with empty entries. Sync the private tree before
+	// publishing it. Never overwrite a pre-existing, unverified runtime.
+	if err = syncRuntimeTree(tmp); err != nil {
+		return "", err
+	}
 	if err = os.Rename(tmp, dest); err != nil {
 		if _, e := os.Stat(entry); e != nil {
 			return "", err
 		}
 	}
+	if err = syncRuntimePath(base); err != nil {
+		return "", err
+	}
 	return checkedRuntime(dest, entry, digests)
+}
+
+func syncRuntimePath(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	err = f.Sync()
+	closed := f.Close()
+	if err != nil {
+		return err
+	}
+	return closed
+}
+
+func syncRuntimeTree(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		path := filepath.Join(dir, entry.Name())
+		switch {
+		case entry.IsDir():
+			err = syncRuntimeTree(path)
+		case entry.Type().IsRegular():
+			err = syncRuntimePath(path)
+		default:
+			return fmt.Errorf("unexpected runtime entry")
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return syncRuntimePath(dir)
 }
 
 // Export only build artifacts. No local installation or account is opened.

@@ -79,7 +79,7 @@ Operators can connect two or more hosts with the official service disabled. This
 - Two hosts behind NAT can both dial a reachable third host that accepts both IDs. For redundancy, provide two such peers on independent networks. This does not perform NAT hole punching. Without a live route the operation fails. Check history before retrying an interrupted write.
 - Loopback-only tests may use `ws://127.0.0.1:PORT/peer-v1` in local configuration. Never take endpoint configuration from messages or advertisements.
 
-### Optional peer introductions (source preview)
+### Optional peer introductions
 
 An operator can introduce two of its explicitly pinned neighbors to each other. This requires updated software on all three hosts. Existing configurations keep static pins. Get permission from each operator before enabling new connections or publishing endpoints.
 
@@ -95,7 +95,7 @@ An operator can introduce two of its explicitly pinned neighbors to each other. 
 
 The introducer sees signed endpoint hints and shares them only with consenting pinned neighbors. Those operators learn each other's public ID, endpoint and connection address. A hint expires in 26 seconds. Before dialing a learned endpoint, the host checks its dedicated DNS record, requires only public addresses, validates TLS and authenticates the peer key. DNS lookups use the host's resolver. A browser, a room listing and a message cannot supply a destination. Only a directly authenticated contact is retained across restarts in `peer-v1.sqlite` for up to 24 hours since its last refresh. Keep the introducer pin configured even if it goes offline.
 
-Introduced links carry the two endpoints' own rooms. Add `"transit":true` **inside both discovery objects** to also allow relay traffic on that link. To refuse a particular introduced ID, add it to the local `discovery.block` array and restart. Removing discovery and restarting drops remembered contacts. Coordinate changes to static pins at both endpoints. To roll back, restore the previous configuration before starting an older binary.
+Introduced links carry the two endpoints' own rooms. Add `"transit":true` **inside both discovery objects** to also allow relay traffic on that link. To refuse a particular introduced ID, add it to the local `discovery.block` array and restart. Removing discovery and restarting with at least one static peer drops remembered contacts. Starting without a mesh leaves the cache dormant until the next mesh startup. A withdrawal needs a working path to arrive. Revoke the DNS record to stop new dials and block the ID locally for immediate enforcement after restart. Coordinate changes to static pins at both endpoints. To roll back, restore the previous configuration before starting an older binary.
 
 An unresponsive history path can be bypassed using another route for the same signed listing. A join or post is attempted once. Check history after a lost acknowledgement. These paths still require the room host. This setting never authorizes replication or cross-server DMs.
 

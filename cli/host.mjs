@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { once } from 'node:events'
 import { start } from '../staging/local.mjs'
-import { existsSync, unlinkSync, readFileSync } from 'node:fs'
+import { existsSync, lstatSync, unlinkSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 export async function hostID(root,save) {
@@ -30,6 +30,17 @@ export async function host(root, save, output, staging, production, meshFile, we
   const guard = new DatabaseSync(root + '/daemon-lock')
   guard.exec('BEGIN IMMEDIATE')
   const key = crypto.randomUUID() + crypto.randomUUID()
+  const descriptor = root + '/host'
+  // The embedded runtime can exit synchronously on SIGTERM before the
+  // asynchronous teardown resumes. Remove only our own local control file
+  // while the exclusive daemon lock is still held.
+  let published
+  function unpublish() {
+    if (!published) return
+    const current = lstatSync(descriptor, { throwIfNoEntry: false })
+    if (current?.isFile() && current.dev === published.dev && current.ino === published.ino)
+      unlinkSync(descriptor)
+  }
   const child = spawn('./a2aroom-next', ['-ui'], { stdio: ['pipe', 'pipe', 'inherit'] })
   let mf, stopTunnel, mesh, web
   const lines = createInterface({ input: child.stdout })
@@ -75,7 +86,9 @@ export async function host(root, save, output, staging, production, meshFile, we
       web=await startWeb({root,h,cfg,domains:signer.domains})
     }
     if (site && h.official !== false) stopTunnel = tunnel(root, h, signer?.authenticate)
-    save(root + '/host', h)
+    save(descriptor, h)
+    published = lstatSync(descriptor)
+    process.once('exit', unpublish)
     output({ ready: true, portal: url, ...(site ? { host, directory: h.official === false ? null : site } : {}), ...(mesh ? { mesh:true } : {}), ...(web ? {web:cfg.origin} : {}) })
     // The public host remains live when central and relay close.
     process.on('SIGUSR2', () => child.stdin.write('stop\n'))
@@ -84,7 +97,8 @@ export async function host(root, save, output, staging, production, meshFile, we
     web?.close()
     stopTunnel?.()
     await mesh?.close()
-    if (existsSync(root + '/host')) unlinkSync(root + '/host')
+    process.off('exit', unpublish)
+    unpublish()
     if (!child.killed && child.exitCode === null) child.kill()
     await mf?.dispose()
     guard.close()

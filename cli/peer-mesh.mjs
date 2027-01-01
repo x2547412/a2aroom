@@ -272,11 +272,14 @@ export function routing({db,identity,call,log}) {
     if(!route || !record.rooms.some(r=>r.id===room)) return {status:404}
     if(pending.size>=48) return {status:429}
     const msg={kind:'request',at:Date.now(),id:randomUUID(),from:self,path:[...route].reverse(),room,action,data}
+    const original=links.get(msg.path[0])
     const token=await identity.sign(msg)
     if(stopped || pending.size>=48) return {status:503}
     const current=records.get(owner)
     if(!active(current) || !current.rooms.some(r=>r.id===room))return {status:404}
-    const next=links.get(msg.path[0])
+    // A replacement connection must advertise its own authorized path.
+    const next=links.get(msg.path[0])===original &&
+      current.paths.get(msg.path[0])?.join('/')===route.join('/') ? original : null
     const retry=action==='messages' && !excluded
     // Stay within the 12s local API deadline even with a silent first relay.
     const timeout=Math.min(retry && candidates.length>1 ? 4500 : 8000,deadline-Date.now())

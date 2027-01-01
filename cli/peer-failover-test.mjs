@@ -97,3 +97,25 @@ for(const domainV1 of [false,true])for(const transit of [false,true]) {
   } finally {routes.stop();db.close()}
 }
 console.log('PASS direct-only contacts never advertised as relays, alternate authorized paths sent once with or without domain queues')
+
+{
+  const db=new DatabaseSync(':memory:')
+  let sends=0
+  const hop={host:A.host,send:()=>{sends++;return false}}
+  const other={...hop}
+  const identity={...client,sign:async msg=>{
+    routes.onDown(hop)
+    routes.onUp(other)
+    return client.sign(msg)
+  }}
+  const routes=routing({db,identity,call:()=>assert.fail(),log:()=>{}})
+  try{
+    routes.onUp(hop)
+    const token=await owner.sign({from:owner.host,kind:'catalog',seq:1,at:Date.now(),rooms:[room]})
+    await routes.onData(hop,JSON.stringify({token,path:[owner.host,hop.host]}))
+    const result=await routes.request(room.id,'post',{key:'k'.repeat(43),token:'a.b.c'})
+    assert.equal(result.status,503)
+    assert.equal(sends,0)
+    console.log('PASS a replacement connection cannot inherit a route while a post is signed')
+  } finally {routes.stop();db.close()}
+}
